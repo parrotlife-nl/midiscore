@@ -67,6 +67,8 @@ interface Recording {
   origin?: number;
   startPulse?: number;
   phaseUnknown?: boolean;
+  /** No note yet: a Start from the sequencer restarts the take at bar 1 (and its Stop does not end it). */
+  awaitStart?: boolean;
   startT: number;
   clockTimes: number[];
   live: LiveNote[];
@@ -102,7 +104,7 @@ export class App {
   rangeTo = 1;
   msg = { text: '', err: false };
   engraving: Engraving | null = null;
-  clockMon = { times: [] as number[], songPos: 0, sawStart: false, posKnown: false };
+  clockMon = { times: [] as number[], songPos: 0, sawStart: false, posKnown: false, running: false };
   userOrdered = false;
   private saveTimer: number | null = null;
   private liveBusy = false;
@@ -213,19 +215,26 @@ export class App {
     if (s === 0xf8) {
       this.clockMon.times.push(t);
       if (this.clockMon.times.length > 25) this.clockMon.times.shift();
-      this.clockMon.songPos++;
+      // Clock keeps running while a sequencer is stopped; the song position only moves while it plays.
+      if (this.clockMon.running || !this.clockMon.posKnown) this.clockMon.songPos++;
     } else if (s === 0xfa) {
       this.clockMon.songPos = -1; // the next pulse is 0
       this.clockMon.sawStart = true;
       this.clockMon.posKnown = true;
-      if (this.transport === 'armed' || (this.recordOnStart && this.transport === 'idle')) {
+      this.clockMon.running = true;
+      const waiting = this.transport === 'recording' && this.rec?.awaitStart;
+      if (this.transport === 'armed' || waiting || (this.recordOnStart && this.transport === 'idle')) {
+        // Start before any note (or while armed): bar 1 is exactly this Start.
         this.beginRecording(t, true);
       }
+    } else if (s === 0xfb) {
+      this.clockMon.running = true;
     } else if (s === 0xf2) {
       this.clockMon.songPos = ((b[2] << 7) | b[1]) * 6 - 1;
       this.clockMon.posKnown = true;
     } else if (s === 0xfc) {
-      if (this.transport === 'recording' && this.rec?.clock) this.stopRecording();
+      this.clockMon.running = false;
+      if (this.transport === 'recording' && this.rec?.clock && !this.rec.awaitStart) this.stopRecording();
     }
     const rec = this.rec;
     if (!rec || (this.transport !== 'recording' && this.transport !== 'countin')) return;
@@ -241,6 +250,7 @@ export class App {
       const key = ch * 128 + b[1];
       const beat = this.beatsAt(t);
       if (type === 0x90 && b[2] > 0) {
+        rec.awaitStart = false;
         const n: LiveNote = { ch, pitch: b[1], vel: b[2], start: beat, end: null };
         rec.live.push(n);
         rec.open.set(key, n);
@@ -297,9 +307,14 @@ export class App {
       return;
     }
     if (this.clockPresent()) {
-      this.transport = 'armed';
-      this.flash('Waiting for Start from your sequencer. Press Record again to start now.');
-      this.renderAll();
+      // Record straight away. If the sequencer then sends Start before any note, the take restarts there (bar 1 =
+      // Start). If notes come first, it was already playing: the position comes from the song pointer when known,
+      // otherwise the transcriber finds the beat from the notes.
+      const { posKnown, running, songPos } = this.clockMon;
+      if (posKnown && running) this.beginRecording(performance.now(), true, Math.max(0, songPos + 1));
+      else this.beginRecording(performance.now(), true, undefined, true);
+      if (this.rec) this.rec.awaitStart = true;
+      this.flash('Recording, following MIDI clock. Start your sequencer or play: bar 1 is its Start, or found from the notes.');
       return;
     }
     // no clock: count-in, then bar 1
@@ -1323,7 +1338,7 @@ export class App {
     }
     const sheet = (...c: (Node | string | false | null)[]) => root.append(h('div', { class: 'sheet' }, ...c));
     if (this.transport === 'armed') {
-      sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.hub.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1. Or press Record again to start now.'));
+      sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.hub.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1.'));
       return;
     }
     if (!this.score) return this.renderSetup(sheet);
