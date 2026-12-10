@@ -49,6 +49,16 @@ const parseMeter = (s: string): Meter => {
   return { count: c, unit: u };
 };
 const ALLOW = '__allow';
+
+/** What to do after the browser refused MIDI access, by its error. */
+function deniedHelp(error: string): string {
+  if (/site permission add-on/i.test(error))
+    // Firefox refuses without a prompt when it sees no MIDI device: it only offers the add-on with a device present.
+    return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, close other programs ' +
+      'that use it, quit Firefox completely and start it again, then try again. Or use Chrome or Edge.';
+  return `MIDI access was refused${error ? ` (${error})` : ''}. Firefox: open the menu → Add-ons and themes → Site permissions, ` +
+    'remove the entry for this site if there is one, reload and try again. Chrome/Edge: click the icon left of the address and allow MIDI.';
+}
 const meterStr = (m: Meter) => `${m.count}/${m.unit}`;
 
 interface Recording {
@@ -783,13 +793,7 @@ export class App {
         this.flash(`MIDI access allowed. Input: ${real[0].name}.`);
       } else if (real.length) this.flash(`MIDI access allowed. ${real.length} inputs found: pick yours in the input list at the top.`);
       else this.flash('MIDI access allowed, but no MIDI device was found. Plug one in: it appears in the input list.', true);
-    } else if (st === 'denied') {
-      this.flash(
-        `MIDI access was refused (${this.hub.error || 'no reason given'}). Firefox: open the menu → Add-ons and themes → Site permissions, ` +
-          'remove the entry for this site if there is one, reload and try again. Chrome/Edge: click the icon left of the address and allow MIDI.',
-        true,
-      );
-    }
+    } else if (st === 'denied') this.flash(deniedHelp(this.hub.error), true);
   }
 
   flash(text: string, err = false) {
@@ -1363,8 +1367,7 @@ export class App {
         h('p', { class: 'lbl' }, 'Firefox first asks to install a small “site permission add-on”: that is how Firefox grants MIDI access. It is safe to accept.'),
         h('button', { class: 'btn primary', disabled: st === 'requesting', onclick: () => void this.requestMidi() }, st === 'requesting' ? 'Waiting for permission…' : 'Allow MIDI access'));
     } else if (st === 'denied') {
-      step('1', h('p', { class: 'warn' }, `MIDI access was refused${this.hub.error ? ` (${this.hub.error})` : ''}.`),
-        h('p', {}, 'Firefox: open the menu → Add-ons and themes → Site permissions, remove the entry for this site if there is one, reload and try again. Chrome/Edge: click the icon left of the address and allow MIDI.'),
+      step('1', h('p', { class: 'warn' }, deniedHelp(this.hub.error)),
         h('button', { class: 'btn primary', onclick: () => void this.requestMidi() }, 'Try again'));
     } else {
       step('1', inputs.length
