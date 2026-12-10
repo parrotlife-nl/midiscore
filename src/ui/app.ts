@@ -1,0 +1,1362 @@
+/** Midiscore application: state, transport, recording, transcription, score view, editing, export. */
+import { MidiHub } from '../capture/midi';
+import { loadEngraver } from '../engrave/verovio-browser';
+import type { Engraver, Engraving } from '../engrave/engraver';
+import * as C from '../editor/commands';
+import { exportMidiNotated, exportMidiPlayed } from '../export/midi';
+import { exportMusicXml } from '../export/musicxml';
+import { importMidiFile } from '../import/midifile';
+import { fracToTicks } from '../model/fraction';
+import type { Meter, RawEvent, RawRecording } from '../model/raw';
+import { barTicks, type ClefName, type Event as ScoreEvent, type KeySig, type ScoreModel } from '../model/score';
+import { defaultChannel, defaultSettings, FALLBACK_DRUM, type ChannelSettings, type GridName, type TranscriptionSettings } from '../model/settings';
+import { perform } from '../playback/perform';
+import { Player } from '../playback/player';
+import { Synth } from '../playback/synth';
+import { autosave, download, loadAutosave, makeProject, parseProject, safeName } from '../storage/project';
+import { transcribe, type TranscriptionInfo } from '../transcribe';
+import { chordText, spellingText } from '../transcribe/chords';
+import { keyName } from '../transcribe/spelling';
+import { buildTimeline, extractNotes } from '../transcribe/timing';
+import { h, ICON, select } from './dom';
+import { drawRoll, type LiveNote } from './pianoroll';
+
+type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
+type Side = 'inspect' | 'export' | 'about';
+
+const MAX_RECORDING_MS = 30 * 60 * 1000;
+const METERS: [string, string][] = ['4/4', '3/4', '2/4', '6/8', '9/8', '12/8', '5/4', '7/8', '2/2'].map((m) => [m, m]);
+const GRIDS: [GridName, string][] = [
+  ['auto', 'Auto'],
+  ['16', '16ths'],
+  ['8', '8ths'],
+  ['8t', '8th triplets'],
+  ['32', '32nds'],
+  ['16t', '16th triplets'],
+];
+const CLEFS: [ClefName, string][] = [
+  ['treble', 'Treble'],
+  ['treble8va', 'Treble 8va'],
+  ['treble8vb', 'Treble 8vb'],
+  ['bass', 'Bass'],
+  ['bass8vb', 'Bass 8vb'],
+];
+const DUR_KEYS: Record<string, number> = { '1': 16, '2': 8, '3': 4, '4': 2, '5': 1 };
+const DUR_NAMES: Record<number, string> = { 1: 'whole', 2: 'half', 4: 'quarter', 8: '8th', 16: '16th', 32: '32nd' };
+
+const parseMeter = (s: string): Meter => {
+  const [c, u] = s.split('/').map(Number);
+  return { count: c, unit: u };
+};
+const meterStr = (m: Meter) => `${m.count}/${m.unit}`;
+
+interface Recording {
+  events: RawEvent[];
+  clock: boolean;
+  origin?: number;
+  startPulse?: number;
+  startT: number;
+  clockTimes: number[];
+  live: LiveNote[];
+  open: Map<number, LiveNote>;
+  lastBarRendered: number;
+}
+
+export class App {
+  hub = new MidiHub();
+  synth: Synth | null = null;
+  player: Player | null = null;
+  engraver: Engraver | null = null;
+  engraverError = '';
+
+  raw: RawRecording | null = null;
+  channels: ChannelSettings[] = [];
+  settings: TranscriptionSettings = defaultSettings();
+  history: C.History | null = null;
+  info: TranscriptionInfo | null = null;
+  selection: string | null = null;
+  view: 'page' | 'scroll' = 'page';
+  zoom = 40;
+  side: Side = 'inspect';
+  outputId = '';
+  playSource: 'score' | 'raw' = 'score';
+  transport: Transport = 'idle';
+  rec: Recording | null = null;
+  countIn = true;
+  recordOnStart = true;
+  startBar = 0;
+  loop: { from: number; to: number } | null = null;
+  rangeFrom = 1;
+  rangeTo = 1;
+  msg = { text: '', err: false };
+  engraving: Engraving | null = null;
+  clockMon = { times: [] as number[], songPos: 0, sawStart: false };
+  userOrdered = false;
+  private saveTimer: number | null = null;
+  private liveBusy = false;
+
+  // layout
+  el = {
+    app: h('div', { id: 'app' }),
+    transport: h('header', { id: 'transport' }),
+    channels: h('aside', { id: 'channels', 'aria-label': 'Voices' }),
+    main: h('main', { id: 'main' }),
+    score: h('div', { id: 'score' }),
+    inspector: h('aside', { id: 'inspector', 'aria-label': 'Settings' }),
+    status: h('footer', { id: 'status' }),
+    file: h('input', { type: 'file', accept: '.mid,.midi,.json,.midiscore', style: 'display:none' }) as HTMLInputElement,
+  };
+
+  async init(root: HTMLElement) {
+    const { app, transport, channels, main, score, inspector, status, file } = this.el;
+    main.append(score);
+    app.append(transport, channels, main, inspector, status, file);
+    root.append(app);
+    file.addEventListener('change', () => {
+      const f = file.files?.[0];
+      if (f) void this.openFile(f);
+      file.value = '';
+    });
+    this.hub.onChange = () => this.renderAll();
+    this.hub.onUnplugged = (name) => this.flash(`${name} was unplugged. Plug it back in or pick another input.`, true);
+    this.hub.listen((t, b) => this.onMidi(t, b));
+    this.hub.demo.onNote = (t, b) => this.monitor(t, b);
+    document.addEventListener('keydown', (e) => this.onKey(e));
+    this.setupDrop();
+    this.el.score.addEventListener('click', (e) => this.onScoreClick(e as MouseEvent));
+    setInterval(() => this.tick(), 250);
+    window.addEventListener('resize', () => this.transport === 'recording' && this.drawLive());
+
+    const saved = await loadAutosave();
+    if (saved && (saved.raw || saved.score)) {
+      this.raw = saved.raw;
+      this.channels = saved.channels;
+      this.settings = saved.settings;
+      this.userOrdered = !!(saved.settings as TranscriptionSettings & { userOrdered?: boolean }).userOrdered;
+      if (saved.score) {
+        this.history = new C.History(saved.score);
+        if (this.raw) this.info = transcribe(this.raw, this.channels, this.settings).info;
+      }
+      this.flash(`Restored your last session (${new Date(saved.savedAt).toLocaleString()}).`);
+    }
+    if (this.hub.status === 'idle' && navigator.permissions) {
+      // Connect straight away when MIDI was allowed before (no prompt).
+      try {
+        const p = await navigator.permissions.query({ name: 'midi' as PermissionName });
+        if (p.state === 'granted') await this.hub.request();
+      } catch {
+        /* permission query not supported */
+      }
+    }
+    this.renderAll();
+    loadEngraver()
+      .then((e) => {
+        this.engraver = e;
+        this.renderScore();
+      })
+      .catch((err) => {
+        this.engraverError = String(err);
+        this.renderScore();
+      });
+  }
+
+  get score(): ScoreModel | null {
+    return this.history?.current ?? null;
+  }
+
+  // ------------------------------------------------------------------ audio
+  private ensureAudio(): Synth {
+    if (!this.synth) {
+      this.synth = new Synth();
+      this.player = new Player(this.synth);
+    }
+    void this.synth.resume();
+    return this.synth;
+  }
+
+  private monitor(t: number, b: number[]) {
+    if (!this.synth || this.outputId) return;
+    const type = b[0] & 0xf0;
+    if (type !== 0x90 || b[2] === 0) return;
+    const when = this.synth.ctx.currentTime + Math.max(0, (t - performance.now()) / 1000);
+    if ((b[0] & 15) === 9) this.synth.drum(b[1], b[2], when);
+    else this.synth.note(b[1], b[2], when, 0.18, b[1] < 48);
+  }
+
+  // ------------------------------------------------------------------ MIDI input
+  private clockPresent(): boolean {
+    const t = this.clockMon.times;
+    return t.length > 2 && performance.now() - t[t.length - 1] < 400;
+  }
+
+  private clockBpm(): number | null {
+    const t = this.clockMon.times;
+    if (t.length < 12) return null;
+    const iv = (t[t.length - 1] - t[0]) / (t.length - 1);
+    return Math.round((60000 / (iv * 24)) * 10) / 10;
+  }
+
+  private onMidi(t: number, b: number[]) {
+    const s = b[0];
+    if (s === 0xf8) {
+      this.clockMon.times.push(t);
+      if (this.clockMon.times.length > 25) this.clockMon.times.shift();
+      this.clockMon.songPos++;
+    } else if (s === 0xfa) {
+      this.clockMon.songPos = -1; // the next pulse is 0
+      this.clockMon.sawStart = true;
+      if (this.transport === 'armed' || (this.recordOnStart && this.transport === 'idle')) {
+        this.beginRecording(t, true);
+      }
+    } else if (s === 0xf2) {
+      this.clockMon.songPos = ((b[2] << 7) | b[1]) * 6 - 1;
+    } else if (s === 0xfc) {
+      if (this.transport === 'recording' && this.rec?.clock) this.stopRecording();
+    }
+    const rec = this.rec;
+    if (!rec || (this.transport !== 'recording' && this.transport !== 'countin')) return;
+    rec.events.push({ t, bytes: b });
+    if (s === 0xf8) rec.clockTimes.push(t);
+    const type = s & 0xf0;
+    const ch = s & 15;
+    if (type === 0x90 || type === 0x80) {
+      if (!this.channels.some((c) => c.channel === ch)) {
+        this.channels.push(defaultChannel(ch));
+        this.renderChannels();
+      }
+      const key = ch * 128 + b[1];
+      const beat = this.beatsAt(t);
+      if (type === 0x90 && b[2] > 0) {
+        const n: LiveNote = { ch, pitch: b[1], vel: b[2], start: beat, end: null };
+        rec.live.push(n);
+        rec.open.set(key, n);
+      } else {
+        const n = rec.open.get(key);
+        if (n) n.end = beat;
+        rec.open.delete(key);
+      }
+    }
+  }
+
+  /** Position in quarter beats from bar 1 during a recording (live view only; notation uses the full timeline). */
+  private beatsAt(t: number): number {
+    const rec = this.rec;
+    if (!rec) return 0;
+    if (rec.clock) {
+      const ct = rec.clockTimes;
+      if (!ct.length) return 0;
+      const k = ct.length - 1;
+      const iv = ct.length > 1 ? (ct[k] - ct[Math.max(0, k - 24)]) / Math.min(24, k) : 20;
+      return (k + (t - ct[k]) / iv) / 24 + (rec.startPulse ?? 0) / 24;
+    }
+    return ((t - (rec.origin ?? rec.startT)) * this.settings.bpm) / 60000;
+  }
+
+  // ------------------------------------------------------------------ transport
+  private hasEdits(): boolean {
+    return !!this.score?.measures.some((m) => m.edited);
+  }
+
+  record() {
+    if (this.transport === 'recording' || this.transport === 'countin') return this.stopRecording();
+    if (this.transport === 'playing') this.stopPlayback();
+    if (this.hub.status !== 'ready' && !this.hub.isDemo) {
+      if (!this.hub.currentId) this.hub.select('demo');
+    }
+    if (!this.hub.currentId) {
+      this.flash('Pick a MIDI input first.', true);
+      return;
+    }
+    if ((this.raw || this.score) && !confirm('Start a new take? The current recording and score will be replaced (download the project first to keep it).')) return;
+    this.ensureAudio();
+    if (this.transport === 'armed') {
+      // second press while waiting for Start: start now, position from the song pointer
+      this.beginRecording(performance.now(), true, Math.max(0, this.clockMon.songPos + 1));
+      return;
+    }
+    if (this.hub.isDemo && !this.hub.demo.running) {
+      this.transport = 'armed';
+      this.renderTransport();
+      this.hub.demo.bpm = this.settings.bpm;
+      this.hub.demo.start();
+      return;
+    }
+    if (this.clockPresent()) {
+      this.transport = 'armed';
+      this.flash('Waiting for Start from your sequencer. Press Record again to start now.');
+      this.renderAll();
+      return;
+    }
+    // no clock: count-in, then bar 1
+    const synth = this.ensureAudio();
+    const now = performance.now();
+    const beatMs = 60000 / this.settings.bpm;
+    const m = this.settings.meter;
+    const beats = m.unit === 8 && m.count % 3 === 0 ? m.count / 3 : m.count;
+    const beatLen = m.unit === 8 && m.count % 3 === 0 ? beatMs * 1.5 : (beatMs * 4) / m.unit;
+    const countMs = this.countIn ? beats * beatLen : 0;
+    if (this.countIn) for (let i = 0; i < beats; i++) synth.click(synth.ctx.currentTime + 0.05 + (i * beatLen) / 1000, i === 0);
+    this.rec = this.newRec(now, false);
+    this.rec.origin = now + countMs + 50;
+    this.transport = this.countIn ? 'countin' : 'recording';
+    this.resetForTake();
+    if (this.countIn) setTimeout(() => {
+      if (this.transport === 'countin') {
+        this.transport = 'recording';
+        this.renderAll();
+      }
+    }, countMs + 50);
+    this.renderAll();
+  }
+
+  private newRec(t: number, clock: boolean): Recording {
+    return { events: [], clock, startT: t, clockTimes: [], live: [], open: new Map(), lastBarRendered: -1 };
+  }
+
+  private resetForTake() {
+    this.raw = null;
+    this.history = null;
+    this.info = null;
+    this.selection = null;
+    this.channels = [];
+    this.startBar = 0;
+    this.loop = null;
+    this.userOrdered = false;
+  }
+
+  private beginRecording(t: number, clock: boolean, startPulse?: number) {
+    if ((this.raw || this.score) && this.transport === 'idle' && !confirm('Your sequencer sent Start. Record a new take and replace the current one?')) return;
+    this.rec = this.newRec(t, clock);
+    if (startPulse !== undefined && startPulse > 0) this.rec.startPulse = startPulse;
+    if (clock) this.rec.events.push({ t, bytes: [0xfa] });
+    this.resetForTake();
+    this.transport = 'recording';
+    this.flash(clock ? 'Recording, following MIDI clock.' : 'Recording.');
+    this.renderAll();
+  }
+
+  stopRecording() {
+    const rec = this.rec;
+    if (!rec) return;
+    const stop = performance.now();
+    this.transport = 'idle';
+    this.rec = null;
+    if (this.hub.isDemo && this.hub.demo.running) this.hub.demo.stop();
+    const hasNotes = rec.events.some((e) => (e.bytes[0] & 0xf0) === 0x90 && e.bytes[2] > 0);
+    if (!hasNotes) {
+      this.flash('Nothing was recorded: no notes arrived. Check the input and the MIDI channel of your device.', true);
+      this.renderAll();
+      return;
+    }
+    const usedClock = rec.clock && rec.clockTimes.length > 24;
+    this.raw = {
+      source: 'live',
+      events: rec.events,
+      timing: { clock: usedClock, bpm: this.settings.bpm, origin: usedClock ? undefined : rec.origin ?? rec.startT, startPulse: rec.startPulse, stop },
+      label: new Date().toLocaleString(),
+    };
+    if (usedClock) {
+      const bpm = this.clockBpm();
+      if (bpm) this.settings.bpm = bpm;
+    }
+    this.retranscribe(true);
+    this.flash(`Recorded ${Math.round((stop - rec.startT) / 1000)} s. Transcribed ${this.score?.measures.length ?? 0} bars.`);
+  }
+
+  play() {
+    if (this.transport === 'playing') return this.stopPlayback();
+    if (this.transport !== 'idle') return;
+    const score = this.score;
+    if (!score) return this.flash('Nothing to play yet.', true);
+    this.ensureAudio();
+    let perfData = perform(score);
+    if (this.playSource === 'raw' && this.raw) {
+      const tl = buildTimeline(this.raw, this.settings.bpm);
+      const notes = extractNotes(this.raw, tl).filter((n) => n.on >= -240);
+      const drumCh = new Set(this.channels.filter((c) => c.drum).map((c) => c.channel));
+      perfData = {
+        ...perfData,
+        notes: notes.map((n) => ({ partId: '', channel: n.ch, drum: drumCh.has(n.ch), pitch: n.pitch, vel: n.vel, start: Math.max(0, n.on), end: Math.max(0, n.off), ids: [] })),
+      };
+    }
+    const from = this.loop ? perfData.barStarts[this.loop.from] : perfData.barStarts[Math.min(this.startBar, perfData.barStarts.length - 1)] ?? 0;
+    const loop = this.loop ? { from: perfData.barStarts[this.loop.from], to: perfData.barStarts[this.loop.to + 1] ?? perfData.end } : undefined;
+    this.transport = 'playing';
+    let lastIds = new Set<string>();
+    let lastScroll = 0;
+    this.player!.play(perfData, {
+      fromTick: from,
+      loop,
+      output: this.hub.output(this.outputId),
+      onTick: (tick, ids) => {
+        this.posText(tick, perfData.barStarts);
+        for (const id of lastIds) if (!ids.has(id)) this.el.score.querySelector(`[data-id="${id}"]`)?.classList.remove('playing');
+        for (const id of ids) if (!lastIds.has(id)) {
+          const el = this.el.score.querySelector(`[data-id="${id}"]`);
+          el?.classList.add('playing');
+          if (el && performance.now() - lastScroll > 400) {
+            lastScroll = performance.now();
+            (el as Element).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          }
+        }
+        lastIds = ids;
+      },
+      onEnd: () => this.stopPlayback(),
+    });
+    this.renderTransport();
+  }
+
+  stopPlayback() {
+    this.player?.stop();
+    this.el.score.querySelectorAll('.playing').forEach((e) => e.classList.remove('playing'));
+    if (this.transport === 'playing') this.transport = 'idle';
+    this.renderTransport();
+  }
+
+  stop() {
+    if (this.transport === 'recording' || this.transport === 'countin') this.stopRecording();
+    else if (this.transport === 'playing') this.stopPlayback();
+    else if (this.transport === 'armed') {
+      this.transport = 'idle';
+      if (this.hub.demo.running) this.hub.demo.stop();
+      this.flash('');
+      this.renderAll();
+    }
+  }
+
+  // ------------------------------------------------------------------ transcription
+  /** Re-run transcription on the raw recording. fresh = new take (default staff order). */
+  retranscribe(fresh = false, range?: { from: number; to: number; overwrite: boolean }) {
+    if (!this.raw) return;
+    for (const ch of [...new Set(this.raw.events.filter((e) => (e.bytes[0] & 0xf0) === 0x90).map((e) => e.bytes[0] & 15))]) {
+      if (!this.channels.some((c) => c.channel === ch)) this.channels.push(defaultChannel(ch, this.raw.names?.[ch]));
+    }
+    if (fresh && !this.userOrdered) this.defaultOrder();
+    const t0 = performance.now();
+    const res = transcribe(this.raw, this.channels, this.settings);
+    this.info = res.info;
+    if (range && this.history) {
+      this.history.apply(C.mergeRetranscribed(this.history.current, res.score, range.from, range.to, range.overwrite));
+    } else if (this.history && !fresh) {
+      this.history.apply(res.score);
+    } else this.history = new C.History(res.score);
+    if (this.selection && !C.locate(this.history.current, this.selection)) this.selection = null;
+    this.rangeTo = Math.min(Math.max(this.rangeTo, 1), this.history.current.measures.length);
+    console.debug(`transcribed in ${(performance.now() - t0).toFixed(0)} ms`);
+    this.renderAll();
+    this.queueSave();
+  }
+
+  /** Staves melodic high-to-low, drums at the bottom (§5.4). */
+  private defaultOrder() {
+    if (!this.raw) return;
+    const tl = buildTimeline(this.raw, this.settings.bpm);
+    const notes = extractNotes(this.raw, tl);
+    const med = (ch: number) => {
+      const p = notes.filter((n) => n.ch === ch).map((n) => n.pitch).sort((a, b) => a - b);
+      return p.length ? p[Math.floor(p.length / 2)] : 0;
+    };
+    const sorted = [...this.channels].sort((a, b) => Number(a.drum) - Number(b.drum) || med(b.channel) - med(a.channel));
+    sorted.forEach((c, i) => (c.order = i));
+  }
+
+  /** Settings that change the transcription: warn when manual edits would be lost. */
+  private changeTranscription(mutate: () => void) {
+    if (this.hasEdits() && !confirm('Re-transcribing replaces your manual edits. Continue?')) {
+      this.renderAll();
+      return;
+    }
+    mutate();
+    if (this.raw) this.retranscribe();
+    else this.renderAll();
+    this.queueSave();
+  }
+
+  private edit(next: ScoreModel | string) {
+    if (typeof next === 'string') return this.flash(next, true);
+    if (!this.history) return;
+    if (this.history.apply(next)) {
+      this.renderScore();
+      this.renderInspector();
+      this.renderTransport();
+      this.queueSave();
+    }
+  }
+
+  // ------------------------------------------------------------------ files
+  async openFile(f: File) {
+    try {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      if (/\.(mid|midi)$/i.test(f.name) || (buf[0] === 0x4d && buf[1] === 0x54)) {
+        if ((this.raw || this.score) && !confirm(`Open ${f.name}? The current recording and score will be replaced.`)) return;
+        const raw = importMidiFile(buf, f.name);
+        this.resetForTake();
+        this.raw = raw;
+        const s = defaultSettings();
+        s.title = f.name.replace(/\.(mid|midi)$/i, '');
+        s.pageSize = this.settings.pageSize;
+        s.chordStyle = this.settings.chordStyle;
+        const m0 = raw.timing.meterMap?.find((m) => m.at === 0);
+        if (m0) s.meter = m0.meter;
+        const t0 = raw.timing.tempoMap?.[0];
+        if (t0) s.bpm = Math.round(t0.bpm * 10) / 10;
+        this.settings = s;
+        this.retranscribe(true);
+        this.flash(`Opened ${f.name}.`);
+      } else {
+        const p = parseProject(new TextDecoder().decode(buf));
+        if ((this.raw || this.score) && !confirm(`Open project ${f.name}? The current recording and score will be replaced.`)) return;
+        this.resetForTake();
+        this.raw = p.raw;
+        this.channels = p.channels;
+        this.settings = p.settings;
+        this.userOrdered = !!(p.settings as TranscriptionSettings & { userOrdered?: boolean }).userOrdered;
+        this.history = p.score ? new C.History(p.score) : null;
+        if (this.raw) this.info = transcribe(this.raw, this.channels, this.settings).info;
+        if (!this.history && this.raw) this.retranscribe(true);
+        this.renderAll();
+        this.flash(`Opened project ${f.name}.`);
+      }
+    } catch (err) {
+      this.flash(`Could not open ${f.name}: ${(err as Error).message}`, true);
+    }
+  }
+
+  private setupDrop() {
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      document.body.classList.add('drag-over');
+    });
+    window.addEventListener('dragleave', () => document.body.classList.remove('drag-over'));
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      document.body.classList.remove('drag-over');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) void this.openFile(f);
+    });
+  }
+
+  private queueSave() {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => {
+      void autosave(makeProject(this.raw, this.channels, { ...this.settings, userOrdered: this.userOrdered } as TranscriptionSettings, this.score));
+    }, 800);
+  }
+
+  async exportPdf() {
+    const score = this.score;
+    if (!score || !this.engraver) return;
+    this.flash('Making PDF…');
+    try {
+      const { exportPdf } = await import('../export/pdf');
+      const eng = this.engraver.render(score, { pageSize: this.settings.pageSize, view: 'page' });
+      const blob = await exportPdf(eng, score.meta.title);
+      download(blob, `${safeName(score.meta.title)}.pdf`, 'application/pdf');
+      this.flash(`PDF saved (${eng.pages.length} page${eng.pages.length > 1 ? 's' : ''}, ${this.settings.pageSize}).`);
+    } catch (err) {
+      this.flash(`PDF export failed: ${(err as Error).message}`, true);
+    }
+    this.renderScore();
+  }
+
+  // ------------------------------------------------------------------ keyboard
+  private onKey(e: KeyboardEvent) {
+    const tgt = e.target as HTMLElement;
+    const typing = tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA');
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && (e.key === 'z' || e.key === 'Z') && !typing) {
+      e.preventDefault();
+      if (e.shiftKey) this.redo();
+      else this.undo();
+      return;
+    }
+    if (mod && (e.key === 'y' || e.key === 'Y') && !typing) {
+      e.preventDefault();
+      return this.redo();
+    }
+    if (typing || e.altKey && !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    if (mod && !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    const sel = this.selection;
+    const s = this.score;
+    const k = e.key;
+    let handled = true;
+    if (k === ' ') this.play();
+    else if (k === 'r' || k === 'R') this.record();
+    else if (k === 'Escape') {
+      if (this.transport !== 'idle') this.stop();
+      else this.setSelection(null);
+    } else if (!s) handled = false;
+    else if (k === 'ArrowRight' || k === 'ArrowLeft') {
+      const dir = k === 'ArrowRight' ? 1 : -1;
+      if (!sel) this.setSelection(s.parts[0]?.staves[0].measures[0].voices[0].events[0]?.id ?? null);
+      else this.setSelection(C.neighbour(s, sel, dir) ?? sel);
+    } else if ((k === 'ArrowUp' || k === 'ArrowDown') && e.altKey && sel) {
+      this.setSelection(C.staffNeighbour(s, sel, k === 'ArrowUp' ? -1 : 1) ?? sel);
+    } else if ((k === 'ArrowUp' || k === 'ArrowDown') && sel) {
+      this.edit(C.changePitch(s, sel, (k === 'ArrowUp' ? 1 : -1) * (mod ? 12 : 1)));
+    } else if (DUR_KEYS[k] && sel) this.edit(C.setDuration(s, sel, DUR_KEYS[k]));
+    else if (k === '6' && sel) this.edit(C.setDuration(s, sel, 1));
+    else if (k === '.' && sel) this.edit(C.toggleDot(s, sel));
+    else if ((k === 't' || k === 'T') && sel) this.edit(C.toggleTie(s, sel));
+    else if ((k === 'j' || k === 'J') && sel) this.edit(C.respellNote(s, sel));
+    else if ((k === 'Delete' || k === 'Backspace') && sel) {
+      const loc = C.locate(s, sel);
+      this.edit(C.deleteNote(s, sel));
+      if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
+        const ev = this.score!.parts[loc.pi].staves[0].measures[loc.mi].voices[0].events[loc.ei];
+        this.setSelection(ev?.id ?? null);
+      } else if (loc) this.setSelection(loc.event.id);
+    } else if ((k === 'n' || k === 'N') && sel) {
+      const loc = C.locate(s, sel);
+      this.edit(C.enterNote(s, sel));
+      if (loc) this.setSelection(this.score!.parts[loc.pi].staves[0].measures[loc.mi].voices[0].events[loc.ei]?.id ?? null);
+    } else if ((k === 'a' || k === 'A') && sel) this.edit(C.toggleMark(s, sel, 'accent'));
+    else if ((k === 's' || k === 'S') && sel) this.edit(C.toggleMark(s, sel, 'staccato'));
+    else if ((k === 'g' || k === 'G') && sel) this.edit(C.toggleGhost(s, sel));
+    else handled = false;
+    if (handled) e.preventDefault();
+  }
+
+  undo() {
+    if (this.history?.undo()) {
+      if (this.selection && !C.locate(this.history.current, this.selection)) this.selection = null;
+      this.renderAll();
+      this.queueSave();
+    }
+  }
+
+  redo() {
+    if (this.history?.redo()) {
+      this.renderAll();
+      this.queueSave();
+    }
+  }
+
+  setSelection(id: string | null) {
+    this.selection = id;
+    this.el.score.querySelectorAll('.sel').forEach((e) => e.classList.remove('sel'));
+    if (id) {
+      const el = this.el.score.querySelector(`[data-id="${id}"]`);
+      el?.classList.add('sel');
+      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const loc = this.score && C.locate(this.score, id);
+      if (loc) {
+        this.rangeFrom = this.rangeTo = loc.mi + 1;
+        this.startBar = loc.mi;
+      }
+    }
+    this.renderInspector();
+  }
+
+  private onScoreClick(e: MouseEvent) {
+    const t = e.target as Element;
+    if (t.closest('button, input, select, a')) return;
+    const item = t.closest('g.note, g.chord, g.rest, g.mRest');
+    if (item) {
+      // a note inside a chord selects that note; otherwise the event
+      const id = item.getAttribute('data-id');
+      if (id) {
+        this.setSelection(id);
+        return;
+      }
+    }
+    const measure = t.closest('g.measure');
+    if (measure && this.score) {
+      const n = Number(measure.getAttribute('data-id')?.replace('m', '')) - 1;
+      if (Number.isFinite(n) && n >= 0) {
+        if (e.shiftKey) {
+          const a = Math.min(this.startBar, n);
+          const b = Math.max(this.startBar, n);
+          this.loop = { from: a, to: b };
+          this.flash(`Loop bars ${a + 1}–${b + 1}.`);
+        } else {
+          this.startBar = n;
+          this.loop = null;
+          this.flash(`Play from bar ${n + 1}. Shift-click another bar to loop.`);
+        }
+        this.setSelection(null);
+        this.renderTransport();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ periodic
+  private tick() {
+    this.renderClock();
+    if (this.transport === 'recording' || this.transport === 'countin') {
+      const rec = this.rec!;
+      const now = performance.now();
+      if (now - rec.startT > MAX_RECORDING_MS) {
+        this.stopRecording();
+        this.flash('Recording stopped at the 30-minute limit.', true);
+        return;
+      }
+      if (rec.clock && rec.clockTimes.length && now - rec.clockTimes[rec.clockTimes.length - 1] > 500) {
+        this.flash('Clock lost: no MIDI clock for half a second. Still recording; timing continues at the last tempo.', true);
+      }
+      this.drawLive();
+      const beats = this.beatsAt(now);
+      const bpb = (barTicks(this.settings.meter) / 480) || 4;
+      this.posText(beats * 480, null);
+      const complete = Math.floor(beats / bpb) - 1;
+      if (complete > rec.lastBarRendered && complete >= 0) {
+        rec.lastBarRendered = complete;
+        void this.liveNotation(complete);
+      }
+    }
+  }
+
+  private posText(tick: number, barStarts: number[] | null) {
+    const el = this.el.transport.querySelector('.pos');
+    if (!el) return;
+    let bar = 0;
+    let rel = tick;
+    if (barStarts) {
+      for (let i = 0; i < barStarts.length; i++) if (barStarts[i] <= tick) bar = i;
+      rel = tick - barStarts[bar];
+    } else {
+      const bl = barTicks(this.settings.meter);
+      bar = Math.floor(Math.max(0, tick) / bl);
+      rel = Math.max(0, tick) - bar * bl;
+    }
+    const beatLen = 1920 / this.settings.meter.unit;
+    el.textContent = `${bar + 1}:${Math.floor(rel / beatLen) + 1}`;
+  }
+
+  // ------------------------------------------------------------------ live view
+  private drawLive() {
+    const canvas = this.el.score.querySelector('#roll') as HTMLCanvasElement | null;
+    const rec = this.rec;
+    if (!canvas || !rec) return;
+    const known = rec.clock || rec.origin !== undefined;
+    drawRoll(canvas, {
+      notes: rec.live,
+      now: this.beatsAt(performance.now()),
+      beatsPerBar: known ? barTicks(this.settings.meter) / 480 : null,
+      channels: [...this.channels].sort((a, b) => a.order - b.order).map((c) => ({ ch: c.channel, name: c.name })),
+    });
+  }
+
+  /** Phase 2: provisional notation of completed bars, one bar behind (§5.3). */
+  private async liveNotation(upTo: number) {
+    const rec = this.rec;
+    if (!rec || !this.engraver || this.liveBusy) return;
+    this.liveBusy = true;
+    try {
+      const raw: RawRecording = {
+        source: 'live',
+        events: rec.events.slice(),
+        timing: { clock: rec.clock && rec.clockTimes.length > 24, bpm: this.settings.bpm, origin: rec.origin ?? rec.startT, startPulse: rec.startPulse, stop: performance.now() },
+      };
+      const { score } = transcribe(raw, this.channels, { ...this.settings, chordSymbols: false });
+      const last = Math.min(upTo, score.measures.length - 1);
+      if (last < 0) return;
+      const eng = this.engraver.render(score, { pageSize: 'A4', view: 'scroll', zoom: 30 }, { upTo: last });
+      const box = this.el.score.querySelector('.livescore');
+      if (box && this.rec === rec) {
+        box.innerHTML = eng.pages[0];
+        box.scrollLeft = box.scrollWidth;
+      }
+    } catch (err) {
+      console.warn('live notation', err);
+    } finally {
+      this.liveBusy = false;
+    }
+  }
+
+  // ------------------------------------------------------------------ messages
+  flash(text: string, err = false) {
+    this.msg = { text, err };
+    this.renderStatus();
+  }
+
+  // ================================================================== rendering
+  renderAll() {
+    this.renderTransport();
+    this.renderChannels();
+    this.renderInspector();
+    this.renderScore();
+    this.renderStatus();
+  }
+
+  private renderClock() {
+    const el = this.el.transport.querySelector('.clock');
+    if (!el) return;
+    const present = this.clockPresent();
+    const lost = this.transport === 'recording' && this.rec?.clock && !present;
+    el.className = `clock ${lost ? 'lost' : present ? 'ok' : ''}`;
+    el.textContent = lost ? 'Clock lost' : present ? `Clock ${this.clockBpm()?.toFixed(1) ?? '…'}` : 'No clock';
+    const bpm = this.el.transport.querySelector('.bpm') as HTMLInputElement | null;
+    if (bpm) bpm.disabled = present;
+  }
+
+  renderTransport() {
+    const t = this.el.transport;
+    t.innerHTML = '';
+    const recState = this.transport === 'recording' || this.transport === 'countin' ? 'on' : this.transport === 'armed' ? 'armed' : '';
+    const recBtn = h('button', { class: `btn tbtn rec ${recState}`, title: 'Record (R)', 'aria-label': 'Record', 'aria-pressed': String(!!recState), onclick: () => this.record() });
+    recBtn.innerHTML = ICON.rec;
+    const playBtn = h('button', { class: `btn tbtn ${this.transport === 'playing' ? 'on' : ''}`, title: 'Play / stop (Space)', 'aria-label': 'Play', disabled: !this.score || this.transport === 'recording', onclick: () => this.play() });
+    playBtn.innerHTML = ICON.play;
+    const stopBtn = h('button', { class: 'btn tbtn', title: 'Stop (Esc)', 'aria-label': 'Stop', onclick: () => this.stop() });
+    stopBtn.innerHTML = ICON.stop;
+    const loopBtn = h('button', {
+      class: `btn tbtn ${this.loop ? 'on' : ''}`,
+      title: this.loop ? `Loop bars ${this.loop.from + 1}–${this.loop.to + 1} (click to clear)` : 'Loop: shift-click a bar in the score to set the range',
+      'aria-label': 'Loop',
+      onclick: () => {
+        if (this.loop) this.loop = null;
+        else if (this.score) this.loop = { from: this.startBar, to: Math.min(this.score.measures.length - 1, this.startBar + 1) };
+        this.renderTransport();
+      },
+    });
+    loopBtn.innerHTML = ICON.loop;
+    const inputs = this.hub.inputs();
+    const inputSel = select(
+      [['', this.hub.status === 'ready' ? 'Choose input…' : 'MIDI input…'], ...inputs.map((i) => [i.id, i.name] as [string, string])],
+      this.hub.currentId,
+      (v) => {
+        this.hub.select(v);
+        this.clockMon.times = [];
+      },
+      { 'aria-label': 'MIDI input', title: 'MIDI input' },
+    );
+    const outSel = select(
+      [['', 'Built-in sounds'], ...this.hub.outputs().map((o) => [o.id, `→ ${o.name ?? o.id}`] as [string, string])],
+      this.outputId,
+      (v) => (this.outputId = v),
+      { 'aria-label': 'Playback output', title: 'Playback: built-in sounds or a MIDI output port' },
+    );
+    const bpm = h('input', {
+      type: 'number',
+      class: 'bpm num',
+      min: 20,
+      max: 300,
+      step: 0.1,
+      value: this.settings.bpm,
+      'aria-label': 'Tempo (BPM)',
+      title: 'Tempo when no MIDI clock is coming in',
+      onchange: (e: Event) => {
+        const v = Number((e.target as HTMLInputElement).value);
+        if (v >= 20 && v <= 300) this.changeTranscription(() => (this.settings.bpm = v));
+      },
+    });
+    const meter = select(METERS, meterStr(this.settings.meter), (v) => this.changeTranscription(() => (this.settings.meter = parseMeter(v))), { 'aria-label': 'Time signature' });
+    const tap = h('button', { class: 'btn', title: 'Tap tempo', onclick: () => this.tapTempo() }, 'Tap');
+    t.append(
+      h('div', { class: 'tgroup' }, recBtn, playBtn, stopBtn, loopBtn),
+      h('div', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }, '1:1'),
+      h('div', { class: 'sep' }),
+      h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
+      h('label', { class: 'chk', title: 'One bar of clicks before recording without clock' }, h('input', { type: 'checkbox', checked: this.countIn, onchange: (e: Event) => (this.countIn = (e.target as HTMLInputElement).checked) }), 'Count-in'),
+      h('div', { class: 'sep' }),
+      h('div', { class: 'tgroup' }, inputSel, outSel),
+      h('div', { class: 'spacer' }),
+      h('div', { class: 'tgroup' },
+        h('button', { class: 'btn', title: 'Undo (Ctrl+Z)', disabled: !this.history?.canUndo, onclick: () => this.undo() }, 'Undo'),
+        h('button', { class: 'btn', title: 'Redo (Ctrl+Shift+Z)', disabled: !this.history?.canRedo, onclick: () => this.redo() }, 'Redo'),
+      ),
+      h('div', { class: 'tgroup' },
+        h('button', { class: 'btn', onclick: () => this.el.file.click(), title: 'Open a MIDI file or a project' }, 'Open…'),
+        h('button', { class: `btn ${this.side === 'export' ? 'on' : ''}`, disabled: !this.score, onclick: () => this.toggleSide('export') }, 'Export'),
+      ),
+    );
+    this.renderClock();
+  }
+
+  private taps: number[] = [];
+  private tapTempo() {
+    const now = performance.now();
+    this.taps = this.taps.filter((t) => now - t < 2500);
+    this.taps.push(now);
+    if (this.taps.length >= 3) {
+      const iv = (this.taps[this.taps.length - 1] - this.taps[0]) / (this.taps.length - 1);
+      const bpm = Math.round(60000 / iv);
+      if (bpm >= 20 && bpm <= 300) {
+        this.settings.bpm = bpm;
+        const el = this.el.transport.querySelector('.bpm') as HTMLInputElement | null;
+        if (el) el.value = String(bpm);
+      }
+    }
+  }
+
+  private toggleSide(s: Side) {
+    this.side = this.side === s ? 'inspect' : s;
+    this.renderTransport();
+    this.renderInspector();
+  }
+
+  // ------------------------------------------------------------------ channel panel
+  renderChannels() {
+    const root = this.el.channels;
+    root.innerHTML = '';
+    root.append(h('h2', {}, 'Voices'));
+    if (!this.channels.length) {
+      root.append(h('p', { class: 'dim' }, 'Every MIDI channel that sends notes gets a voice here.'));
+      return;
+    }
+    const list = [...this.channels].sort((a, b) => a.order - b.order);
+    const reorder = (from: number, to: number) => {
+      const arr = list.slice();
+      const [m] = arr.splice(from, 1);
+      arr.splice(to, 0, m);
+      arr.forEach((c, i) => (c.order = i));
+      this.userOrdered = true;
+      this.changeTranscription(() => {});
+    };
+    list.forEach((c, idx) => {
+      const change = (fn: () => void, needsTranscribe = true) => {
+        if (needsTranscribe) this.changeTranscription(fn);
+        else {
+          fn();
+          this.queueSave();
+        }
+      };
+      const row = h('div', { class: 'voice', draggable: 'true', 'data-idx': idx });
+      row.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/plain', String(idx)));
+      row.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        row.classList.add('drop');
+      });
+      row.addEventListener('dragleave', () => row.classList.remove('drop'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const from = Number(e.dataTransfer?.getData('text/plain'));
+        if (Number.isFinite(from) && from !== idx) reorder(from, idx);
+      });
+      const nameIn = h('input', { type: 'text', class: 'name', value: c.name, 'aria-label': `Name of channel ${c.channel + 1}` });
+      nameIn.addEventListener('change', () => change(() => {
+        c.name = nameIn.value.trim() || c.name;
+        this.renamePart(c);
+      }, false));
+      const abbrIn = h('input', { type: 'text', class: 'abbr', value: c.abbr, 'aria-label': 'Abbreviation', title: 'Abbreviation (shown after the first system)' });
+      abbrIn.addEventListener('change', () => change(() => {
+        c.abbr = abbrIn.value.trim();
+        this.renamePart(c);
+      }, false));
+      const chk = (label: string, val: boolean, set: (v: boolean) => void, title?: string) =>
+        h('label', { class: 'chk', title: title ?? label }, h('input', { type: 'checkbox', checked: val, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), label);
+      row.append(
+        h('div', { class: 'row' },
+          h('span', { class: 'ch num', title: 'MIDI channel' }, String(c.channel + 1)),
+          nameIn,
+          h('span', { class: 'order' },
+            h('button', { title: 'Move up', 'aria-label': 'Move voice up', disabled: idx === 0, onclick: () => reorder(idx, idx - 1) }, '▲'),
+            h('button', { title: 'Move down', 'aria-label': 'Move voice down', disabled: idx === list.length - 1, onclick: () => reorder(idx, idx + 1) }, '▼'),
+          ),
+        ),
+        h('div', { class: 'row' },
+          h('span', { class: 'ch' }),
+          abbrIn,
+          chk('Drums', c.drum, (v) => change(() => (c.drum = v))),
+          chk('Show', c.visible, (v) => change(() => (c.visible = v))),
+        ),
+        h('div', { class: 'row' },
+          h('span', { class: 'ch' }),
+          !c.drum && chk('Chords', c.useForChords, (v) => change(() => (c.useForChords = v)), 'Use this voice for chord symbols'),
+          chk('Marks', c.articulations, (v) => change(() => (c.articulations = v)), 'Accents, staccato, ghost notes, slurs'),
+          chk('Dyn.', c.dynamics, (v) => change(() => (c.dynamics = v)), 'Dynamics and hairpins'),
+        ),
+      );
+      if (c.drum) row.append(this.drumMapEditor(c));
+      root.append(row);
+    });
+  }
+
+  private renamePart(c: ChannelSettings) {
+    if (!this.history) return;
+    const s = C.clone(this.history.current);
+    const p = s.parts.find((x) => x.channel === c.channel);
+    if (p) {
+      p.name = c.name;
+      p.abbr = c.abbr;
+      this.edit(s);
+    }
+  }
+
+  private drumMapEditor(c: ChannelSettings): HTMLElement {
+    const det = h('details', {}, h('summary', { class: 'lbl' }, 'Drum map'));
+    const used = new Set<number>();
+    if (this.raw) for (const e of this.raw.events) if ((e.bytes[0] & 0xf0) === 0x90 && (e.bytes[0] & 15) === c.channel) used.add(e.bytes[1]);
+    const unmapped = [...used].filter((n) => !c.drumMap.some((d) => d.notes.includes(n)));
+    const table = h('table', { class: 'drummap' }, h('tr', {}, h('td', { class: 'lbl' }, 'Name'), h('td', { class: 'lbl' }, 'Notes'), h('td', { class: 'lbl', title: 'Steps above the bottom line' }, 'Pos'), h('td', { class: 'lbl' }, 'Head')));
+    const apply = () => this.changeTranscription(() => {});
+    c.drumMap.forEach((d, i) => {
+      const name = h('input', { type: 'text', value: d.name, 'aria-label': 'Instrument name' });
+      name.addEventListener('change', () => {
+        d.name = name.value;
+        this.queueSave();
+      });
+      const notes = h('input', { type: 'text', class: 'n', value: d.notes.join(','), 'aria-label': 'MIDI notes' });
+      notes.addEventListener('change', () => {
+        d.notes = notes.value.split(/[ ,]+/).map(Number).filter((n) => n >= 0 && n < 128);
+        apply();
+      });
+      const pos = h('input', { type: 'number', value: d.position, min: -4, max: 14, style: 'width:44px', 'aria-label': 'Staff position' });
+      pos.addEventListener('change', () => {
+        d.position = Number(pos.value);
+        apply();
+      });
+      const head = select([['normal', '●'], ['x', '×']], d.head, (v) => {
+        d.head = v as 'normal' | 'x';
+        apply();
+      }, { 'aria-label': 'Notehead' });
+      table.append(h('tr', { 'data-i': i }, h('td', {}, name), h('td', {}, notes), h('td', {}, pos), h('td', {}, head)));
+    });
+    det.append(table);
+    if (unmapped.length) det.append(h('p', { class: 'lbl' }, `Not in the map (drawn on the middle line): ${unmapped.join(', ')}`));
+    det.append(
+      h('div', { class: 'btnrow' },
+        h('button', { class: 'btn', onclick: () => {
+          c.drumMap.push({ notes: unmapped.length ? [unmapped[0]] : [], name: 'New', position: FALLBACK_DRUM.position, head: 'normal' });
+          apply();
+        } }, 'Add instrument'),
+      ),
+    );
+    return det;
+  }
+
+  // ------------------------------------------------------------------ inspector
+  renderInspector() {
+    const root = this.el.inspector;
+    root.innerHTML = '';
+    if (this.side === 'export') return this.renderExport(root);
+    if (this.side === 'about') return this.renderAbout(root);
+    const s = this.score;
+    if (!s) {
+      root.append(h('h2', {}, 'Score'), h('p', { class: 'dim' }, 'Settings appear here once there is a score.'));
+      root.append(h('h3', {}, 'Keyboard'), this.keysHelp());
+      return;
+    }
+    // selection
+    const loc = this.selection ? C.locate(s, this.selection) : null;
+    if (loc) root.append(this.selectionPanel(s, loc));
+    else root.append(h('h2', {}, 'Selection'), h('p', { class: 'dim' }, 'Click a note or rest. Click a bar to play from there; shift-click to loop.'));
+
+    // staff
+    const pi = loc?.pi ?? 0;
+    const part = s.parts[pi];
+    if (part) {
+      root.append(h('h3', {}, `Staff: ${part.name}`));
+      if (!part.drum) {
+        root.append(h('div', { class: 'kv' }, h('span', {}, 'Clef'), select(CLEFS, part.staves[0].clefs[0].clef, (v) => this.edit(C.setClef(s, part.id, v as ClefName)))));
+      }
+      if (this.info?.grandStaff.includes(part.channel ?? -1)) root.append(h('p', { class: 'suggest' }, 'This part covers a wide range. A grand staff will be offered in a later version.'));
+    }
+
+    // score
+    root.append(h('h3', {}, 'Score'));
+    const title = h('input', { type: 'text', value: s.meta.title, 'aria-label': 'Title' });
+    title.addEventListener('change', () => {
+      this.settings.title = title.value;
+      this.edit(C.setTitle(this.score!, title.value, this.settings.composer));
+    });
+    const composer = h('input', { type: 'text', value: s.meta.composer ?? '', 'aria-label': 'Composer' });
+    composer.addEventListener('change', () => {
+      this.settings.composer = composer.value;
+      this.edit(C.setTitle(this.score!, this.settings.title, composer.value));
+    });
+    root.append(h('div', { class: 'kv' }, h('span', {}, 'Title'), title), h('div', { class: 'kv' }, h('span', {}, 'Composer'), composer));
+    const key = s.measures[0].key ?? { fifths: 0, mode: 'major' };
+    const keyOpts: [string, string][] = [];
+    for (let f = -7; f <= 7; f++) for (const m of ['major', 'minor'] as const) keyOpts.push([`${f}${m}`, keyName({ fifths: f, mode: m })]);
+    const setKey = (k: KeySig) => {
+      this.settings.key = k;
+      this.edit(C.setKey(this.score!, k));
+    };
+    root.append(h('div', { class: 'kv' }, h('span', {}, 'Key'), select(keyOpts, `${key.fifths}${key.mode}`, (v) => setKey({ fifths: parseInt(v, 10), mode: v.endsWith('minor') ? 'minor' : 'major' }))));
+    const cands = this.info?.keyCandidates;
+    if (cands && cands.length === 2 && cands[0].score > 0) {
+      const alt = cands.find((c) => c.fifths !== key.fifths || c.mode !== key.mode);
+      if (alt) root.append(h('p', { class: 'lbl' }, `Detected: ${keyName(cands[0])} — or `, h('button', { class: 'linkbtn', onclick: () => setKey({ fifths: alt.fifths, mode: alt.mode }) }, `${keyName(alt)}?`)));
+    }
+    const mg = this.info?.meterGuess;
+    if (mg && meterStr(mg) !== meterStr(this.settings.meter)) {
+      root.append(h('div', { class: 'suggest' }, `This looks like ${meterStr(mg)}. `, h('button', { class: 'btn', onclick: () => this.changeTranscription(() => (this.settings.meter = mg)) }, `Switch to ${meterStr(mg)}`)));
+    }
+    root.append(
+      h('div', { class: 'kv' }, h('span', {}, 'Grid'), select(GRIDS, this.settings.grid, (v) => this.changeTranscription(() => (this.settings.grid = v as GridName)), { title: 'Quantization grid; Auto picks per beat' })),
+      h('div', { class: 'kv' }, h('span', {}, 'Swing'), select([['auto', 'Detect'], ['off', 'Off']], this.settings.swing, (v) => this.changeTranscription(() => (this.settings.swing = v as 'auto' | 'off'))),
+      ),
+    );
+    if (s.meta.swing) root.append(h('p', { class: 'lbl' }, `Swing ${Math.round(s.meta.swing * 100)}% detected; written straight with a “Swing” mark.`));
+    root.append(
+      h('div', { class: 'kv' }, h('span', {}, 'Chords'), select([['on', 'Show symbols'], ['off', 'Off']], this.settings.chordSymbols ? 'on' : 'off', (v) => this.changeTranscription(() => (this.settings.chordSymbols = v === 'on')))),
+      h('div', { class: 'kv' }, h('span', {}, 'Chord style'), select([['standard', 'Am7, Cmaj7'], ['jazz', 'A–7, C△7']], s.meta.chordStyle, (v) => {
+        this.settings.chordStyle = v as 'standard' | 'jazz';
+        const n = C.clone(s);
+        n.meta.chordStyle = this.settings.chordStyle;
+        this.edit(n);
+      })),
+      h('div', { class: 'kv' }, h('span', {}, 'Page'), select([['A4', 'A4'], ['Letter', 'Letter']], this.settings.pageSize, (v) => {
+        this.settings.pageSize = v as 'A4' | 'Letter';
+        const n = C.clone(s);
+        n.meta.pageSize = this.settings.pageSize;
+        this.edit(n);
+      })),
+      h('div', { class: 'kv' }, h('span', {}, 'View'), select([['page', 'Pages (as printed)'], ['scroll', 'One long line']], this.view, (v) => {
+        this.view = v as 'page' | 'scroll';
+        this.renderScore();
+      })),
+      h('div', { class: 'kv' }, h('span', {}, 'Zoom'), h('div', { class: 'btnrow', style: 'margin:0' },
+        h('button', { class: 'btn', 'aria-label': 'Zoom out', onclick: () => { this.zoom = Math.max(25, this.zoom - 5); this.renderScore(); } }, '−'),
+        h('span', { class: 'num', style: 'align-self:center' }, `${Math.round((this.zoom / 40) * 100)}%`),
+        h('button', { class: 'btn', 'aria-label': 'Zoom in', onclick: () => { this.zoom = Math.min(80, this.zoom + 5); this.renderScore(); } }, '+'),
+      )),
+      h('div', { class: 'kv' }, h('span', {}, 'Play'), select([['score', 'Score (with edits)'], ['raw', 'Recording (as played)']], this.playSource, (v) => (this.playSource = v as 'score' | 'raw'))),
+    );
+
+    // bar range
+    if (this.raw) {
+      root.append(h('h3', {}, 'Bars'));
+      const n = s.measures.length;
+      const from = h('input', { type: 'number', min: 1, max: n, value: this.rangeFrom, 'aria-label': 'From bar' });
+      const to = h('input', { type: 'number', min: 1, max: n, value: this.rangeTo, 'aria-label': 'To bar' });
+      from.addEventListener('change', () => (this.rangeFrom = Math.max(1, Math.min(n, Number(from.value)))));
+      to.addEventListener('change', () => (this.rangeTo = Math.max(1, Math.min(n, Number(to.value)))));
+      const ov = this.settings.overrides.find((o) => o.from === this.rangeFrom - 1 && o.to === this.rangeTo - 1);
+      let meterVal = ov?.meter ? meterStr(ov.meter) : '';
+      let gridVal: string = ov?.grid ?? '';
+      root.append(
+        h('div', { class: 'kv' }, h('span', {}, 'Bars'), h('div', { class: 'field' }, from, h('span', { class: 'dim' }, 'to'), to)),
+        h('div', { class: 'kv' }, h('span', {}, 'Meter'), select([['', 'As score'], ...METERS], meterVal, (v) => (meterVal = v))),
+        h('div', { class: 'kv' }, h('span', {}, 'Grid'), select([['', 'As score'], ...GRIDS], gridVal, (v) => (gridVal = v))),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => {
+          const a = Math.min(this.rangeFrom, this.rangeTo) - 1;
+          const b = Math.max(this.rangeFrom, this.rangeTo) - 1;
+          const edited = s.measures.slice(a, b + 1).some((m) => m.edited);
+          const overwrite = edited ? confirm('Some of these bars have manual edits. Replace them too? (Cancel keeps the edited bars.)') : false;
+          this.settings.overrides = this.settings.overrides.filter((o) => !(o.from === a && o.to === b));
+          if (meterVal || gridVal) this.settings.overrides.push({ from: a, to: b, meter: meterVal ? parseMeter(meterVal) : undefined, grid: (gridVal || undefined) as GridName | undefined });
+          this.retranscribe(false, meterVal ? undefined : { from: a, to: b, overwrite });
+        } }, 'Re-transcribe bars')),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => {
+          if (this.hasEdits() && !confirm('Re-transcribe all replaces every manual edit. Continue?')) return;
+          this.history = null;
+          this.retranscribe(true);
+        } }, 'Re-transcribe all')),
+      );
+    }
+    root.append(h('h3', {}, 'Keyboard'), this.keysHelp());
+  }
+
+  private keysHelp() {
+    return h('div', { class: 'keys', html: [
+      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> stop',
+      '<kbd>←</kbd><kbd>→</kbd> select · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> staff',
+      '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
+      '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',
+      '<kbd>J</kbd> respell · <kbd>Del</kbd> rest · <kbd>N</kbd> note on rest',
+      '<kbd>A</kbd> accent · <kbd>S</kbd> staccato · <kbd>G</kbd> ghost',
+      '<kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo',
+    ].join('<br>') });
+  }
+
+  private selectionPanel(s: ScoreModel, loc: C.Loc): HTMLElement {
+    const box = h('div', {});
+    const e: ScoreEvent = loc.event;
+    const part = s.parts[loc.pi];
+    const beatLen = 1920 / s.measures[loc.mi].meter.unit;
+    const at = fracToTicks(e.at);
+    const beat = Math.round((at / beatLen + 1) * 100) / 100;
+    const dname = `${e.dur.dots ? 'dotted ' : ''}${DUR_NAMES[e.dur.base] ?? ''}${e.dur.tuplet ? ' (triplet)' : ''}`;
+    let what = '';
+    if (e.kind === 'rest') what = e.measureRest ? 'Bar rest' : `Rest, ${dname}`;
+    else if (loc.note && e.notes.length > 1) what = `${this.noteName(part.drum, loc.note)} in a chord, ${dname}`;
+    else if (e.notes.length > 1) what = `Chord ${e.notes.map((n) => this.noteName(part.drum, n)).join(' ')}, ${dname}`;
+    else what = `${this.noteName(part.drum, e.notes[0])}, ${dname}`;
+    box.append(h('h2', {}, 'Selection'), h('p', {}, what), h('p', { class: 'lbl' }, `${part.name} · bar ${loc.mi + 1}, beat ${beat}`));
+    const id = this.selection!;
+    const b = (label: string, title: string, fn: () => ScoreModel | string, disabled = false) => h('button', { class: 'btn', title, disabled, onclick: () => this.edit(fn()) }, label);
+    if (e.kind === 'note') {
+      box.append(
+        h('div', { class: 'btnrow' },
+          b('↑', 'Semitone up (↑)', () => C.changePitch(s, id, 1)),
+          b('↓', 'Semitone down (↓)', () => C.changePitch(s, id, -1)),
+          !part.drum && b('Oct ↑', 'Octave up (Ctrl+↑)', () => C.changePitch(s, id, 12)),
+          !part.drum && b('Oct ↓', 'Octave down (Ctrl+↓)', () => C.changePitch(s, id, -12)),
+          !part.drum && b('Respell', 'F♯ ↔ G♭ (J)', () => C.respellNote(s, id)),
+        ),
+      );
+    }
+    if (!(e.kind === 'rest' && e.measureRest) && !e.dur.tuplet) {
+      const durs: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '6']];
+      box.append(h('div', { class: 'btnrow' }, ...durs.map(([v, l, k]) => h('button', { class: `btn ${e.dur.base === v ? 'on' : ''}`, title: `${l} (${k})`, onclick: () => this.edit(C.setDuration(s, id, v)) }, l)), b('Dot', 'Dot (.)', () => C.toggleDot(s, id))));
+    }
+    if (e.kind === 'note') {
+      const has = (m: string) => e.marks.includes(m as never);
+      box.append(
+        h('div', { class: 'btnrow' },
+          !part.drum && h('button', { class: `btn ${e.notes.some((n) => n.tieToNext) ? 'on' : ''}`, title: 'Tie (T)', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
+          h('button', { class: `btn ${has('accent') ? 'on' : ''}`, title: 'Accent (A)', onclick: () => this.edit(C.toggleMark(s, id, 'accent')) }, 'Accent'),
+          h('button', { class: `btn ${has('staccato') ? 'on' : ''}`, title: 'Staccato (S)', onclick: () => this.edit(C.toggleMark(s, id, 'staccato')) }, 'Staccato'),
+          part.drum && h('button', { class: `btn ${e.notes.some((n) => n.ghost) ? 'on' : ''}`, title: 'Ghost note (G)', onclick: () => this.edit(C.toggleGhost(s, id)) }, 'Ghost'),
+          b('Delete', 'Make it a rest (Delete)', () => C.deleteNote(s, id)),
+        ),
+      );
+    } else box.append(h('div', { class: 'btnrow' }, b('Enter note', 'Put a note on this rest (N)', () => C.enterNote(s, id))));
+    // chord symbol at this position
+    const existing = s.harmony.find((x) => x.measure === loc.mi && fracToTicks(x.at) === at);
+    const chordIn = h('input', { type: 'text', value: existing ? chordText(existing.symbol, s.meta.chordStyle) : '', placeholder: 'e.g. Am7', 'aria-label': 'Chord symbol at this position', style: 'width:100px' });
+    const setC = () => this.edit(C.setChord(s, loc.mi, at, chordIn.value));
+    chordIn.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') setC();
+    });
+    box.append(h('div', { class: 'kv' }, h('span', {}, 'Chord'), h('div', { class: 'field' }, chordIn, h('button', { class: 'btn', onclick: setC }, 'Set'))));
+    return box;
+  }
+
+  private noteName(drum: boolean, n: { pitch: number; spelling: { step: string; alter: number; octave: number } }) {
+    if (drum) {
+      const ch = this.channels.find((c) => c.drum);
+      return ch?.drumMap.find((d) => d.notes.includes(n.pitch))?.name ?? `Drum ${n.pitch}`;
+    }
+    return `${spellingText(n.spelling)}${n.spelling.octave}`;
+  }
+
+  private renderExport(root: HTMLElement) {
+    const s = this.score!;
+    const title = safeName(s.meta.title);
+    root.append(
+      h('h2', {}, 'Export'),
+      h('h3', {}, 'PDF'),
+      h('div', { class: 'kv' }, h('span', {}, 'Page size'), select([['A4', 'A4 (210 × 297 mm)'], ['Letter', 'Letter (8.5 × 11 in)']], this.settings.pageSize, (v) => {
+        this.settings.pageSize = v as 'A4' | 'Letter';
+        const n = C.clone(s);
+        n.meta.pageSize = this.settings.pageSize;
+        this.edit(n);
+      })),
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn primary', disabled: !this.engraver, onclick: () => void this.exportPdf() }, 'Save PDF')),
+      h('h3', {}, 'MIDI file'),
+      h('div', { class: 'btnrow' },
+        h('button', { class: 'btn', title: 'Quantized, with your edits', onclick: () => download(exportMidiNotated(s), `${title}.mid`, 'audio/midi') }, 'As notated'),
+        h('button', { class: 'btn', title: 'The raw timing of the recording', disabled: !this.raw, onclick: () => download(exportMidiPlayed(this.raw, s, this.channels, this.settings.bpm), `${title} (as played).mid`, 'audio/midi') }, 'As played'),
+      ),
+      h('h3', {}, 'MusicXML'),
+      h('p', { class: 'lbl' }, 'For MuseScore, Sibelius, Dorico and other editors.'),
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => download(exportMusicXml(s), `${title}.musicxml`, 'application/vnd.recordare.musicxml+xml') }, 'Save MusicXML')),
+      h('h3', {}, 'Project'),
+      h('p', { class: 'lbl' }, 'Recording, settings, score and edits. Your work is also saved in this browser automatically.'),
+      h('div', { class: 'btnrow' },
+        h('button', { class: 'btn', onclick: () => download(JSON.stringify(makeProject(this.raw, this.channels, { ...this.settings, userOrdered: this.userOrdered } as TranscriptionSettings, s)), `${title}.midiscore.json`, 'application/json') }, 'Download project'),
+        h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open…'),
+      ),
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('export') }, 'Back to score settings')),
+    );
+  }
+
+  private renderAbout(root: HTMLElement) {
+    root.append(
+      h('div', { class: 'about' },
+        h('h2', {}, 'About Midiscore'),
+        h('p', {}, 'Turns MIDI from sequencers, drum machines and keyboards into editable sheet music. Runs entirely in your browser; nothing is uploaded.'),
+        h('p', { class: 'lbl' }, `Engraving: Verovio ${this.engraver?.version() ?? ''}`),
+        h('h3', {}, 'Licences'),
+        h('table', {},
+          h('tr', {}, h('td', {}, 'Midiscore'), h('td', {}, 'MIT')),
+          h('tr', {}, h('td', {}, 'Verovio'), h('td', {}, 'LGPL-3.0. Loaded unmodified as a separate file. Source: ', h('a', { href: 'https://github.com/rism-digital/verovio', target: '_blank', rel: 'noopener' }, 'github.com/rism-digital/verovio'))),
+          h('tr', {}, h('td', {}, 'jsPDF, svg2pdf.js, midi-file'), h('td', {}, 'MIT')),
+        ),
+        h('p', { class: 'lbl' }, 'Full list: THIRD_PARTY_NOTICES.md in the repository.'),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('about') }, 'Close')),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ score area
+  renderScore() {
+    const root = this.el.score;
+    root.innerHTML = '';
+    if (this.transport === 'recording' || this.transport === 'countin' || (this.transport === 'armed' && this.rec)) {
+      root.append(
+        h('div', { id: 'live' },
+          h('canvas', { id: 'roll', 'aria-label': 'Live piano roll' }),
+          h('div', { class: 'lbl' }, this.transport === 'countin' ? 'Count-in…' : 'Notation of completed bars (provisional, one bar behind):'),
+          h('div', { class: 'livescore' }),
+        ),
+      );
+      this.drawLive();
+      return;
+    }
+    const sheet = (...c: (Node | string | false | null)[]) => root.append(h('div', { class: 'sheet' }, ...c));
+    if (this.transport === 'armed') {
+      sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.hub.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1. Or press Record again to start now.'));
+      return;
+    }
+    if (!this.score) return this.renderSetup(sheet);
+    if (this.engraverError) {
+      sheet(h('p', { class: 'big warn' }, 'The engraver could not load.'), h('p', {}, this.engraverError), h('p', {}, 'Reload the page. Playback and export of MIDI and MusicXML still work.'));
+      return;
+    }
+    if (!this.engraver) {
+      sheet(h('p', {}, 'Loading the engraver…'));
+      return;
+    }
+    const t0 = performance.now();
+    try {
+      const eng = this.engraver.render(this.score, { pageSize: this.settings.pageSize, view: this.view, zoom: this.zoom });
+      this.engraving = eng;
+      for (const svg of eng.pages) root.append(h('div', { class: this.view === 'page' ? 'page' : 'scrollview', html: svg }));
+      if (this.view === 'page') root.querySelectorAll('.page').forEach((p) => ((p as HTMLElement).style.width = `${Math.round(eng.widthMm * 10 * (this.zoom / 100))}px`));
+    } catch (err) {
+      sheet(h('p', { class: 'warn' }, `Could not draw the score: ${(err as Error).message}`));
+    }
+    if (this.selection) root.querySelector(`[data-id="${this.selection}"]`)?.classList.add('sel');
+    console.debug(`rendered in ${(performance.now() - t0).toFixed(0)} ms`);
+  }
+
+  private renderSetup(sheet: (...c: (Node | string | false | null)[]) => void) {
+    const st = this.hub.status;
+    if (st === 'unsupported') {
+      sheet(
+        h('p', { class: 'big' }, 'This browser has no MIDI access.'),
+        h('p', {}, 'Live recording needs Chrome, Edge or Firefox on a desktop computer. Safari and iPhone/iPad do not offer Web MIDI.'),
+        h('p', {}, 'You can still open a MIDI file here, edit it and export PDF, MIDI or MusicXML.'),
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn primary', onclick: () => this.el.file.click() }, 'Open a MIDI file…')),
+      );
+      return;
+    }
+    const inputs = this.hub.inputs().filter((i) => !i.demo);
+    const steps = h('div', { class: 'steps' });
+    const step = (n: string, ...c: (Node | string | false)[]) => steps.append(h('span', { class: 'n' }, n), h('div', {}, ...c));
+    if (st === 'idle' || st === 'requesting') {
+      step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then allow MIDI access.'),
+        h('p', { class: 'lbl' }, 'Firefox first asks to install a small “site permission add-on”: that is how Firefox grants MIDI access. It is safe to accept.'),
+        h('button', { class: 'btn primary', disabled: st === 'requesting', onclick: () => void this.hub.request() }, st === 'requesting' ? 'Waiting for permission…' : 'Allow MIDI access'));
+    } else if (st === 'denied') {
+      step('1', h('p', { class: 'warn' }, 'MIDI access was blocked.'), h('p', {}, 'Allow MIDI for this site in the browser’s site settings (the icon left of the address), then reload. Or use the demo sequencer or open a MIDI file.'));
+    } else {
+      step('1', inputs.length
+        ? h('p', {}, `Pick your device in the input list at the top (${inputs.length} found).`)
+        : h('p', {}, 'No MIDI devices found. Plug one in (it appears in the input list automatically), or try the demo sequencer.'));
+    }
+    step('2', h('p', {}, 'Timing: if your device sends MIDI clock, tempo and bar 1 come from it (the clock indicator at the top shows it). Without clock, set BPM and time signature; a one-bar count-in plays before recording.'));
+    step('3', h('p', {}, 'Press ', h('kbd', {}, 'R'), ' or the record button, or just start your sequencer. Press ', h('kbd', {}, 'Esc'), ' or stop your sequencer to finish.'));
+    sheet(
+      h('p', { class: 'big' }, 'Record MIDI, get sheet music.'),
+      steps,
+      h('div', { class: 'btnrow' },
+        h('button', { class: 'btn', onclick: () => {
+          this.hub.select('demo');
+          this.record();
+        } }, 'Try the demo sequencer'),
+        h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open a MIDI file…'),
+      ),
+      h('p', { class: 'lbl' }, 'You can also drop a .mid file or a Midiscore project anywhere on this page.'),
+    );
+  }
+
+  renderStatus() {
+    const s = this.el.status;
+    s.innerHTML = '';
+    const dev = this.hub.currentId ? this.hub.inputs().find((i) => i.id === this.hub.currentId)?.name ?? 'disconnected' : 'no input';
+    s.append(
+      h('span', {}, `Input: ${dev}`),
+      ...(this.score ? [h('span', { class: 'num' }, `${this.score.measures.length} bars · ${this.score.parts.length} staves`)] : []),
+      h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'linkbtn', onclick: () => this.toggleSide('about') }, 'About & licences'),
+    );
+  }
+}

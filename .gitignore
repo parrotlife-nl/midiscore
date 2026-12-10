@@ -1,0 +1,11 @@
+# Claude Code personal settings (not shared)
+.claude/settings.local.json
+
+node_modules/
+dist/
+.wrangler/
+*.log
+.DS_Store
+
+# copied from node_modules by `npm run vendor`
+public/vendor/

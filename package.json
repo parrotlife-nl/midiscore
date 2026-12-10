@@ -1,0 +1,30 @@
+{
+  "name": "midiscore",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Turn MIDI from sequencers, drum machines and keyboards into editable sheet music, in the browser.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run vendor && vite",
+    "build": "npm run vendor && tsc --noEmit && vite build",
+    "vendor": "node scripts/copy-verovio.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "check:dist": "node scripts/check-dist.mjs"
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "midi-file": "^1.2.4",
+    "svg2pdf.js": "^2.9.0",
+    "verovio": "^6.4.1"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

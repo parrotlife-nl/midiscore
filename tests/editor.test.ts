@@ -1,0 +1,89 @@
+import { describe, expect, test } from 'vitest';
+import * as F from './fixtures/build';
+import { run, file } from './helpers';
+import { summarize, eventText } from '../src/transcribe/summary';
+import * as C from '../src/editor/commands';
+import type { ScoreModel } from '../src/model/score';
+
+const bar = (s: ScoreModel, pi = 0, mi = 0) => summarize(s).split('\n').filter((l) => /^\s+\d+\|/.test(l))[mi + pi * s.measures.length].replace(/^\s+\d+\|\s*/, '');
+const melody = () => run(file(F.smf([60, 62, 64, 65].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 })))), { key: { fifths: 0, mode: 'major' } }).score;
+const ev = (s: ScoreModel, i: number, mi = 0) => s.parts[0].staves[0].measures[mi].voices[0].events[i];
+
+describe('editing (§5.5)', () => {
+  test('pitch up a semitone, octave, respell, undo/redo', () => {
+    const s0 = melody();
+    const h = new C.History(s0);
+    h.apply(C.changePitch(h.current, ev(h.current, 0).id, 1));
+    expect(bar(h.current)).toBe('C#4:4 D4:4 E4:4 F4:4');
+    h.apply(C.respellNote(h.current, ev(h.current, 0).id));
+    expect(bar(h.current)).toBe('Db4:4 D4:4 E4:4 F4:4');
+    h.apply(C.changePitch(h.current, ev(h.current, 3).id, 12));
+    expect(bar(h.current)).toBe('Db4:4 D4:4 E4:4 F5:4');
+    h.undo();
+    h.undo();
+    expect(bar(h.current)).toBe('C#4:4 D4:4 E4:4 F4:4');
+    h.redo();
+    expect(bar(h.current)).toBe('Db4:4 D4:4 E4:4 F4:4');
+    expect(h.current.measures[0].edited).toBe(true);
+    expect(s0.measures[0].edited).toBeUndefined();
+  });
+  test('delete makes a rest; enter a note on a rest', () => {
+    const m0 = melody();
+    let s = C.deleteNote(m0, ev(m0, 1).id);
+    expect(bar(s)).toBe('C4:4 r4 E4:4 F4:4');
+    s = C.enterNote(s, ev(s, 1).id);
+    expect(bar(s)).toBe('C4:4 C4:4 E4:4 F4:4');
+  });
+  test('longer duration takes time from the next events; shorter leaves a rest', () => {
+    const m0 = melody();
+    let s = C.setDuration(m0, ev(m0, 0).id, 2);
+    expect(bar(s)).toBe('C4:2 E4:4 F4:4');
+    s = C.setDuration(s, ev(s, 0).id, 8);
+    expect(bar(s)).toBe('C4:8 r8 r4 E4:4 F4:4');
+    s = C.toggleDot(s, ev(s, 0).id);
+    expect(bar(s)).toBe('C4:8. r16 r4 E4:4 F4:4');
+    expect(C.setDuration(s, ev(s, 3).id, 1)).toBe(s); // does not fit
+  });
+  test('tie, accent, staccato, ghost', () => {
+    const m0 = melody();
+    let s = C.toggleTie(m0, ev(m0, 0).id);
+    s = C.toggleMark(s, ev(s, 1).id, 'accent');
+    s = C.toggleMark(s, ev(s, 2).id, 'staccato');
+    expect(bar(s)).toBe('C4~:4 D4:4> E4:4. F4:4');
+    const d = run(file(F.drumLoop())).score;
+    const g = C.toggleGhost(d, d.parts[0].staves[0].measures[0].voices[0].events[1].id);
+    expect(eventText(g.parts[0].staves[0].measures[0].voices[0].events[1])).toBe('G5x():8');
+  });
+  test('key override respells; clef override', () => {
+    const s = run(file(F.smf([61, 63, 66].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 })))), { key: { fifths: 2, mode: 'major' } }).score;
+    expect(bar(s)).toBe('C#4:4 D#4:4 F#4:4 r4');
+    const k = C.setKey(s, { fifths: -5, mode: 'major' });
+    expect(bar(k)).toBe('Db4:4 Eb4:4 Gb4:4 r4');
+    expect(C.setClef(k, k.parts[0].id, 'bass').parts[0].staves[0].clefs[0].clef).toBe('bass');
+  });
+  test('chord symbols: add, change, delete, reject', () => {
+    let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
+    expect(s.harmony[0].symbol.kind).toBe('maj7');
+    s = C.setChord(s, 0, 0, 'Am') as ScoreModel;
+    expect(s.harmony).toHaveLength(1);
+    expect(C.setChord(s, 0, 0, 'xyz')).toMatch(/Not a chord/);
+    s = C.setChord(s, 0, 0, '') as ScoreModel;
+    expect(s.harmony).toHaveLength(0);
+  });
+  test('drum pitch moves through the drum map', () => {
+    const d = run(file(F.drumLoop())).score;
+    const id = d.parts[0].staves[0].measures[0].voices[0].events[1].id; // hi-hat
+    const up = C.changePitch(d, id, -1);
+    expect(eventText(up.parts[0].staves[0].measures[0].voices[0].events[1])).toBe('F5x:8'); // ride, top line
+  });
+  test('re-transcribe keeps edited bars', () => {
+    const raw = file(F.chordPad());
+    const s = run(raw).score;
+    const edited = C.deleteNote(s, s.parts[0].staves[0].measures[2].voices[0].events[0].id);
+    const fresh = run(raw).score;
+    const merged = C.mergeRetranscribed(edited, fresh, 0, 5, false);
+    expect(bar(merged, 0, 2)).toBe('r1'.replace('r1', bar(edited, 0, 2)));
+    const forced = C.mergeRetranscribed(edited, fresh, 0, 5, true);
+    expect(bar(forced, 0, 2)).toBe('[F3 A3 C4 E4]:1');
+  });
+});

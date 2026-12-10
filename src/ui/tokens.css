@@ -1,0 +1,27 @@
+/* Design tokens — see DESIGN.md. Nothing outside this file defines colours, fonts, spacing or radii. */
+:root {
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-num: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --frame-0: #17181a;
+  --frame-1: #1f2124;
+  --frame-2: #2a2d31;
+  --line: #383c42;
+  --text: #e6e7e9;
+  --text-dim: #9aa0a8;
+  --paper: #ffffff;
+  --ink: #000000;
+  --accent: #e5484d;
+  --focus: #7aa7ff;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --r: 3px;
+  --fs-label: 12px;
+  --fs-body: 13px;
+  --fs-title: 15px;
+  --fs-big: 22px;
+  --paper-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
