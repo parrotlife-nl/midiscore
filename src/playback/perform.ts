@@ -22,6 +22,14 @@ export interface Performance {
   tempo: { at: number; bpm: number }[];
   /** event id → [start, end] ticks, for the cursor */
   spans: Map<string, [number, number]>;
+  /** Metronome clicks: every beat, accent on the first of each bar. */
+  clicks: { at: number; accent: boolean }[];
+}
+
+/** Beats per bar and beat length in ticks: compound meters (6/8, 9/8, 12/8) count dotted quarters. */
+export function beatsOf(m: { count: number; unit: number }): { beats: number; len: number } {
+  if (m.unit === 8 && m.count % 3 === 0 && m.count > 3) return { beats: m.count / 3, len: 720 };
+  return { beats: m.count, len: 1920 / m.unit };
 }
 
 export function perform(score: ScoreModel): Performance {
@@ -75,7 +83,12 @@ export function perform(score: ScoreModel): Performance {
     }
   }
   notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
-  return { notes, barStarts, end, tempo, spans };
+  const clicks: { at: number; accent: boolean }[] = [];
+  score.measures.forEach((m, mi) => {
+    const { beats, len } = beatsOf(m.meter);
+    for (let b = 0; b < beats; b++) clicks.push({ at: barStarts[mi] + b * len, accent: b === 0 });
+  });
+  return { notes, barStarts, end, tempo, spans, clicks };
 }
 
 /** Tick → milliseconds with a tempo map. */

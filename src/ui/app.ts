@@ -10,14 +10,14 @@ import { fracToTicks } from '../model/fraction';
 import type { Meter, RawEvent, RawRecording } from '../model/raw';
 import { barTicks, type ClefName, type Event as ScoreEvent, type KeySig, type ScoreModel } from '../model/score';
 import { abbreviate, defaultChannel, defaultSettings, FALLBACK_DRUM, type ChannelSettings, type GridName, type TranscriptionSettings } from '../model/settings';
-import { perform } from '../playback/perform';
+import { beatsOf, perform } from '../playback/perform';
 import { Player } from '../playback/player';
 import { Synth } from '../playback/synth';
 import { autosave, download, loadAutosave, makeProject, parseProject, safeName } from '../storage/project';
 import { transcribe, type TranscriptionInfo } from '../transcribe';
 import { chordText, spellingText } from '../transcribe/chords';
 import { keyName } from '../transcribe/spelling';
-import { buildTimeline, extractNotes } from '../transcribe/timing';
+import { beatPhase, buildTimeline, extractNotes } from '../transcribe/timing';
 import { h, ICON, select } from './dom';
 import { drawRoll, type LiveNote } from './pianoroll';
 
@@ -69,6 +69,8 @@ interface Recording {
   phaseUnknown?: boolean;
   /** No note yet: a Start from the sequencer restarts the take at bar 1 (and its Stop does not end it). */
   awaitStart?: boolean;
+  /** Next metronome beat (recording without clock). */
+  metroBeat?: number;
   startT: number;
   clockTimes: number[];
   live: LiveNote[];
@@ -97,6 +99,8 @@ export class App {
   transport: Transport = 'idle';
   rec: Recording | null = null;
   countIn = true;
+  /** Metronome: clicks along while recording and playing (the count-in always clicks). */
+  metronome = localStorage.getItem('midiscore.metronome') === '1';
   recordOnStart = true;
   startBar = 0;
   loop: { from: number; to: number } | null = null;
@@ -139,6 +143,7 @@ export class App {
     this.setupDrop();
     this.el.score.addEventListener('click', (e) => this.onScoreClick(e as MouseEvent));
     setInterval(() => this.tick(), 250);
+    setInterval(() => this.metroFree(), 40);
     window.addEventListener('resize', () => this.transport === 'recording' && this.drawLive());
 
     const saved = await loadAutosave();
@@ -217,6 +222,7 @@ export class App {
       if (this.clockMon.times.length > 25) this.clockMon.times.shift();
       // Clock keeps running while a sequencer is stopped; the song position only moves while it plays.
       if (this.clockMon.running || !this.clockMon.posKnown) this.clockMon.songPos++;
+      if (this.metronome && this.transport === 'recording' && this.rec?.clock) this.metroClock(t);
     } else if (s === 0xfa) {
       this.clockMon.songPos = -1; // the next pulse is 0
       this.clockMon.sawStart = true;
@@ -320,14 +326,13 @@ export class App {
     // no clock: count-in, then bar 1
     const synth = this.ensureAudio();
     const now = performance.now();
-    const beatMs = 60000 / this.settings.bpm;
-    const m = this.settings.meter;
-    const beats = m.unit === 8 && m.count % 3 === 0 ? m.count / 3 : m.count;
-    const beatLen = m.unit === 8 && m.count % 3 === 0 ? beatMs * 1.5 : (beatMs * 4) / m.unit;
+    const { beats, len } = beatsOf(this.settings.meter);
+    const beatLen = (len / 480) * (60000 / this.settings.bpm);
     const countMs = this.countIn ? beats * beatLen : 0;
     if (this.countIn) for (let i = 0; i < beats; i++) synth.click(synth.ctx.currentTime + 0.05 + (i * beatLen) / 1000, i === 0);
     this.rec = this.newRec(now, false);
     this.rec.origin = now + countMs + 50;
+    this.rec.metroBeat = 0;
     this.transport = this.countIn ? 'countin' : 'recording';
     this.resetForTake();
     if (this.countIn) setTimeout(() => {
@@ -415,6 +420,7 @@ export class App {
     this.transport = 'playing';
     let lastIds = new Set<string>();
     let lastScroll = 0;
+    this.player!.metronome = this.metronome;
     this.player!.play(perfData, {
       fromTick: from,
       loop,
@@ -565,6 +571,55 @@ export class App {
       const f = e.dataTransfer?.files?.[0];
       if (f) void this.openFile(f);
     });
+  }
+
+  toggleMetronome() {
+    this.metronome = !this.metronome;
+    localStorage.setItem('midiscore.metronome', this.metronome ? '1' : '0');
+    if (this.player) this.player.metronome = this.metronome;
+    if (this.metronome) this.ensureAudio();
+    this.flash(this.metronome ? 'Metronome on: clicks while recording and playing.' : 'Metronome off.');
+    this.renderTransport();
+  }
+
+  /** Metronome while recording without clock: schedule the beats from bar 1 a little ahead. */
+  private metroFree() {
+    const rec = this.rec;
+    if (!rec || rec.clock || rec.origin === undefined || rec.metroBeat === undefined || !this.synth) return;
+    if (this.transport !== 'recording' && this.transport !== 'countin') return;
+    const { beats, len } = beatsOf(this.settings.meter);
+    const beatMs = (len / 480) * (60000 / this.settings.bpm);
+    const now = performance.now();
+    for (;;) {
+      const t = rec.origin + rec.metroBeat * beatMs;
+      if (t > now + 150) break;
+      if (this.metronome && t >= now - 15) this.synth.click(this.synth.ctx.currentTime + Math.max(0, t - now) / 1000, rec.metroBeat % beats === 0);
+      rec.metroBeat++;
+    }
+  }
+
+  /**
+   * Metronome while recording with MIDI clock: click on the beat pulses. The beat is known from Start or the song
+   * position; after joining a running sequence it is found from the notes so far (silent until then).
+   */
+  private metroClock(t: number) {
+    const rec = this.rec!;
+    const synth = this.ensureAudio();
+    const { beats, len } = beatsOf(this.settings.meter);
+    const beatP = len / 20; // 20 ticks per clock pulse
+    let pos: number;
+    let accentKnown = true;
+    if (this.clockMon.posKnown && this.clockMon.running) pos = this.clockMon.songPos;
+    else {
+      const phase = beatPhase(rec.live.map((n) => ({ p: n.start * 24, vel: n.vel })));
+      if (phase === null) return;
+      pos = rec.clockTimes.length - Math.round(phase);
+      accentKnown = false;
+    }
+    if (((pos % beatP) + beatP) % beatP !== 0) return;
+    // Fixed 30 ms after the pulse's own timestamp: steadier than "now", which jitters with the event loop.
+    const when = synth.ctx.currentTime + Math.max(0, (t + 30 - performance.now()) / 1000);
+    synth.click(when, accentKnown && ((pos / beatP) % beats + beats) % beats === 0);
   }
 
   /** Click on the title, composer or a staff name on the page: edit it in place. True when handled. */
@@ -730,6 +785,7 @@ export class App {
     let handled = true;
     if (k === ' ') this.play();
     else if (k === 'r' || k === 'R') this.record();
+    else if (k === 'm' || k === 'M') this.toggleMetronome();
     else if (k === 'Escape') {
       if (this.transport !== 'idle') this.stop();
       else this.setSelection(null);
@@ -1023,6 +1079,7 @@ export class App {
       h('div', { class: 'pos num', 'aria-label': 'Position (bar:beat)' }, '1:1'),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, h('span', { class: 'clock' }, 'No clock'), h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'BPM'), bpm), tap, meter),
+      h('button', { class: `btn ${this.metronome ? 'on' : ''}`, 'aria-pressed': String(this.metronome), title: 'Metronome (M): clicks while recording and playing', onclick: () => this.toggleMetronome() }, 'Metronome'),
       h('label', { class: 'chk', title: 'One bar of clicks before recording without clock' }, h('input', { type: 'checkbox', checked: this.countIn, onchange: (e: Event) => (this.countIn = (e.target as HTMLInputElement).checked) }), 'Count-in'),
       h('div', { class: 'sep' }),
       h('div', { class: 'tgroup' }, inputSel, outSel),
@@ -1326,7 +1383,7 @@ export class App {
 
   private keysHelp() {
     return h('div', { class: 'keys', html: [
-      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> stop',
+      '<kbd>Space</kbd> play/stop · <kbd>R</kbd> record · <kbd>Esc</kbd> stop · <kbd>M</kbd> metronome',
       '<kbd>←</kbd><kbd>→</kbd> select · <kbd>Alt</kbd>+<kbd>↑</kbd><kbd>↓</kbd> staff',
       '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
       '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',

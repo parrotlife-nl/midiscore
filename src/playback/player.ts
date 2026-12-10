@@ -21,6 +21,9 @@ export class Player {
   private startPerf = 0;
   private startTick = 0;
   private idx = 0;
+  private cidx = 0;
+  /** Click on every beat while playing (can be switched during playback). */
+  metronome = false;
   private perf: Performance | null = null;
   private opts: PlayOptions | null = null;
   private sentOn: { ch: number; pitch: number }[] = [];
@@ -59,6 +62,9 @@ export class Player {
     this.startPerf = performance.now() + 80;
     this.idx = this.perf!.notes.findIndex((n) => n.start >= tick);
     if (this.idx < 0) this.idx = this.perf!.notes.length;
+    const clicks = this.perf!.clicks ?? [];
+    this.cidx = clicks.findIndex((c) => c.at >= tick);
+    if (this.cidx < 0) this.cidx = clicks.length;
   }
 
   currentTick(): number {
@@ -84,6 +90,15 @@ export class Player {
       if (when > horizon) break;
       this.sound(n, when, Math.min(n.end, end));
       this.idx++;
+    }
+    const clicks = p.clicks ?? [];
+    while (this.cidx < clicks.length) {
+      const c = clicks[this.cidx];
+      if (c.at >= end) break;
+      const when = this.tickToCtx(c.at);
+      if (when > horizon) break;
+      if (this.metronome) this.synth.click(when, c.accent);
+      this.cidx++;
     }
     if (this.tickToCtx(end) <= this.synth.ctx.currentTime) {
       if (o.loop) this.begin(o.loop.from);
