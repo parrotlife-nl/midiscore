@@ -9,7 +9,7 @@ import { importMidiFile } from '../import/midifile';
 import { fracToTicks } from '../model/fraction';
 import type { Meter, RawEvent, RawRecording } from '../model/raw';
 import { barTicks, type ClefName, type Event as ScoreEvent, type KeySig, type ScoreModel } from '../model/score';
-import { defaultChannel, defaultSettings, FALLBACK_DRUM, type ChannelSettings, type GridName, type TranscriptionSettings } from '../model/settings';
+import { abbreviate, defaultChannel, defaultSettings, FALLBACK_DRUM, type ChannelSettings, type GridName, type TranscriptionSettings } from '../model/settings';
 import { perform } from '../playback/perform';
 import { Player } from '../playback/player';
 import { Synth } from '../playback/synth';
@@ -567,6 +567,123 @@ export class App {
     });
   }
 
+  /** Click on the title, composer or a staff name on the page: edit it in place. True when handled. */
+  private editTextOnPage(t: Element): boolean {
+    const score = this.score;
+    if (!score || this.transport !== 'idle') return false;
+    const head = t.closest('g.pgHead');
+    if (head) {
+      // Verovio marks each header line with a <title> naming its source (title, composer).
+      let field: 'title' | 'composer' = 'title';
+      for (let e: Element | null = t; e && e !== head; e = e.parentElement) {
+        const tag = e.querySelector(':scope > title')?.textContent?.trim();
+        if (tag === 'composer' || tag === 'title') {
+          field = tag;
+          break;
+        }
+      }
+      const target = (t.closest('text') ?? head) as Element;
+      this.inlineEdit(target, field === 'title' ? score.meta.title : score.meta.composer ?? '', (v) => {
+        if (field === 'title') this.settings.title = v;
+        else this.settings.composer = v;
+        this.edit(C.setTitle(this.score!, this.settings.title, this.settings.composer));
+      });
+      return true;
+    }
+    const label = t.closest('g.label, g.labelAbbr');
+    if (label) {
+      // Labels are not linked to their staff in the SVG: take the staff at the same height in this system.
+      const staves = [...(label.closest('g.system')?.querySelector('g.measure')?.querySelectorAll(':scope > g.staff') ?? [])];
+      const r = label.getBoundingClientRect();
+      const y = r.top + r.height / 2;
+      let best = -1;
+      let bestD = Infinity;
+      staves.forEach((st, i) => {
+        const b = st.getBoundingClientRect();
+        const d = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      });
+      const part = score.parts[best];
+      if (!part) return false;
+      const abbr = label.classList.contains('labelAbbr');
+      this.inlineEdit(label, abbr ? part.abbr : part.name, (v) => {
+        const c = this.channels.find((x) => x.channel === part.channel);
+        if (c) {
+          if (abbr) c.abbr = v;
+          else this.setVoiceName(c, v);
+          this.renamePart(c);
+          this.renderChannels();
+        } else {
+          const s = C.clone(this.history!.current);
+          const p = s.parts.find((x) => x.id === part.id);
+          if (p) {
+            if (abbr) p.abbr = v;
+            else p.name = v || p.name;
+            this.edit(s);
+          }
+        }
+      });
+      return true;
+    }
+    return false;
+  }
+
+  /** A text field over an element of the page; Enter or clicking elsewhere saves, Esc cancels. */
+  private inlineEdit(over: Element, value: string, commit: (v: string) => void) {
+    document.querySelector('.inline-edit')?.remove();
+    const r = over.getBoundingClientRect();
+    const input = h('input', { type: 'text', class: 'inline-edit', value, 'aria-label': 'Edit text' }) as HTMLInputElement;
+    const fs = Math.max(13, Math.min(32, r.height * 0.8));
+    Object.assign(input.style, {
+      left: `${Math.max(4, r.left - 6)}px`,
+      top: `${r.top + r.height / 2 - fs * 0.8}px`,
+      width: `${Math.max(160, r.width + 40)}px`,
+      fontSize: `${fs}px`,
+    });
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      input.remove();
+      if (save && v !== value.trim()) commit(v);
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      else if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+    document.body.append(input);
+    input.focus();
+    input.select();
+  }
+
+  /** Clear the recording and score (after confirmation) and show the start screen again. */
+  newScore() {
+    if (!this.raw && !this.score) return;
+    if (!confirm('Clear the recording and the score and go back to the start screen? Download the project first (Export) if you want to keep it.')) return;
+    if (this.transport === 'recording' || this.transport === 'countin') this.stopRecording();
+    if (this.transport === 'playing') this.stopPlayback();
+    if (this.hub.demo.running) this.hub.demo.stop();
+    this.transport = 'idle';
+    this.rec = null;
+    this.resetForTake();
+    const s = defaultSettings();
+    s.pageSize = this.settings.pageSize;
+    s.chordStyle = this.settings.chordStyle;
+    s.meter = this.settings.meter;
+    s.bpm = this.settings.bpm;
+    this.settings = s;
+    this.side = 'inspect';
+    this.queueSave();
+    this.flash('Cleared. Ready for a new recording.');
+    this.renderAll();
+  }
+
   private queueSave() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
@@ -682,6 +799,7 @@ export class App {
   private onScoreClick(e: MouseEvent) {
     const t = e.target as Element;
     if (t.closest('button, input, select, a')) return;
+    if (this.editTextOnPage(t)) return;
     const item = t.closest('g.note, g.chord, g.rest, g.mRest');
     if (item) {
       // a note inside a chord selects that note; otherwise the event
@@ -914,6 +1032,7 @@ export class App {
         h('button', { class: 'btn', title: 'Redo (Ctrl+Shift+Z)', disabled: !this.history?.canRedo, onclick: () => this.redo() }, 'Redo'),
       ),
       h('div', { class: 'tgroup' },
+        h('button', { class: 'btn', disabled: !this.raw && !this.score, onclick: () => this.newScore(), title: 'Clear the recording and score and go back to the start screen' }, 'New'),
         h('button', { class: 'btn', onclick: () => this.el.file.click(), title: 'Open a MIDI file or a project' }, 'Open…'),
         h('button', { class: `btn ${this.side === 'export' ? 'on' : ''}`, disabled: !this.score, onclick: () => this.toggleSide('export') }, 'Export'),
       ),
@@ -984,7 +1103,7 @@ export class App {
       });
       const nameIn = h('input', { type: 'text', class: 'name', value: c.name, 'aria-label': `Name of channel ${c.channel + 1}` });
       nameIn.addEventListener('change', () => change(() => {
-        c.name = nameIn.value.trim() || c.name;
+        this.setVoiceName(c, nameIn.value.trim());
         this.renamePart(c);
       }, false));
       const abbrIn = h('input', { type: 'text', class: 'abbr', value: c.abbr, 'aria-label': 'Abbreviation', title: 'Abbreviation (shown after the first system)' });
@@ -1019,6 +1138,13 @@ export class App {
       if (c.drum) row.append(this.drumMapEditor(c));
       root.append(row);
     });
+  }
+
+  /** Rename a voice; an abbreviation that was derived from the old name follows the new one. */
+  private setVoiceName(c: ChannelSettings, name: string) {
+    if (!name || name === c.name) return;
+    if (c.abbr === abbreviate(c.name)) c.abbr = abbreviate(name);
+    c.name = name;
   }
 
   private renamePart(c: ChannelSettings) {

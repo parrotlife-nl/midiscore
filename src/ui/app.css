@@ -77,6 +77,9 @@ kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius
 .scrollview { background: var(--paper); color: var(--ink); box-shadow: var(--paper-shadow); padding: var(--s3); align-self: flex-start; }
 .scrollview svg { display: block; height: auto; }
 #score g.note, #score g.rest, #score g.mRest, #score g.chord { cursor: pointer; }
+#score g.pgHead, #score g.label, #score g.labelAbbr { cursor: text; }
+#score g.pgHead:hover, #score g.label:hover, #score g.labelAbbr:hover { fill: var(--accent); }
+.inline-edit { position: fixed; z-index: 50; padding: 2px 6px; font-family: 'Times New Roman', serif; color: #111; background: #fff; border: 2px solid var(--accent); border-radius: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
 #score .sel, #score .sel * { fill: var(--accent) !important; stroke: var(--accent); }
 #score .playing, #score .playing * { fill: var(--accent) !important; }
 #score g.measure.loop > .staff > path:first-of-type { stroke: var(--accent); }
