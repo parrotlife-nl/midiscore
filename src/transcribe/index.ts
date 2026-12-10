@@ -286,17 +286,18 @@ function buildPart(
     if (drum && o.notes.some((n) => n.drum?.open)) o.marks.push('open');
   });
 
-  // ---- spelling direction per note
+  // ---- spelling direction per note: only a stepwise line (up to a whole tone) decides G♯→A versus A♭→G; after a
+  // leap the key's default spelling is used.
   const dirOf = (i: number, p: number) => {
     const nx = onsets[i + 1]?.notes;
     if (nx?.length) {
       const near = nx.reduce((b, n) => (Math.abs(n.pitch - p) < Math.abs(b - p) ? n.pitch : b), nx[0].pitch);
-      if (near !== p) return Math.sign(near - p);
+      if (near !== p && Math.abs(near - p) <= 2) return Math.sign(near - p);
     }
     const pv = onsets[i - 1]?.notes;
     if (pv?.length) {
       const near = pv.reduce((b, n) => (Math.abs(n.pitch - p) < Math.abs(b - p) ? n.pitch : b), pv[0].pitch);
-      if (near !== p) return Math.sign(p - near);
+      if (near !== p && Math.abs(near - p) <= 2) return Math.sign(p - near);
     }
     return 0;
   };

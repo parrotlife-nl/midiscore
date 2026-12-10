@@ -328,7 +328,8 @@ export function setKey(score: ScoreModel, key: KeySig): ScoreModel {
       for (const n of e.notes) {
         if (n.spellingLocked) continue;
         const nx = list.slice(i + 1).find((x) => x.e.kind === 'note')?.e as NoteEvent | undefined;
-        const dir = nx ? Math.sign(nx.notes[0].pitch - n.pitch) : 0;
+        const step = nx ? nx.notes[0].pitch - n.pitch : 0;
+        const dir = Math.abs(step) <= 2 ? Math.sign(step) : 0;
         n.spelling = spell(n.pitch, key, dir);
       }
     });

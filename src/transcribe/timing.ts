@@ -119,6 +119,14 @@ function clockTimeline(raw: RawRecording): Timeline | null {
     const dp = pulses[hi] - pulses[lo];
     return pulses[lo] + (span > 0 ? ((t - times[lo]) / span) * dp : 0);
   };
+  if (!started && raw.timing.phaseUnknown) {
+    // Joined a running sequence without Start or Song Position: the pulse count says nothing about where the beat is.
+    // Find it from the note onsets, then start bar 1 on the beat at or before the first note.
+    const onsets: { p: number; vel: number }[] = [];
+    for (const e of raw.events) if ((e.bytes[0] & 0xf0) === 0x90 && e.bytes[2] > 0) onsets.push({ p: toPulse(e.t), vel: e.bytes[2] });
+    const beat = beatPhase(onsets);
+    if (beat !== null) offsetPulse = beat + Math.floor((onsets[0].p + 1.5 - beat) / 24) * 24;
+  }
   const toTicks = (t: number) => (toPulse(t) - offsetPulse) * PULSE_TICKS;
 
   // Tempo per bar (4/4 pulses = 96), moving average; change only if > 2 BPM for more than one bar.
@@ -150,6 +158,39 @@ function clockTimeline(raw: RawRecording): Timeline | null {
   } else tempoMap.push({ at: 0, bpm: 120 });
   const stop = raw.timing.stop ?? times[times.length - 1];
   return { toTicks, tempoMap, meterMap: [], keyMap: [], end: toTicks(stop) };
+}
+
+/**
+ * Pulse (0-23) where quarter-note beats fall, from note onsets in clock pulses: first the 16th grid (the phase,
+ * modulo 6, that onsets sit closest to), then which of its four 16ths is the beat (most onsets, velocity weighted).
+ * Null without enough notes.
+ */
+export function beatPhase(onsets: { p: number; vel: number }[]): number | null {
+  if (onsets.length < 4) return null;
+  const dist = (x: number, period: number) => {
+    const d = ((x % period) + period) % period;
+    return Math.min(d, period - d);
+  };
+  let grid = 0;
+  let best = Infinity;
+  for (let o = 0; o < 6; o += 0.5) {
+    const cost = onsets.reduce((a, n) => a + Math.min(dist(n.p - o, 6), 2), 0);
+    if (cost < best - 1e-9) {
+      best = cost;
+      grid = o;
+    }
+  }
+  let beat = grid;
+  let score = -1;
+  for (let k = 0; k < 4; k++) {
+    const o = grid + k * 6;
+    const s = onsets.reduce((a, n) => a + (dist(n.p - o, 24) <= 1.5 ? 1 + n.vel / 127 : 0), 0);
+    if (s > score + 1e-9) {
+      score = s;
+      beat = o;
+    }
+  }
+  return beat;
 }
 
 /** Pair note on/off per (channel, pitch), first in first out; velocity 0 = off; held notes end at the end. */

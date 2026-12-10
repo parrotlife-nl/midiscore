@@ -55,6 +55,7 @@ interface Recording {
   clock: boolean;
   origin?: number;
   startPulse?: number;
+  phaseUnknown?: boolean;
   startT: number;
   clockTimes: number[];
   live: LiveNote[];
@@ -90,7 +91,7 @@ export class App {
   rangeTo = 1;
   msg = { text: '', err: false };
   engraving: Engraving | null = null;
-  clockMon = { times: [] as number[], songPos: 0, sawStart: false };
+  clockMon = { times: [] as number[], songPos: 0, sawStart: false, posKnown: false };
   userOrdered = false;
   private saveTimer: number | null = null;
   private liveBusy = false;
@@ -205,11 +206,13 @@ export class App {
     } else if (s === 0xfa) {
       this.clockMon.songPos = -1; // the next pulse is 0
       this.clockMon.sawStart = true;
+      this.clockMon.posKnown = true;
       if (this.transport === 'armed' || (this.recordOnStart && this.transport === 'idle')) {
         this.beginRecording(t, true);
       }
     } else if (s === 0xf2) {
       this.clockMon.songPos = ((b[2] << 7) | b[1]) * 6 - 1;
+      this.clockMon.posKnown = true;
     } else if (s === 0xfc) {
       if (this.transport === 'recording' && this.rec?.clock) this.stopRecording();
     }
@@ -270,8 +273,10 @@ export class App {
     if ((this.raw || this.score) && !confirm('Start a new take? The current recording and score will be replaced (download the project first to keep it).')) return;
     this.ensureAudio();
     if (this.transport === 'armed') {
-      // second press while waiting for Start: start now, position from the song pointer
-      this.beginRecording(performance.now(), true, Math.max(0, this.clockMon.songPos + 1));
+      // second press while waiting for Start: start now. The song position is only known after a Start or Song
+      // Position Pointer; otherwise the transcriber finds the beat from the notes.
+      if (this.clockMon.posKnown) this.beginRecording(performance.now(), true, Math.max(0, this.clockMon.songPos + 1));
+      else this.beginRecording(performance.now(), true, undefined, true);
       return;
     }
     if (this.hub.isDemo && !this.hub.demo.running) {
@@ -324,11 +329,12 @@ export class App {
     this.userOrdered = false;
   }
 
-  private beginRecording(t: number, clock: boolean, startPulse?: number) {
+  private beginRecording(t: number, clock: boolean, startPulse?: number, phaseUnknown = false) {
     if ((this.raw || this.score) && this.transport === 'idle' && !confirm('Your sequencer sent Start. Record a new take and replace the current one?')) return;
     this.rec = this.newRec(t, clock);
     if (startPulse !== undefined && startPulse > 0) this.rec.startPulse = startPulse;
-    if (clock) this.rec.events.push({ t, bytes: [0xfa] });
+    if (phaseUnknown) this.rec.phaseUnknown = true;
+    // No synthetic Start here: a real Start is recorded by onMidi, and a fake one would reset the song position.
     this.resetForTake();
     this.transport = 'recording';
     this.flash(clock ? 'Recording, following MIDI clock.' : 'Recording.');
@@ -352,7 +358,7 @@ export class App {
     this.raw = {
       source: 'live',
       events: rec.events,
-      timing: { clock: usedClock, bpm: this.settings.bpm, origin: usedClock ? undefined : rec.origin ?? rec.startT, startPulse: rec.startPulse, stop },
+      timing: { clock: usedClock, bpm: this.settings.bpm, origin: usedClock ? undefined : rec.origin ?? rec.startT, startPulse: rec.startPulse, phaseUnknown: rec.phaseUnknown, stop },
       label: new Date().toLocaleString(),
     };
     if (usedClock) {
@@ -746,7 +752,7 @@ export class App {
       const raw: RawRecording = {
         source: 'live',
         events: rec.events.slice(),
-        timing: { clock: rec.clock && rec.clockTimes.length > 24, bpm: this.settings.bpm, origin: rec.origin ?? rec.startT, startPulse: rec.startPulse, stop: performance.now() },
+        timing: { clock: rec.clock && rec.clockTimes.length > 24, bpm: this.settings.bpm, origin: rec.origin ?? rec.startT, startPulse: rec.startPulse, phaseUnknown: rec.phaseUnknown, stop: performance.now() },
       };
       const { score } = transcribe(raw, this.channels, { ...this.settings, chordSymbols: false });
       const last = Math.min(upTo, score.measures.length - 1);

@@ -26,6 +26,8 @@ export interface RawTiming {
   origin?: number;
   /** Live with clock: song position (in clock pulses, 24/quarter) at the first clock pulse in the recording. */
   startPulse?: number;
+  /** Live with clock, joined a running sequence without Start or Song Position: where the beat falls is estimated from the notes. */
+  phaseUnknown?: boolean;
   /** Live: time recording stopped (ms). Notes still held end here. */
   stop?: number;
   /** File: tempo map in file ticks. */
