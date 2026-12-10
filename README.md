@@ -1,5 +1,7 @@
 # Midiscore
 
+Live at **https://midiscore.parrotlife.nl**
+
 Record MIDI, get sheet music. Midiscore is a browser tool that turns what your
 sequencer, drum machine or keyboard plays, or a MIDI file, into readable,
 editable notation. Export to PDF, MIDI and MusicXML. Everything runs in your
@@ -47,7 +49,7 @@ Code layout: `src/transcribe` (timing, quantization, notation rules),
 ## Deployment
 
 The site is static and is served by Cloudflare Workers static assets
-(`wrangler.jsonc`). GitHub Actions builds and checks every push; pushes to
+(`wrangler.jsonc`, Worker `midiscore`, custom domain midiscore.parrotlife.nl). GitHub Actions builds and checks every push; pushes to
 `main` deploy when the repository has two secrets:
 
 - `CLOUDFLARE_API_TOKEN`: an API token with the *Edit Cloudflare Workers* template

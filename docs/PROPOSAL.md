@@ -397,7 +397,7 @@ MusicXML import arrives in phase 3, but the architecture is built for it from th
 
 Cloudflare now points new static sites to Workers static assets rather than Pages; either works, as long as no Worker script runs. A custom subdomain on an existing Cloudflare domain is free.
 
-**Chosen setup:** Workers static assets, configured in `wrangler.jsonc` with only an `assets` directory (no `main`, so no Worker script). GitHub Actions runs `wrangler deploy` on push to `main`, only when the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist; otherwise the deploy job is skipped and CI stays green.
+**Chosen setup:** Workers static assets, configured in `wrangler.jsonc` with only an `assets` directory (no `main`, so no Worker script). GitHub Actions runs `wrangler deploy` on push to `main`, only when the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist; otherwise the deploy job is skipped and CI stays green. The project is named **Midiscore** everywhere: GitHub repository `parrotlife-nl/midiscore` (public, MIT), Worker `midiscore`, served at **https://midiscore.parrotlife.nl** as a Workers custom domain (`routes` entry with `custom_domain: true` in `wrangler.jsonc`; Cloudflare creates the DNS record and certificate on deploy).
 
 **Optional, later:** Cloudflare Web Analytics (free, no cookies) for usage numbers; nothing else server-side.
 
