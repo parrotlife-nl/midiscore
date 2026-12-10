@@ -1,6 +1,6 @@
 # Midiscore — MIDI to Notation — Proposal
 
-Dec 10, 2026 · Joris · v2 (build baseline)
+Dec 10, 2026 · v2 (build baseline)
 
 *A browser tool that listens to MIDI input and turns what it hears into editable sheet music. "Midiscore" is the product name (was: working title).*
 
