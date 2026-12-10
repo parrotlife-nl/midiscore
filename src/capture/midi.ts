@@ -18,12 +18,16 @@ export class MidiHub {
   private listener: MidiListener | null = null;
   private current: MIDIInput | null = null;
   currentId = '';
+  /** Why the last request failed, as the browser put it. */
+  error = '';
   onChange: () => void = () => {};
   onUnplugged: (name: string) => void = () => {};
 
-  async request(): Promise<void> {
-    if (this.status === 'unsupported') return;
+  async request(): Promise<MidiStatus> {
+    if (this.status === 'unsupported' || this.status === 'requesting') return this.status;
+    if (this.status === 'ready') return this.status;
     this.status = 'requesting';
+    this.error = '';
     this.onChange();
     try {
       this.access = await navigator.requestMIDIAccess({ sysex: false });
@@ -38,10 +42,12 @@ export class MidiHub {
         }
         this.onChange();
       };
-    } catch {
+    } catch (err) {
       this.status = 'denied';
+      this.error = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     }
     this.onChange();
+    return this.status;
   }
 
   inputs(): InputPort[] {

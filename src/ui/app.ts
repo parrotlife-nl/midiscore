@@ -48,6 +48,7 @@ const parseMeter = (s: string): Meter => {
   const [c, u] = s.split('/').map(Number);
   return { count: c, unit: u };
 };
+const ALLOW = '__allow';
 const meterStr = (m: Meter) => `${m.count}/${m.unit}`;
 
 interface Recording {
@@ -263,11 +264,10 @@ export class App {
   record() {
     if (this.transport === 'recording' || this.transport === 'countin') return this.stopRecording();
     if (this.transport === 'playing') this.stopPlayback();
-    if (this.hub.status !== 'ready' && !this.hub.isDemo) {
-      if (!this.hub.currentId) this.hub.select('demo');
-    }
     if (!this.hub.currentId) {
-      this.flash('Pick a MIDI input first.', true);
+      // Never fall back to the demo silently: ask for MIDI access, or say what is missing.
+      if (this.hub.status === 'idle' || this.hub.status === 'denied') void this.requestMidi();
+      else this.flash('Pick a MIDI input first (the input list at the top).', true);
       return;
     }
     if ((this.raw || this.score) && !confirm('Start a new take? The current recording and score will be replaced (download the project first to keep it).')) return;
@@ -771,6 +771,27 @@ export class App {
   }
 
   // ------------------------------------------------------------------ messages
+  /** Ask the browser for MIDI access (from a click or key press, so Firefox can show its add-on prompt). */
+  async requestMidi() {
+    if (this.hub.status === 'denied') this.hub.status = 'idle';
+    this.flash('Asking for MIDI access… Firefox first shows a prompt to add a “site permission add-on”: accept it.');
+    const st = await this.hub.request();
+    if (st === 'ready') {
+      const real = this.hub.inputs().filter((i) => !i.demo);
+      if (real.length === 1) {
+        this.hub.select(real[0].id);
+        this.flash(`MIDI access allowed. Input: ${real[0].name}.`);
+      } else if (real.length) this.flash(`MIDI access allowed. ${real.length} inputs found: pick yours in the input list at the top.`);
+      else this.flash('MIDI access allowed, but no MIDI device was found. Plug one in: it appears in the input list.', true);
+    } else if (st === 'denied') {
+      this.flash(
+        `MIDI access was refused (${this.hub.error || 'no reason given'}). Firefox: open the menu → Add-ons and themes → Site permissions, ` +
+          'remove the entry for this site if there is one, reload and try again. Chrome/Edge: click the icon left of the address and allow MIDI.',
+        true,
+      );
+    }
+  }
+
   flash(text: string, err = false) {
     this.msg = { text, err };
     this.renderStatus();
@@ -818,10 +839,21 @@ export class App {
     });
     loopBtn.innerHTML = ICON.loop;
     const inputs = this.hub.inputs();
+    const st = this.hub.status;
+    const access: [string, string][] =
+      st === 'idle' ? [[ALLOW, 'Allow MIDI access…']]
+      : st === 'requesting' ? [[ALLOW, 'Waiting for permission…']]
+      : st === 'denied' ? [[ALLOW, 'MIDI access blocked: try again…']]
+      : [];
     const inputSel = select(
-      [['', this.hub.status === 'ready' ? 'Choose input…' : 'MIDI input…'], ...inputs.map((i) => [i.id, i.name] as [string, string])],
+      [['', st === 'ready' ? 'Choose input…' : 'MIDI input…'], ...access, ...inputs.map((i) => [i.id, i.name] as [string, string])],
       this.hub.currentId,
       (v) => {
+        if (v === ALLOW) {
+          inputSel.value = this.hub.currentId;
+          void this.requestMidi();
+          return;
+        }
         this.hub.select(v);
         this.clockMon.times = [];
       },
@@ -1329,9 +1361,11 @@ export class App {
     if (st === 'idle' || st === 'requesting') {
       step('1', h('p', {}, 'Connect your sequencer, drum machine or keyboard by USB or a MIDI interface, then allow MIDI access.'),
         h('p', { class: 'lbl' }, 'Firefox first asks to install a small “site permission add-on”: that is how Firefox grants MIDI access. It is safe to accept.'),
-        h('button', { class: 'btn primary', disabled: st === 'requesting', onclick: () => void this.hub.request() }, st === 'requesting' ? 'Waiting for permission…' : 'Allow MIDI access'));
+        h('button', { class: 'btn primary', disabled: st === 'requesting', onclick: () => void this.requestMidi() }, st === 'requesting' ? 'Waiting for permission…' : 'Allow MIDI access'));
     } else if (st === 'denied') {
-      step('1', h('p', { class: 'warn' }, 'MIDI access was blocked.'), h('p', {}, 'Allow MIDI for this site in the browser’s site settings (the icon left of the address), then reload. Or use the demo sequencer or open a MIDI file.'));
+      step('1', h('p', { class: 'warn' }, `MIDI access was refused${this.hub.error ? ` (${this.hub.error})` : ''}.`),
+        h('p', {}, 'Firefox: open the menu → Add-ons and themes → Site permissions, remove the entry for this site if there is one, reload and try again. Chrome/Edge: click the icon left of the address and allow MIDI.'),
+        h('button', { class: 'btn primary', onclick: () => void this.requestMidi() }, 'Try again'));
     } else {
       step('1', inputs.length
         ? h('p', {}, `Pick your device in the input list at the top (${inputs.length} found).`)
