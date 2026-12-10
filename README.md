@@ -1,6 +1,12 @@
 # Midiscore
 
-Live at **https://midiscore.parrotlife.nl**
+| | |
+|---|---|
+| **Status** | Live |
+| **Live** | https://midiscore.parrotlife.nl |
+| **Hosting** | Cloudflare Worker `midiscore`: static assets from `dist/` (`wrangler.jsonc`) |
+| **Deploy** | Automatic on push to `main` (GitHub Actions: checks, build, then `wrangler deploy`) |
+| **Hub** | https://parrotlife.nl |
 
 Record MIDI, get sheet music. Midiscore is a browser tool that turns what your
 sequencer, drum machine or keyboard plays, or a MIDI file, into readable,

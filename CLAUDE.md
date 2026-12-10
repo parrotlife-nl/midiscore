@@ -19,3 +19,9 @@ Browser tool that turns live MIDI or MIDI files into editable notation (TypeScri
 - `npm run build` — tsc + vite build to dist/
 - `npm run check:licenses`, `npm run check:dist` — CI gates
 - Verovio is loaded at runtime from public/vendor/verovio (copied unmodified from node_modules/verovio/dist; LGPL — keep it a separate file).
+
+## Deploy and hub
+
+- Deploy is automatic on push to `main` (`.github/workflows/ci.yml`: checks, build, `wrangler deploy` with the repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`). Never deploy by hand.
+- After creating, deploying or moving this project: update `projects.json` in the hub repo (and `vault-notes.json`) and the Obsidian note `Projects/midiscore.md`.
+- Commit with the GitHub noreply address, never a parrotlife.nl alias.
