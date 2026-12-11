@@ -54,7 +54,7 @@ running MIDI clock is the caller's job: send note-offs or All Notes Off, and MID
 ### Simulated ports (`src/simulated/`)
 
 Same interface as hardware, deterministic with a `seed`. Delays and jitter take a `Distribution`: a number,
-`{ kind: 'normal', mean, sd }`, `uniform`, `list` or `mixture` (for heavy tails).
+`{ kind: 'normal', mean, sd }`, `uniform`, `lognormal` (`{ mu, sigma }`), `list` or `mixture` (for heavy tails).
 
 - `DemoSequencer`: a sequencer input (Start, clock, a 4-bar pattern).
 - `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop, extra })`: clock with Start/Stop.

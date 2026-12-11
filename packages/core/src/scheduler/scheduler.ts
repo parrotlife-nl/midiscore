@@ -33,7 +33,7 @@ export interface SentEvent {
   t: number;
   /** Clock time when it was handed to the port or run. */
   at: number;
-  /** Handed over after `t`: MIDI then goes out at once, without a timestamp. */
+  /** Handed over after `t`: MIDI then goes out at once (its timestamp `t` has passed). */
   late: boolean;
   output?: MidiOutputPort;
   data?: Uint8Array;
@@ -252,9 +252,11 @@ export class Scheduler {
     let sent: SentEvent;
     if ('output' in ev) {
       const data = ev.data instanceof Uint8Array ? ev.data : Uint8Array.from(ev.data);
+      // A late event keeps its timestamp: Web MIDI sends a past one at once, and simulated ports keep the time,
+      // so a run's result does not depend on how late the page was.
       if (late) {
         this.used.add(ev.output);
-        ev.output.send(data);
+        ev.output.send(data, ev.t);
       } else this.handOver(ev.output, data, ev.t);
       sent = { t: ev.t, at: now, late, output: ev.output, data };
     } else {

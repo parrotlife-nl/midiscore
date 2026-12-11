@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { plannedDuration, RUNNERS } from '../src/runners';
 import { createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
-import { runScheduler } from '../src/runners/common';
+import { createScheduler } from '../src/runners/common';
 import { AcceleratedClock, inOrder } from '../src/sim/accelerated';
 import { createDriftPair } from '../src/sim/driftpair';
 import { createSimulatedRig, isSimulated, RunningClockSource, SIMULATED_PORT_NAMES } from '../src/sim/rig';
@@ -121,7 +121,7 @@ describe('sim', () => {
     const received: [number, number][] = [];
     const l = createLoopback({ clock });
     l.input.addListener((m) => received.push([m.timeStamp, m.data[0]!]));
-    const s = runScheduler(clock);
+    const s = createScheduler(clock);
     const pulses: number[] = [];
     s.onSent((e) => e.data?.[0] === 0xf8 && pulses.push(e.t));
     const c = s.midiClock(l.output, { bpm: 120 });
@@ -145,7 +145,7 @@ describe('sim', () => {
     const rng = seededRandom(9);
     const laggy = order({ now: () => virtual.now(), at: (t, fn) => virtual.at(t + 150 * rng.next(), fn) });
     const l = createLoopback({ clock: laggy, delay: { kind: 'normal', mean: 2, sd: 0.1 } });
-    const handle = RUNNERS['own-clock']({ clock: laggy, settings: { length: 'quick', bpm: 120 }, input: l.input, output: l.output, floor: FINE_FLOOR });
+    const handle = RUNNERS['own-clock']({ clock: laggy, scheduler: createScheduler(laggy), settings: { length: 'quick', bpm: 120 }, input: l.input, output: l.output, floor: FINE_FLOOR });
     let done = false;
     void handle.done.then(() => (done = true));
     while (!done) {
@@ -165,7 +165,7 @@ describe('sim', () => {
 
   // Core's SimulatedOutput puts each message on its own timer, so late timers hand pulses to the loopback out of
   // order. When this starts passing, core delivers in order itself: remove inOrder (src/sim/accelerated.ts).
-  test.fails('core alone: late timers reorder what a simulated output hands to its device', async () => {
+  test('core alone: late timers reorder what a simulated output hands to its device', async () => {
     const r = await lateOwnClock((c) => c);
     expect(r).toMatchObject({ dropped: 0, extra: 0 });
   });
@@ -177,12 +177,45 @@ describe('sim', () => {
     expect(clock.now() - t0).toBeGreaterThanOrEqual(499);
   });
 
+  test('one scheduler serves run after run, and each run leaves it clean (Core spec §4.2)', async () => {
+    const clock = new VirtualClock();
+    const scheduler = createScheduler(clock);
+    // Count the onSent listeners the runs leave behind on the page-lifetime scheduler.
+    let listening = 0;
+    const onSent = scheduler.onSent.bind(scheduler);
+    scheduler.onSent = (fn) => {
+      listening++;
+      const off = onSent(fn);
+      return () => {
+        listening--;
+        off();
+      };
+    };
+    const f = createFollower({ clock, offset: 3 });
+    const follow = { scheduler, settings: { length: 'quick' as const, bpm: 120 }, input: f.input, output: f.output, floor: FINE_FLOOR };
+    const l = createLoopback({ clock, delay: 2 });
+    const roundTrip = { scheduler, settings: { length: 'quick' as const }, input: l.input, output: l.output, floor: FINE_FLOOR };
+    const first = (await runVirtual(clock, RUNNERS['clock-follow'], follow)).outcome.result as FollowResult;
+    expect(listening).toBe(0);
+    for (let i = 0; i < 2; i++) {
+      const r = (await runVirtual(clock, RUNNERS['round-trip'], roundTrip)).outcome.result as RoundTripResult;
+      expect(r.lost).toBe(0);
+      expect(r.median).toBeCloseTo(2, 1);
+      expect(listening).toBe(0);
+    }
+    const again = (await runVirtual(clock, RUNNERS['clock-follow'], follow)).outcome.result as FollowResult;
+    expect(listening).toBe(0);
+    expect(again.notes).toBe(first.notes);
+    expect(again.offset).toBeCloseTo(first.offset, 1);
+  });
+
   test('rig: a round trip on an AcceleratedClock, as the UI runs it', async () => {
     const clock = new AcceleratedClock(10);
     const rig = createSimulatedRig(clock);
     const port = SIMULATED_PORT_NAMES.loopback;
     const outcome = await RUNNERS['round-trip']({
       clock,
+      scheduler: createScheduler(clock),
       settings: { length: 'quick' },
       input: rig.inputs.find((p) => p.name === port),
       output: rig.outputs.find((p) => p.name === port),
