@@ -1,5 +1,5 @@
 /**
- * The dashboard in browser storage (Core spec §4.7), through core's IndexedDB key-value store: one record with the
+ * The dashboard in browser storage (Core spec §4.7), in core's shared database under the `analyzer` namespace: one record with the
  * current layout (positions, sizes, view options) and the layouts saved under a name. The record carries a schema
  * version; a record of another version is not loaded, with a notice, and nothing is migrated.
  */
@@ -7,8 +7,6 @@ import { storeGet, storePut } from '@miditools/core';
 import { CARDS } from './cards';
 import { LayoutError, parseLayout, type Catalog, type Layout } from './layout';
 
-export const DB = 'miditools-analyzer';
-const STORE = 'analyzer';
 const KEY = 'dashboard';
 export const DASHBOARD_SCHEMA_VERSION = 1;
 
@@ -29,8 +27,8 @@ export interface KeyValue {
 }
 
 export const browserStore: KeyValue = {
-  get: (key) => storeGet(DB, STORE, key),
-  put: (key, value) => storePut(DB, STORE, key, value),
+  get: (key) => storeGet('analyzer', key),
+  put: (key, value) => storePut('analyzer', key, value),
 };
 
 export interface Loaded {
@@ -88,11 +86,29 @@ export class DashboardSaver {
   constructor(
     private kv: KeyValue = browserStore,
     private onError: (e: unknown) => void = () => {},
+    /** Told when the saver starts and stops having unwritten changes. */
+    private onBusy: (busy: boolean) => void = () => {},
   ) {}
 
   save(state: DashboardState) {
     this.next = state;
-    this.running ??= this.flush();
+    if (!this.running) {
+      this.onBusy(true);
+      this.running = this.flush();
+    }
+  }
+
+  /**
+   * The page is going away: write the latest state now instead of after the write in flight. IndexedDB commits
+   * transactions on one store in the order they start, so this one still lands last, and a transaction that has
+   * started survives the unload where a queued promise would not.
+   */
+  flushNow() {
+    if (!this.next) return;
+    const state = this.next;
+    this.next = null;
+    this.writes++;
+    saveDashboard(state, this.kv).catch(this.onError);
   }
 
   /** Resolves when everything asked for is written. */
@@ -110,6 +126,7 @@ export class DashboardSaver {
       }
     }
     this.running = null;
+    this.onBusy(false);
   }
 }
 
@@ -124,11 +141,16 @@ export interface Persistable {
  * Restore the stored dashboard and save every later change. Call it before the user can act: a change made while
  * loading wins over the stored layout (it is what the user sees), and stored saved layouts it did not touch are kept.
  */
-export async function persistDashboard(dash: Persistable, kv: KeyValue = browserStore, onError?: (e: unknown) => void): Promise<{ notice?: string; saver: DashboardSaver }> {
+export async function persistDashboard(
+  dash: Persistable,
+  kv: KeyValue = browserStore,
+  onError?: (e: unknown) => void,
+  onBusy?: (busy: boolean) => void,
+): Promise<{ notice?: string; saver: DashboardSaver }> {
   let changed = false;
   dash.onChange = () => (changed = true);
   const { state, notice } = await loadDashboard(kv);
-  const saver = new DashboardSaver(kv, onError);
+  const saver = new DashboardSaver(kv, onError, onBusy);
   if (changed) {
     const now = dash.state();
     const saved = [...(state?.saved ?? []).filter((s) => !now.saved.some((n) => n.name === s.name)), ...now.saved].sort((a, b) => a.name.localeCompare(b.name));

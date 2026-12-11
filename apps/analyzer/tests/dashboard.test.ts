@@ -319,6 +319,36 @@ describe('saving', () => {
     expect(written.at(-1)).toBe(serialiseDashboard({ layout, saved: [] }));
   });
 
+  test('leaving the page writes the latest change at once, and the busy flag follows the writes', async () => {
+    const gates: { resolve: () => void; promise: Promise<void> }[] = [];
+    const written: string[] = [];
+    const kv: KeyValue = {
+      get: async () => undefined,
+      put: async (_k, v) => {
+        written.push(v); // the transaction starts here; it commits whatever the page does next
+        const g = deferred<void>();
+        gates.push(g);
+        await g.promise;
+      },
+    };
+    const busy: boolean[] = [];
+    const saver = new DashboardSaver(kv, undefined, (b) => busy.push(b));
+    const first = moveBy(defaultLayout(), 'tempo', 1, 0).layout;
+    const last = moveBy(first, 'tempo', 1, 0).layout;
+    saver.save({ layout: first, saved: [] });
+    saver.save({ layout: last, saved: [] });
+    expect(written).toHaveLength(1); // the second change waits behind the write in flight
+    saver.flushNow(); // pagehide
+    expect(written).toHaveLength(2);
+    expect(written[1]).toBe(serialiseDashboard({ layout: last, saved: [] }));
+    for (const g of gates) g.resolve();
+    await saver.idle();
+    expect(saver.writes).toBe(2);
+    expect(busy).toEqual([true, false]);
+    saver.flushNow(); // nothing left: no extra write
+    expect(written).toHaveLength(2);
+  });
+
   test('a change made while the stored dashboard loads is kept, with the stored saved layouts', async () => {
     const kv = new MemoryStore();
     await saveDashboard({ layout: startingLayout('live'), saved: [{ name: 'Gig', layout: startingLayout('groove') }] }, kv);

@@ -163,10 +163,22 @@ export class App {
   /** Restore the stored layout and save every change from then on (changes made while it loads are kept). */
   private async restoreDashboard() {
     let warned = false;
-    const { notice } = await persistDashboard(this.dashboard, undefined, () => {
-      if (warned) return;
-      warned = true;
-      this.flash('The dashboard could not be saved in this browser; changes last until you close the page.', true);
+    // `data-dashboard-saved` says whether every change is written (tests reload only once it is).
+    const mark = (busy: boolean) => (document.documentElement.dataset.dashboardSaved = busy ? 'no' : 'yes');
+    const { notice, saver } = await persistDashboard(
+      this.dashboard,
+      undefined,
+      () => {
+        if (warned) return;
+        warned = true;
+        this.flash('The dashboard could not be saved in this browser; changes last until you close the page.', true);
+      },
+      mark,
+    );
+    if (!document.documentElement.dataset.dashboardSaved) mark(false);
+    window.addEventListener('pagehide', () => saver.flushNow());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saver.flushNow();
     });
     this.layoutNotice = notice ?? null;
     this.renderBar();

@@ -106,6 +106,8 @@ test.describe('dashboard', () => {
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
     await card(page, 'chord').getByRole('button', { name: 'Numerals' }).click();
     await page.getByRole('button', { name: 'Remove Which notes?' }).click();
+    // Reload once every change is written, as a user's next visit would find it.
+    await expect(page.locator('html')).toHaveAttribute('data-dashboard-saved', 'yes');
     await page.reload();
     await expect(card(page, 'tempo')).toBeVisible();
     expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
