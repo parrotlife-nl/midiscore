@@ -1,0 +1,17 @@
+/* Storage view and export reminder (storage.ts). Tokens only; see DESIGN.md. */
+.mt-storage { font: var(--fs-body) var(--font-ui); color: var(--text); background: var(--frame-1); padding: var(--s3); }
+.mt-storage p, .mt-reminder p { margin: 0 0 var(--s2); }
+.mt-storage-title { font-size: var(--fs-title); font-weight: 600; margin: 0 0 var(--s3); }
+.mt-storage-note { color: var(--text-dim); }
+.mt-storage-list { list-style: none; margin: 0 0 var(--s3); padding: 0; }
+.mt-storage-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+.mt-storage-size, .mt-storage-num { font-family: var(--font-num); }
+.mt-storage-confirm { grid-column: 1 / -1; }
+.mt-storage-actions { display: flex; gap: var(--s2); }
+.mt-storage-btn { font: inherit; color: var(--text); background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s1) var(--s3); min-height: 28px; cursor: pointer; }
+.mt-storage-btn:hover:not(:disabled) { border-color: var(--text-dim); }
+.mt-storage-btn:disabled { opacity: 0.4; cursor: default; }
+.mt-storage-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mt-storage-danger { border-color: var(--text); font-weight: 600; }
+.mt-reminder { font: var(--fs-body) var(--font-ui); color: var(--text); background: var(--frame-1); border-bottom: 1px solid var(--line); padding: var(--s2) var(--s3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.mt-reminder p { margin: 0; flex: 1 1 auto; }

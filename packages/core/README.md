@@ -21,7 +21,8 @@ hub.output(id)?.send([0x90, 60, 100], performance.now() + 50);
 
 `timeStamp` is always on the `performance.now()` timeline. Web MIDI's own event stamps can be off by a constant
 (about 20 ms early in Chromium on Windows); the input corrects that per port from the smallest delay between a stamp
-and its handler (`midi/stamps.ts`), so tools never see raw event stamps.
+and its handler (`midi/stamps.ts`), so tools never see raw event stamps. The offset applies from the first message; times
+from one input never step back while it settles.
 
 Use several inputs and outputs at once; a voice is a port plus a channel. Recognise devices by `port.name`.
 
@@ -135,6 +136,23 @@ await storeKeys('timing');                  // this namespace's keys, sorted
 - Each caller puts a `schemaVersion` in its records and refuses another version with a notice. Nothing is migrated,
   and databases from before the shared one are not read.
 - `download(data, name, type)` and `safeName(title)` save a file from the browser.
+
+Space, deleting and export reminders (the storage view in `@miditools/ui` is built on these):
+
+```ts
+await namespaceUsage();          // [{ ns, records, bytes }] for every namespace in STORAGE_NAMESPACES; bytes are UTF-8
+await clearNamespace('timing');  // one key-range delete; other namespaces stay
+await storageEstimate();         // { usage, quota, persisted } for the whole site, or null where the browser won't say
+await requestPersistence();      // ask the browser not to clear the site's data; true when granted, never rejects
+await noteExport('timing');      // call on every export or download of the tool's data
+await exportReminder('timing');  // { due, lastExport, changedSince }; { after: days } defaults to 7
+```
+
+- `due`: the namespace has records changed since the last export (or never exported) and that export is older than
+  `after` days or never happened. `storePut` and `storeDelete` mark the namespace changed in the same transaction;
+  `noteExport` records the time and clears the mark, so no clock comparison is involved.
+- The mark and the export time live under keys `['_meta', ns, …]`, outside every namespace's range: they never show
+  up in `storeKeys`, records or bytes. `clearNamespace` removes them with the records.
 - Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
 
 ## Shared shelf (`src/shelf/`)

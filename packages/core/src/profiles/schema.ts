@@ -154,7 +154,10 @@ export function checkEnvelope(value: unknown, kinds: string[], version: number, 
 
 /** Envelope, then the full schema; throws ProfileError listing every problem. */
 export function validateFile<T>(value: unknown, file: string, kinds: string[], what: string): T {
-  checkEnvelope(value, kinds, 1, what);
+  // The schema is the one place a file's version is written down.
+  const version = (SCHEMAS[file]?.properties as { schemaVersion?: { const?: number } } | undefined)?.schemaVersion?.const;
+  if (version === undefined) throw new Error(`${file} names no schemaVersion const`);
+  checkEnvelope(value, kinds, version, what);
   const problems = schemaProblems(value, file);
   if (problems.length) throw new ProfileError(`${what} does not match ${file}`, problems);
   return value as T;
