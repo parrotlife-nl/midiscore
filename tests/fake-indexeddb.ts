@@ -1,6 +1,6 @@
 /**
  * A small in-memory IndexedDB, just enough for core's storage: open with an upgrade, one transaction at a time,
- * put/get/delete/getAllKeys on an object store, IDBKeyRange.bound, and the IndexedDB key order for number, string
+ * put/get/getAll/delete (key or range)/getAllKeys on an object store, IDBKeyRange.bound, and the IndexedDB key order for number, string
  * and array keys. Callbacks fire on a later microtask, as in a browser.
  */
 
@@ -57,9 +57,22 @@ class FakeStore {
   get(key: Key) {
     return this.req(() => structuredClone(this.records.get(id(key))?.value));
   }
-  delete(key: Key) {
+  delete(key: Key | FakeKeyRange) {
     this.guard();
-    return this.req(() => (this.records.delete(id(key)), undefined));
+    return this.req(() => {
+      if (key instanceof FakeKeyRange) {
+        for (const [k, r] of this.records) if (key.includes(r.key)) this.records.delete(k);
+      } else this.records.delete(id(key));
+      return undefined;
+    });
+  }
+  getAll(range?: FakeKeyRange) {
+    return this.req(() =>
+      [...this.records.values()]
+        .filter((r) => !range || range.includes(r.key))
+        .sort((a, b) => cmp(a.key, b.key))
+        .map((r) => structuredClone(r.value)),
+    );
   }
   getAllKeys(range?: FakeKeyRange) {
     return this.req(() =>
