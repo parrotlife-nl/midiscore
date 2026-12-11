@@ -81,6 +81,11 @@ export class RecipeUI {
         this.host.render();
       });
     });
+    this.reload();
+  }
+
+  /** Reads the saved recipes again, e.g. after they were deleted in the storage view. */
+  reload() {
     void loadRecipes().then(({ recipes, notice }) => {
       this.saved = recipes;
       this.notice = notice ?? '';

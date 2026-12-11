@@ -399,3 +399,26 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
 });
+
+test('the shared shelf: put the result on it, open it back, see it in the storage view', async ({ page }) => {
+  await page.goto('/toolbox/');
+  const shelf = page.getByLabel('Shared shelf');
+  await expect(shelf).toContainText('The shelf is empty');
+
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
+  await page.getByRole('button', { name: 'Put on shelf' }).click();
+  await expect(page.locator('#status')).toContainText('faulty-edited is on the shelf');
+  const row = shelf.locator('.mt-shelf-row', { hasText: 'faulty-edited' });
+  await expect(row).toContainText('Toolbox');
+
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('#status')).toContainText('Opened faulty-edited');
+  await expect(page.getByRole('list', { name: 'Opened files' }).getByRole('listitem')).toHaveCount(2);
+  await expect(page.locator('#top .fname')).toHaveText('faulty-edited');
+  // The fix is in the file now: the problem it fixed is gone from the shelf copy.
+  await expect(page.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveCount(0);
+
+  await page.getByText('Saved in this browser', { exact: true }).first().click();
+  await expect(page.locator('.mt-storage-row[data-ns="shelf"]')).toBeVisible();
+});

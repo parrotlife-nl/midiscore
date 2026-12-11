@@ -2,8 +2,8 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download, readMidiFile, Scheduler, writeMidiFile } from '@miditools/core';
-import { h } from '@miditools/ui';
+import { download, readMidiFile, Scheduler, shelfPut, writeMidiFile, type ShelfDevice } from '@miditools/core';
+import { h, mountShelf, mountStorageView } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -31,6 +31,8 @@ interface Opened {
   history: History;
   /** The original's notes, for the before/after overlay. */
   origNotes: Note[];
+  /** Where a file from the shelf belongs (a Librarian file's device and slot), so it goes back with it. */
+  home?: { device?: ShelfDevice; slot?: string };
 }
 
 /** What the page shows for the current file, computed once per render. */
@@ -102,6 +104,10 @@ export class App {
     panes: h('nav', { id: 'panes', 'aria-label': 'Panels' }),
     transport: h('div', { class: 'transport', role: 'toolbar', 'aria-label': 'Playback' }),
     preview: h('p', { class: 'preview', role: 'status', 'aria-live': 'polite', 'aria-label': 'Preview' }),
+    // Mounted once and moved into the Files panel on every render, so they keep their state and listeners.
+    shelf: h('div', { 'aria-label': 'Shared shelf' }),
+    storage: h('div'),
+    storageBox: h('details', { class: 'storage' }) as HTMLDetailsElement,
   };
 
   init(root: HTMLElement) {
@@ -128,6 +134,10 @@ export class App {
     document.addEventListener('keydown', (e) => this.onKey(e));
     devices.onChange = () => this.render();
     void devices.init();
+    mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }) });
+    const storage = mountStorageView(this.el.storage, { onDeleted: (ns) => ns === 'toolbox' && this.recipes.reload() });
+    this.el.storageBox.append(h('summary', {}, 'Saved in this browser'), this.el.storage);
+    this.el.storageBox.addEventListener('toggle', () => this.el.storageBox.open && void storage.refresh());
 
     this.render();
   }
@@ -141,21 +151,29 @@ export class App {
       return;
     }
     for (const f of mids) {
-      const name = f.name.replace(/\.midi?$/i, '');
       try {
-        const data = new Uint8Array(await f.arrayBuffer());
-        const { file, skipped } = readMidiFile(data);
-        const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file) };
-        this.files.push(o);
-        // Files opened while batching join the batch; they don't pull the page back to the file view.
-        if (this.centre === 'batch') this.cur = o;
-        else this.select(o, false);
-        this.flash(skipped.length ? `Opened ${f.name} as far as possible: ${skipped.length} part(s) skipped.` : `Opened ${f.name}`, skipped.length > 0);
+        this.openData(f.name.replace(/\.midi?$/i, ''), new Uint8Array(await f.arrayBuffer()), undefined, false, f.name);
       } catch (err) {
         this.flash(`Could not open ${f.name}: ${(err as Error).message}`, true);
       }
     }
     this.render();
+  }
+
+  /** Opens a file's bytes, from disk or from the shelf alike. */
+  openData(name: string, data: Uint8Array, home?: Opened['home'], render = true, label = name) {
+    try {
+      const { file, skipped } = readMidiFile(data);
+      const o: Opened = { id: this.nextId++, name, bytes: data.length, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file), ...(home?.device ? { home } : {}) };
+      this.files.push(o);
+      // Files opened while batching join the batch; they don't pull the page back to the file view.
+      if (this.centre === 'batch') this.cur = o;
+      else this.select(o, false);
+      this.flash(skipped.length ? `Opened ${label} as far as possible: ${skipped.length} part(s) skipped.` : `Opened ${label}`, skipped.length > 0);
+    } catch (err) {
+      this.flash(`Could not open ${label}: ${(err as Error).message}`, true);
+    }
+    if (render) this.render();
   }
 
   select(o: Opened, render = true) {
@@ -287,6 +305,20 @@ export class App {
     this.flash(`Exported ${list.length === 1 ? `${list[0].name}${edited ? '-edited' : ''}.mid` : `${list.length} files`}`);
   }
 
+  /** Puts the shown result on the shared shelf, with the device and slot of a Librarian file so it can go back. */
+  async putOnShelf() {
+    const shown = this.view?.shown;
+    if (!this.cur || !shown) return;
+    const name = `${shown.name}${this.cur.history.steps.some((s) => !s.off) ? '-edited' : ''}`;
+    try {
+      const home = this.cur.home;
+      await shelfPut({ name, source: 'toolbox', data: writeMidiFile(shown.file), ...(home?.device ? { device: home.device, ...(home.slot ? { slot: home.slot } : {}) } : {}) });
+      this.flash(`${name} is on the shelf`);
+    } catch (e) {
+      this.flash((e as Error).message, true);
+    }
+  }
+
   private changed() {
     this.histRev++;
     if (this.cur) this.outIndex = Math.min(this.outIndex, Math.max(0, this.cur.history.result().outputs.length - 1));
@@ -373,6 +405,7 @@ export class App {
       h('span', { class: 'spacer' }),
       devices.pickerEl(),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
+      h('button', { class: 'btn', disabled: !shown, title: 'Put the shown file on the shared shelf, for the other tools', onclick: () => void this.putOnShelf() }, 'Put on shelf'),
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
     );
   }
@@ -390,6 +423,9 @@ export class App {
                 h('span', { class: 'n' }, f.name), h('span', { class: 'lbl num' }, `${Math.max(1, Math.round(f.bytes / 1024))} KB`)))))
         : h('p', { class: 'lbl' }, 'Files you open stay in this list until you close the page. Nothing is uploaded.'),
       this.recipes.listEl(),
+      h('h2', {}, 'Shelf'),
+      this.el.shelf,
+      this.el.storageBox,
     );
   }
 
