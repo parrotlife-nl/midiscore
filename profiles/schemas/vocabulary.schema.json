@@ -56,13 +56,23 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["intervals", "ascii", "standard", "jazz"],
+        "required": ["intervals", "ascii", "standard", "jazz", "numeral"],
         "additionalProperties": false,
         "properties": {
           "intervals": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 23 }, "minItems": 3 },
           "ascii": { "type": "string", "description": "Suffix in files and fixtures (Am7, Bm7b5)." },
           "standard": { "type": "string", "description": "Suffix shown in the standard chord style." },
           "jazz": { "type": "string", "description": "Suffix shown in the jazz chord style." },
+          "numeral": {
+            "type": "object",
+            "required": ["case", "suffix"],
+            "additionalProperties": false,
+            "description": "How a Roman numeral writes this chord kind: upper or lower case, and its suffix built from numerals.suffixes (m7b5: lower, 7b5 as in vii7b5).",
+            "properties": {
+              "case": { "enum": ["upper", "lower"] },
+              "suffix": { "type": "string" }
+            }
+          },
           "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Other suffixes accepted when a chord symbol is typed or read (M7, ma7, dom7)." }
         }
       }

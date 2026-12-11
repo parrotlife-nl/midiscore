@@ -420,3 +420,17 @@ describe('the vocabulary covers every fixture', () => {
     }
   });
 });
+
+describe('numerals per chord kind', () => {
+  test('every suffix is built from the vocabulary numeral suffixes; minor and diminished kinds are lower case', () => {
+    const v = vocabulary();
+    const known = Object.keys(v.numerals.suffixes).sort((a, b) => b.length - a.length);
+    const composed = (s: string): boolean => s === '' || known.some((k) => s.startsWith(k) && composed(s.slice(k.length)));
+    for (const [kind, c] of Object.entries(v.chords)) {
+      expect(composed(c.numeral.suffix), kind).toBe(true);
+      // A minor third and no major third makes a lower-case numeral (vocabulary numerals.case).
+      expect(c.numeral.case, kind).toBe(c.intervals.includes(3) && !c.intervals.includes(4) ? 'lower' : 'upper');
+    }
+    expect(v.chords.m7b5.numeral).toEqual({ case: 'lower', suffix: '7b5' });
+  });
+});

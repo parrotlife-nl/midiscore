@@ -20,6 +20,8 @@ export interface ChordSuffix {
   ascii: string;
   standard: string;
   jazz: string;
+  /** How a Roman numeral writes this kind: case, and a suffix built from numerals.suffixes (m7b5 → vii7b5). */
+  numeral: { case: 'upper' | 'lower'; suffix: string };
   /** Other suffixes accepted when a symbol is typed or read. */
   aliases?: string[];
 }
