@@ -8,7 +8,7 @@ import { analyzeFollow, expectedPositions } from '../analysis/follow';
 import { nearestIndex } from '../analysis/follow';
 import type { FollowRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 const TEMPO_STEP_BPM = 5;
@@ -27,11 +27,12 @@ export const clockFollowRunner: Runner = (ctx) =>
     const off = input?.addListener((m) => {
       if (isNoteOn(m.data)) notes.push(m.timeStamp);
     });
-    const scheduler = output ? runScheduler(clock) : null;
+    const scheduler = output ? ctx.scheduler : null;
     const midiClock = scheduler && output ? scheduler.midiClock(output, { bpm }) : null;
     // The reference: every pulse's scheduled time, as handed to the port.
     const pulses: number[] = [];
-    scheduler?.onSent((e) => {
+    // The scheduler lives as long as the page: the listener must go with the run, or it collects later runs' pulses.
+    const offSent = scheduler?.onSent((e) => {
       if (e.data?.[0] === 0xf8) pulses.push(e.t);
     });
     midiClock?.start(startSent);
@@ -76,6 +77,7 @@ export const clockFollowRunner: Runner = (ctx) =>
         endedAt = clock.now();
         off?.();
         endClock(scheduler, midiClock, endedAt);
+        offSent?.();
       },
       finish(stoppedEarly) {
         const r = raw();

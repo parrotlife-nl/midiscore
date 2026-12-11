@@ -5,7 +5,7 @@
  * Keys: 'setups' (all setups), 'current' (id of the current setup), 'runs:<setupId>' (a short index of the runs
  * of a setup, enough for "last verdict"), 'run:<runId>' (the full run with its raw samples).
  */
-import { storeDelete, storeGet, storePut, type StorageNamespace, type Verdict } from '@miditools/core';
+import { storeDelete, storeGet, storeKeys, storePut, type StorageNamespace, type Verdict } from '@miditools/core';
 import type { Run, Setup, TestId } from '../types';
 
 const NS: StorageNamespace = 'timing';
@@ -87,14 +87,10 @@ export async function deleteRuns(setupId: string, ids: readonly string[]): Promi
 /** Whether a run is stored already (an import of a run that is here is skipped). */
 export const hasRun = async (id: string): Promise<boolean> => (await storeGet(NS, `run:${id}`)) !== undefined;
 
-/** Size of Timing's records in bytes (stored as JSON text): setups, indexes and runs. */
-export async function recordBytes(setupIds: readonly string[]): Promise<number> {
-  const size = async (key: string) => new Blob([(await storeGet(NS, key)) ?? '']).size;
-  let total = (await size('setups')) + (await size('current'));
-  for (const sid of setupIds) {
-    total += await size(`runs:${sid}`);
-    for (const r of await loadRunIndex(sid)) total += await size(`run:${r.id}`);
-  }
+/** Size of every record Timing keeps, in bytes (stored as JSON text): setups, indexes and runs. */
+export async function recordBytes(): Promise<number> {
+  let total = 0;
+  for (const key of await storeKeys(NS)) total += new Blob([(await storeGet(NS, key)) ?? '']).size;
   return total;
 }
 

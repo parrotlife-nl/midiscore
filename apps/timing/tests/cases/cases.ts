@@ -15,7 +15,7 @@ import {
   type ClockSourceOptions,
   type LoopbackOptions,
 } from '@miditools/core';
-import type { ClockStabilityResult, Floor, SelfTestResult } from '../../src/types';
+import type { ClockStabilityResult, Floor, RoundTripResult, SelfTestResult } from '../../src/types';
 import { FINE_FLOOR, runVirtual } from '../helpers';
 
 export interface SimCase {
@@ -80,11 +80,17 @@ export const CASES: SimCase[] = [
           kind: 'mixture',
           parts: [
             { weight: 0.95, dist: normal(7, 0.3) },
-            { weight: 0.05, dist: normal(10.5, 1.5) },
+            { weight: 0.046, dist: normal(10.5, 1.5) },
+            // Rare stragglers far beyond P99, as a busy USB bus or driver gives: the tail the case is named for.
+            { weight: 0.004, dist: { kind: 'uniform', min: 15, max: 40 } },
           ],
         },
         seed: 22,
       }),
+    derived: (o) => {
+      const r = o.result as RoundTripResult;
+      return { tailBeyondP99Ms: r.max - r.p99 };
+    },
   },
   {
     name: 'loopback-loses-under-load',

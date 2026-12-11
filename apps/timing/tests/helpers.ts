@@ -1,5 +1,6 @@
 /** Running a runner on a VirtualClock: virtual time is advanced in steps until the run is done. */
 import type { Progress, RunContext, Runner, RunOutcome } from '../src/runners/api';
+import { createScheduler } from '../src/runners/common';
 import type { VirtualClock } from '@miditools/core';
 
 export interface VirtualRunOptions {
@@ -14,11 +15,11 @@ export interface VirtualRunOptions {
 export async function runVirtual(
   clock: VirtualClock,
   runner: Runner,
-  ctx: Omit<RunContext, 'clock' | 'onProgress'>,
+  ctx: Omit<RunContext, 'clock' | 'onProgress' | 'scheduler'> & { scheduler?: RunContext['scheduler'] },
   options: VirtualRunOptions = {},
 ): Promise<{ outcome: RunOutcome; progress: Progress[] }> {
   const progress: Progress[] = [];
-  const handle = runner({ ...ctx, clock, onProgress: (p) => progress.push(p) });
+  const handle = runner({ ...ctx, clock, scheduler: ctx.scheduler ?? createScheduler(clock), onProgress: (p) => progress.push(p) });
   let done = false;
   handle.done.then(
     () => (done = true),

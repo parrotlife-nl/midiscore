@@ -2,12 +2,17 @@
  * The contract between the test runners and the UI. A runner wires ports and the scheduler, collects raw samples,
  * reports live progress, and ends in a raw record plus its analysis. Runners never touch the DOM.
  */
-import type { MidiInputPort, MidiOutputPort, TimerClock } from '@miditools/core';
+import type { MidiInputPort, MidiOutputPort, Scheduler, TimerClock } from '@miditools/core';
 import type { Floor, RawData, TestId, TestResult, TestSettings, Judgement } from '../types';
 
 export interface RunContext {
   /** Real time (performance clock) for live ports; a virtual or accelerated clock for simulated ones. */
   clock: TimerClock;
+  /**
+   * The page's scheduler on `clock` (Core spec §4.2: one scheduler per page). Runners stop it at the end of a run;
+   * scheduling again starts it once more.
+   */
+  scheduler: Scheduler;
   settings: TestSettings;
   input?: MidiInputPort;
   output?: MidiOutputPort;
