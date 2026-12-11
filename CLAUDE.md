@@ -53,6 +53,14 @@ The Boss can help at the very beginning (setup) and at the very end (testing on 
 - If The Boss is still needed: label your issue `needs-the-boss`, add one comment with exactly what to do (numbered steps, at most 10 minutes), and continue with other work. Never block on it.
 - Never write the owner's real name in issues, comments, code, docs, commits or pull requests. Where a reference is unavoidable, write "The Boss".
 
+## Usage limits
+
+The plan's usage limits (5-hour and weekly) are shared by every session.
+
+- **The PM watches them** on every wake-up (Claude Code reports percent used and the reset time). At **90 %** of either limit, the PM sends every session "To all: usage stop" and schedules a one-shot restart for 5 minutes after the reset.
+- **On "usage stop", or when you hit a limit yourself:** finish the step you are on only if it takes a minute, then stop. Commit work in progress to your branch (never `main`), write the state and the next step in your issue, start no subagents, and end your turn. Stop subagents you started that are still running.
+- **The restart:** at the reset the PM messages every stopped session with "To all: usage restart"; a session that doesn't answer is started again with its kickoff prompt and continues from its issue.
+- Until then, nobody works around the limit: no new sessions, no extra usage.
 ## Done for a workstream
 
 - The spec's acceptance criteria pass with simulated ports and fixtures, including a Playwright test of the tool's main flow.
