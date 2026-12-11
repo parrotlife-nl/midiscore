@@ -1,0 +1,17 @@
+{
+  "case": "remap-note",
+  "description": "Remap note 36 to 35: both kicks change, the snare and the bass note 40 stay.",
+  "source": "generated",
+  "expect": {
+    "op": "remapNote",
+    "options": {
+      "from": 36,
+      "to": 35
+    },
+    "notes_total": 4,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    }
+  }
+}
