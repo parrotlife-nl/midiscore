@@ -113,6 +113,27 @@ describe('midicsv', () => {
     expect(/^[\x0a\x20-\x7e]*$/.test(out)).toBe(true);
   });
 
+  test('typed text beyond Latin-1 is written as its UTF-8 bytes, the same bytes the MIDI file stores', () => {
+    const typed = 'Ü→ 🎹';
+    const m: MidiFileModel = {
+      format: 0,
+      division: { ppq: 96 },
+      tracks: [{ events: [{ tick: 0, ev: { meta: true, type: 'marker', text: typed } }], end: 0 }],
+      chunks: [],
+    };
+    const out = writeMidiCsv(m);
+    const utf8 = [...new TextEncoder().encode(typed)];
+    const expected = utf8.map((b) => (b >= 32 && b <= 126 ? String.fromCharCode(b) : '\\' + b.toString(8).padStart(3, '0'))).join('');
+    expect(out).toContain(`Marker_t, "${expected}"`);
+    expect(out).toContain('\\303\\234\\342\\206\\222 \\360\\237\\216\\271');
+    expect(/^[\x0a\x20-\x7e]*$/.test(out)).toBe(true);
+    const back = readMidiCsv(out);
+    // Read back one byte per character, as readMidiFile reads the same bytes from a MIDI file.
+    expect(back.tracks[0]!.events[0]!.ev).toEqual({ meta: true, type: 'marker', text: String.fromCharCode(...utf8) });
+    expect(writeMidiFile(back)).toEqual(writeMidiFile(m));
+    expect(new TextDecoder().decode(new Uint8Array([...(back.tracks[0]!.events[0]!.ev as { text: string }).text].map((c) => c.charCodeAt(0))))).toBe(typed);
+  });
+
   test('an SMPTE division round-trips through its raw header value', () => {
     const m: MidiFileModel = { format: 0, division: { fps: 25, ticksPerFrame: 40 }, tracks: [{ events: [], end: 0 }], chunks: [] };
     const out = writeMidiCsv(m);
