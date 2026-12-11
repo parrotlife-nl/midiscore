@@ -1,5 +1,5 @@
 import { allNotesOff, currentAccess, getAccess, isProbeOn, listen, NOTE_OFF, NOTE_ON, requireLoopback, selectedPair, settle } from '../midi';
-import { fractionReport, jitter, matchToSchedule, stepReport, summarize } from '../stats';
+import { fractionReport, jitter, matchToSchedule, stepReport, summarize, fractionStep } from '../stats';
 import { fmtMs, type Check } from '../types';
 
 const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
@@ -54,7 +54,7 @@ export const inputTimestamps: Check = {
       lost: m.lost,
       duplicates: m.duplicates,
       zeroTimestamps: zeroStamps,
-      timestampResolution: { minStep: steps.minStep, commonSteps: steps.commonSteps, ...fr },
+      timestampResolution: { stepMs: fractionStep(recv), minGapBetweenNotes: steps.minStep, commonGaps: steps.commonSteps, ...fr },
       roundTripMs: lat,
       roundTripJitter: jitter(m.deltas),
       negativeRoundTrips: m.deltas.filter((d) => d < 0).length,
@@ -66,7 +66,7 @@ export const inputTimestamps: Check = {
         { label: 'Notes sent / received', value: `${data.sent} / ${data.received}`, explain: 'Should match; fewer received means notes got lost on the way.' },
         {
           label: 'Timestamp resolution',
-          value: fr.allWholeMs ? 'whole ms only' : `${fmtMs(steps.minStep, 4)} (${fr.distinctFractions} distinct fractions)`,
+          value: fr.allWholeMs ? 'whole ms only' : `${fmtMs(fractionStep(recv), 4)} (${fr.distinctFractions} distinct fractions)`,
           explain: 'How finely the browser stamps incoming MIDI; whole milliseconds limit every timing measurement.',
         },
         { label: 'Round trip, median', value: fmtMs(lat.p50), explain: 'Time from sending a note to hearing it back on the input: the interface plus driver delay.' },

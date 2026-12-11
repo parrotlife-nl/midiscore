@@ -3,6 +3,7 @@ import { parseBrowser } from '../spike/browser';
 import {
   analyzeIntervals,
   fractionReport,
+  fractionStep,
   frameAnalysis,
   intervalAnalysis,
   jitter,
@@ -145,5 +146,18 @@ describe('parseBrowser', () => {
     expect(parseBrowser('Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')).toEqual({ name: 'Chrome', version: '131.0.0.0' });
     expect(parseBrowser('Mozilla/5.0 (Windows NT 10.0; rv:133.0) Gecko/20100101 Firefox/133.0').name).toBe('Firefox');
     expect(parseBrowser('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.2 Safari/605.1.15')).toEqual({ name: 'Safari', version: '18.2' });
+  });
+});
+
+describe('fractionStep', () => {
+  it('finds the stamping granularity, not the gap between notes', () => {
+    // Notes ~5–30 ms apart, stamped to 0.1 ms.
+    expect(fractionStep([100.1, 107.3, 131.6, 140.0, 165.2])).toBeCloseTo(0.1, 6);
+  });
+  it('wraps around the millisecond', () => {
+    expect(fractionStep([10.95, 21.05])).toBeCloseTo(0.1, 6);
+  });
+  it('is null for whole milliseconds', () => {
+    expect(fractionStep([10, 25, 31])).toBeNull();
   });
 });

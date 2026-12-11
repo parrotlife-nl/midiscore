@@ -121,11 +121,14 @@ function makeClockCheck(mode: 'worker' | 'main'): Check {
       const m = matchToSchedule(scheduled, recv);
       const dev = { visible: [] as number[], hidden: [] as number[] };
       m.matchedIndex.forEach((k, i) => dev[stateAt(scheduled[k])].push(m.deltas[i]));
-      // Core spec §4.4 clock jitter: P99 of |phase residuals| after a line fit through the received pulses
-      // (pulse number → arrival time), so a steady tempo error does not count as jitter.
-      const fit = lineFit(m.matchedIndex, m.matchedIndex.map((k, i) => scheduled[k] + m.deltas[i]));
+      // Core spec §4.4 clock jitter: P99 of |phase residuals| after a line fit through the received pulses in
+      // arrival order (pulse number → arrival time), so a steady tempo error does not count as jitter. Arrival
+      // order, not nearest-slot pairing: when a throttled tab sends overdue pulses in a burst, pairing by time
+      // assigns them to the wrong slots and hides the very lateness this check is for.
+      const order = Array.from(recv, (_, i) => i);
+      const fit = lineFit(order, recv);
       const absRes = { visible: [] as number[], hidden: [] as number[] };
-      fit.residuals.forEach((r, i) => absRes[stateAt(scheduled[m.matchedIndex[i]])].push(Math.abs(r)));
+      fit.residuals.forEach((r, i) => absRes[stateAt(recv[i])].push(Math.abs(r)));
       const clockJitterP99 = (s: State) => round(percentile(absRes[s], 99));
       let hiddenMs = 0;
       for (let i = 0; i + 1 < visibility.length; i++) {
@@ -149,8 +152,9 @@ function makeClockCheck(mode: 'worker' | 'main'): Check {
         visibilityChanges: visibility.length - 2,
         scheduled: scheduled.length,
         received: recv.length,
-        missed: m.lost,
-        duplicates: m.duplicates,
+        // Counts, not pairing: every pulse sent should arrive exactly once.
+        missed: Math.max(0, scheduled.length - recv.length),
+        extra: Math.max(0, recv.length - scheduled.length),
         sentLate: late,
         latencyMs: summarize(m.deltas),
         fittedPulseMs: round(fit.slope),

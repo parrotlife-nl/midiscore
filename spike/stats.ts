@@ -106,6 +106,19 @@ export function lineFit(xs: ArrayLike<number>, ys: ArrayLike<number>): LineFit {
   return { n, slope, intercept, residuals };
 }
 
+/**
+ * Stamping granularity: the smallest gap between the distinct sub-millisecond parts of the timestamps.
+ * Gaps between events say how far apart the notes were sent; only the fractions show how finely they are stamped.
+ * null when every stamp is a whole millisecond (granularity 1 ms or coarser).
+ */
+export function fractionStep(values: ArrayLike<number>): number | null {
+  const fr = [...new Set(Array.from(values, (v) => Math.round((v - Math.floor(v)) * 1e6)))].sort((a, b) => a - b);
+  if (fr.length < 2) return null;
+  let min = 1e6 - fr[fr.length - 1] + fr[0];
+  for (let i = 1; i < fr.length; i++) min = Math.min(min, fr[i] - fr[i - 1]);
+  return min / 1e6;
+}
+
 /** Successive differences of an ordered series. */
 export function diffs(values: ArrayLike<number>): number[] {
   const out: number[] = [];
