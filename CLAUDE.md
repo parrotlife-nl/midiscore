@@ -51,7 +51,7 @@ Use subagents to keep the main session's context small: one builds, one tests (u
 The Boss can help at the very beginning (setup) and at the very end (testing on real machines). The Boss sleeps a lot and might be drunk: don't rely on The Boss.
 
 - Think twice before asking. Can you do it alone? (A browser is logged in to GitHub and Cloudflare; there are scripts, simulated ports and fixtures.) Can the task be reshaped so it doesn't need The Boss? Can the work carry on around it?
-- If The Boss is still needed: label your issue `needs-the-boss`, add one comment with exactly what to do (numbered steps, at most 10 minutes), and continue with other work. Never block on it.
+- If The Boss is still needed: add one comment to the "Real-gear tests" issue (#58, the only issue labelled `needs-the-boss`), headed with your workstream, with exactly what to do (numbered steps, at most 10 minutes), and continue with other work. Never block on it. Workstream issues never carry that label.
 - Never write the owner's real name in issues, comments, code, docs, commits or pull requests. Where a reference is unavoidable, write "The Boss".
 
 ## Usage limits
@@ -67,7 +67,7 @@ The plan's usage limits (5-hour and weekly) are shared by every session, the PM 
 
 - The spec's acceptance criteria pass with simulated ports and fixtures, including a Playwright test of the tool's main flow.
 - It is deployed to production.
-- A step-by-step real-gear test checklist is posted in the issue, labelled `needs-the-boss`. These tests never block other work; findings come back as comments and are fixed in a follow-up.
+- A step-by-step real-gear test checklist is posted in the "Real-gear tests" issue (#58), headed with the tool's name. At 95 % of the weekly usage limit each tool adds what has gone live since. These tests never block other work; findings come back there as comments starting with the tool's name and are fixed in a follow-up.
 
 ## Conventions
 
