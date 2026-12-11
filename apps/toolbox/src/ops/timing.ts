@@ -4,7 +4,7 @@ import type { MidiFileModel, Operation, TEvent } from '../types';
 import { Editor, clone, noteInScope, num, perFile, plural, result, str } from './util';
 
 /** Grid step in quarters per grid name. */
-const GRIDS: Record<string, number> = { '1/4': 1, '1/8': 1 / 2, '1/16': 1 / 4, '1/32': 1 / 8, '1/8T': 1 / 3, '1/16T': 1 / 6 };
+export const GRIDS: Record<string, number> = { '1/4': 1, '1/8': 1 / 2, '1/16': 1 / 4, '1/32': 1 / 8, '1/8T': 1 / 3, '1/16T': 1 / 6 };
 
 /**
  * Nearest grid point to a tick. Swing delays every second point of a pair: with swing s (50–75 %) the pair of two
@@ -64,10 +64,10 @@ export const quantize: Operation = {
   }),
 };
 
-const tempoEvent = (tick: number, bpm: number): TEvent => ({ tick, ev: { meta: true, type: 'setTempo', microsecondsPerBeat: Math.round(60e6 / bpm) } });
+export const tempoEvent = (tick: number, bpm: number): TEvent => ({ tick, ev: { meta: true, type: 'setTempo', microsecondsPerBeat: Math.round(60e6 / bpm) } });
 
 /** Where a new event at tick 0 goes in the first track: after the leading name and sequence number. */
-function headIndex(file: MidiFileModel): number {
+export function headIndex(file: MidiFileModel): number {
   const evs = file.tracks[0].events;
   let i = 0;
   while (i < evs.length && evs[i].tick === 0 && (evs[i].ev.type === 'trackName' || evs[i].ev.type === 'sequenceNumber')) i++;

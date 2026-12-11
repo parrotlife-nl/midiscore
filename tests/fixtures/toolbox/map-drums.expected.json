@@ -1,0 +1,19 @@
+{
+  "case": "map-drums",
+  "description": "Remap drum notes by a table (36 → 35, 38 → 40); the unmapped hi-hat stays and is listed.",
+  "source": "generated",
+  "expect": {
+    "op": "mapDrums",
+    "options": {
+      "map": "36=35, 38=40"
+    },
+    "notes_total": 4,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    },
+    "warnings": [
+      "Not in the table, left as they were: 42 Closed Hi-Hat."
+    ]
+  }
+}

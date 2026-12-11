@@ -1,0 +1,17 @@
+{
+  "case": "insert-silence",
+  "description": "Insert one empty bar at bar 2: later notes move a bar later, a note sounding across the bar line ends where it did.",
+  "source": "generated",
+  "expect": {
+    "op": "insertSilence",
+    "options": {
+      "bar": 2,
+      "bars": 1
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}
