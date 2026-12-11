@@ -1,0 +1,17 @@
+{
+  "case": "map-to-device-tr8s-close",
+  "description": "General MIDI drums to the TR-8S with closest sounds: electric snare 40 → snare 38, floor tom 41 → low tom 43, pedal hi-hat 44 → closed hi-hat 42, tambourine 54 → open hi-hat 46, cowbell 56 → rim shot 37; cabasa 69 has nothing close and stays, warned.",
+  "source": "generated",
+  "expect": {
+    "op": "mapToDevice",
+    "options": {
+      "device": "tr8s",
+      "from": "gm"
+    },
+    "notes_total": 7,
+    "notes_out": 7,
+    "changed": {
+      "min": 1
+    }
+  }
+}
