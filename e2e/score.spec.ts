@@ -15,10 +15,10 @@ test('records the demo sequencer and engraves it', async ({ page }) => {
   await page.getByRole('button', { name: 'Record' }).click();
   // The demo sends Start on its own; the live piano roll appears once the take is running.
   await expect(page.locator('#roll')).toBeVisible({ timeout: 10_000 });
-  // At 112 bpm a bar lasts ~2.1 s: let a couple of bars arrive so the transcription has notes to work with.
-  await page.waitForTimeout(5_000);
+  // Two full bars give the transcription enough notes; the position readout (bar:beat) says when they are in.
+  await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([3-9]|\d{2,}):/, { timeout: 20_000 });
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.locator('#status')).toContainText('Recorded');
+  await expect(page.locator('#status')).toContainText(/Recorded .*Transcribed [1-9]\d* bars/);
   await expectNotation(page);
 });
 
