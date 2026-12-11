@@ -1,11 +1,17 @@
-# Midiscore
+# Miditools
 
 Project instructions for Claude Code. This file is loaded automatically at the
 start of every session in this folder.
 
 ## Overview
 
-Browser tool that turns live MIDI or MIDI files into editable notation (TypeScript + Vite, Verovio for engraving). Spec: docs/PROPOSAL.md; UI design: DESIGN.md. Static site deployed to Cloudflare Workers by GitHub Actions.
+Miditools: a family of browser MIDI tools (Score, Analyzer, Practice, Timing, Librarian, Toolbox, Profiles) in one repository and one site (TypeScript + Vite). This repository is still named `midiscore`; it will be renamed `miditools`. Today it contains Score (live MIDI or MIDI files to editable notation, Verovio for engraving). Static site deployed to Cloudflare Workers by GitHub Actions.
+
+## Specs
+
+- Start with `docs/Miditools — Core and conventions.md`: it governs everything the tools share, and wins where a tool proposal disagrees.
+- `docs/Miditools — Overview proposal.md` for the big picture; one `docs/<Tool> — Proposal.md` per tool (Score's is `docs/Score — Proposal.md`).
+- UI design: `DESIGN.md`.
 
 
 ## Conventions
