@@ -90,7 +90,7 @@ export function mappingTable(file: MidiFileModel, values: Options, onOverrides: 
   const { pairs, bad } = parsePairs(String(values.overrides ?? ''), (n) => Number.isInteger(n) && n >= 0 && n <= 127);
   if (bad !== undefined) return h('p', { class: 'lbl err' }, `Fix “${bad}” in the table changes to see the table.`);
   const over = new Map(pairs);
-  const rows = drumMapRows(file, src, tgt, over);
+  const rows = drumMapRows(file, src, tgt, over, undefined, values.close !== false);
   if (!rows.length) return h('p', { class: 'lbl' }, 'No drum notes in this file.');
   const sounds: [string, string][] = drumVoices(tgt).map(([, v]) => [String(v.note), `${v.note} ${v.name}`]);
   const dev = deviceLabel(tgt);
@@ -113,7 +113,8 @@ export function mappingTable(file: MidiFileModel, values: Options, onOverrides: 
       return h('tr', { class: r.target === null ? 'unmapped' : '' },
         h('td', {}, soundLabel(src, r.note)),
         h('td', { class: 'num' }, String(r.count)),
-        h('td', {}, select(opts, cur, choose, { 'aria-label': `On the ${dev} for ${soundLabel(src, r.note)}` })));
+        h('td', {}, select(opts, cur, choose, { 'aria-label': `On the ${dev} for ${soundLabel(src, r.note)}` }),
+          r.close && r.target === r.auto ? h('span', { class: 'lbl', title: `The ${dev} has no ${r.source ?? 'such sound'}: this is the closest it has` }, ' closest') : ''));
     })));
 }
 
