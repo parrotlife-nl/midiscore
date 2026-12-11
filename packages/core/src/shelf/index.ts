@@ -9,6 +9,7 @@
  */
 import { storeDelete, storeGet, storeKeys, storePut } from '../storage/store';
 import { schemaProblems } from '../profiles/schema';
+import { serialQueue } from '../storage/serial';
 
 export const SHELF_SCHEMA_VERSION = 1;
 
@@ -96,18 +97,8 @@ async function readIndex(): Promise<ShelfIndex> {
 
 const writeIndex = (index: ShelfIndex) => storePut('shelf', INDEX, JSON.stringify(index));
 
-// Index updates are read-modify-write. Chaining them keeps two calls in one tab from overwriting each other; a Web
-// Lock around each does the same across tabs, which share the database. Where the browser has no Web Locks only the
-// in-tab chain applies.
-const LOCK = 'miditools-shelf-index';
-let queue: Promise<unknown> = Promise.resolve();
-function serial<T>(op: () => Promise<T>): Promise<T> {
-  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  const locked = locks ? () => locks.request(LOCK, op) as Promise<T> : op;
-  const next = queue.then(locked, locked);
-  queue = next.catch(() => undefined);
-  return next;
-}
+// Index updates are read-modify-write: one at a time, across tabs too.
+const serial = serialQueue('miditools-shelf-index');
 
 /** Standard MIDI File check: an MThd chunk of at least 6 bytes, format 0–2. Returns the track count. */
 function midiTracks(data: Uint8Array): number {

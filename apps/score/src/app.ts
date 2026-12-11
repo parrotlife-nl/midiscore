@@ -13,7 +13,7 @@ import {
   download,
   extractNotes,
   fracToTicks,
-  importMidiFile,
+  noteExport,
   keyName,
   safeName,
   spellingText,
@@ -44,14 +44,15 @@ import {
   type TranscriptionInfo,
   type TranscriptionSettings,
 } from '@miditools/notation';
-import { ICON, drawRoll, h, select, type LiveNote } from '@miditools/ui';
+import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
+import { importMidi } from './midiimport';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
 import { PROJECT_EXTENSION, autosave, loadAutosave, makeProject, parseProject } from './project';
 
 type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
-type Side = 'inspect' | 'export' | 'about';
+type Side = 'inspect' | 'export' | 'shelf' | 'about';
 
 const MAX_RECORDING_MS = 30 * 60 * 1000;
 const METERS: [string, string][] = ['4/4', '3/4', '2/4', '6/8', '9/8', '12/8', '5/4', '7/8', '2/2'].map((m) => [m, m]);
@@ -161,7 +162,13 @@ export class App {
     inspector: h('aside', { id: 'inspector', 'aria-label': 'Settings' }),
     status: h('footer', { id: 'status' }),
     file: h('input', { type: 'file', accept: '.mid,.midi,.mtproj', style: 'display:none' }) as HTMLInputElement,
+    // Mounted once and moved into the Shelf panel on every render, so they keep their state and listeners.
+    shelf: h('div', { 'aria-label': 'Shared shelf' }),
+    storage: h('div'),
+    reminder: h('div'),
   };
+  private storageView?: StorageView;
+  private reminder?: ExportReminderBanner;
 
   async init(root: HTMLElement) {
     const { app, transport, channels, main, score, inspector, status, file } = this.el;
@@ -179,6 +186,9 @@ export class App {
     this.input.onUnplugged = (name) => this.flash(`${name} was unplugged. Plug it back in or pick another input.`, true);
     document.addEventListener('keydown', (e) => this.onKey(e));
     this.setupDrop();
+    mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openMidi(data, entry.name) });
+    this.storageView = mountStorageView(this.el.storage, { ns: 'score', onDeleted: (ns) => ns === 'score' && this.forgetSaved() });
+    this.reminder = exportReminderBanner(this.el.reminder, 'score', () => this.downloadProject());
     this.el.score.addEventListener('click', (e) => this.onScoreClick(e as MouseEvent));
     setInterval(() => this.tick(), 250);
     this.metro.enabled = this.metronome;
@@ -567,25 +577,52 @@ export class App {
   }
 
   // ------------------------------------------------------------------ files
+  /** Opens a MIDI file's bytes, from disk or from the shelf alike; a damaged file opens as far as it can be read. */
+  openMidi(buf: Uint8Array, fileName: string) {
+    let read: ReturnType<typeof importMidi>;
+    try {
+      read = importMidi(buf, fileName);
+    } catch (err) {
+      return this.flash(`Could not open ${fileName}: ${(err as Error).message}`, true);
+    }
+    if ((this.raw || this.score) && !confirm(`Open ${fileName}? The current recording and score will be replaced.`)) return;
+    const { raw, skipped } = read;
+    this.resetForTake();
+    this.raw = raw;
+    const s = defaultSettings();
+    s.title = fileName.replace(/\.(mid|midi)$/i, '');
+    s.pageSize = this.settings.pageSize;
+    s.chordStyle = this.settings.chordStyle;
+    const m0 = raw.timing.meterMap?.find((m) => m.at === 0);
+    if (m0) s.meter = m0.meter;
+    const t0 = raw.timing.tempoMap?.[0];
+    if (t0) s.bpm = Math.round(t0.bpm * 10) / 10;
+    this.settings = s;
+    this.side = 'inspect';
+    this.retranscribe(true);
+    if (skipped.length) this.flash(`Opened ${fileName} as far as it could be read; skipped: ${skipped.join('; ')}`, true);
+    else this.flash(`Opened ${fileName}.`);
+  }
+
+  async downloadProject() {
+    download(JSON.stringify(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score)), `${safeName(this.score?.meta.title ?? this.settings.title)}${PROJECT_EXTENSION}`, 'application/json');
+    await noteExport('score').catch(() => undefined);
+    void this.reminder?.refresh();
+  }
+
+  /** The saved project was deleted in the storage view: a pending save would write it back, so it is dropped. */
+  private forgetSaved() {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    void this.reminder?.refresh();
+    this.flash('Deleted the saved project. The score on screen stays; your next edit saves it again.');
+  }
+
   async openFile(f: File) {
     try {
       const buf = new Uint8Array(await f.arrayBuffer());
       if (/\.(mid|midi)$/i.test(f.name) || (buf[0] === 0x4d && buf[1] === 0x54)) {
-        if ((this.raw || this.score) && !confirm(`Open ${f.name}? The current recording and score will be replaced.`)) return;
-        const raw = importMidiFile(buf, f.name);
-        this.resetForTake();
-        this.raw = raw;
-        const s = defaultSettings();
-        s.title = f.name.replace(/\.(mid|midi)$/i, '');
-        s.pageSize = this.settings.pageSize;
-        s.chordStyle = this.settings.chordStyle;
-        const m0 = raw.timing.meterMap?.find((m) => m.at === 0);
-        if (m0) s.meter = m0.meter;
-        const t0 = raw.timing.tempoMap?.[0];
-        if (t0) s.bpm = Math.round(t0.bpm * 10) / 10;
-        this.settings = s;
-        this.retranscribe(true);
-        this.flash(`Opened ${f.name}.`);
+        this.openMidi(buf, f.name);
       } else {
         const p = parseProject(new TextDecoder().decode(buf));
         if ((this.raw || this.score) && !confirm(`Open project ${f.name}? The current recording and score will be replaced.`)) return;
@@ -774,7 +811,11 @@ export class App {
   private queueSave() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
-      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score));
+      this.saveTimer = null;
+      // The storage view shows the saved size, so an open Shelf panel follows each save.
+      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score)).then(() => {
+        if (this.side === 'shelf') void this.storageView?.refresh();
+      });
     }, 800);
   }
 
@@ -1122,6 +1163,7 @@ export class App {
       h('div', { class: 'tgroup' },
         h('button', { class: 'btn', disabled: !this.raw && !this.score, onclick: () => this.newScore(), title: 'Clear the recording and score and go back to the start screen' }, 'New'),
         h('button', { class: 'btn', onclick: () => this.el.file.click(), title: 'Open a MIDI file or a project' }, 'Open…'),
+        h('button', { class: `btn ${this.side === 'shelf' ? 'on' : ''}`, 'aria-pressed': String(this.side === 'shelf'), onclick: () => this.toggleSide('shelf'), title: 'MIDI files shared between the tools, and what Score keeps in this browser' }, 'Shelf'),
         h('button', { class: `btn ${this.side === 'export' ? 'on' : ''}`, disabled: !this.score, onclick: () => this.toggleSide('export') }, 'Export'),
       ),
     );
@@ -1148,6 +1190,11 @@ export class App {
     this.side = this.side === s ? 'inspect' : s;
     this.renderTransport();
     this.renderInspector();
+    // Only on opening: a refresh on every re-render would pull focus while a delete is being confirmed.
+    if (this.side === 'shelf') {
+      void this.storageView?.refresh();
+      void this.reminder?.refresh();
+    }
   }
 
   // ------------------------------------------------------------------ channel panel
@@ -1295,6 +1342,7 @@ export class App {
     root.innerHTML = '';
     if (this.side === 'export') return this.renderExport(root);
     if (this.side === 'about') return this.renderAbout(root);
+    if (this.side === 'shelf') return this.renderShelf(root);
     const s = this.score;
     if (!s) {
       root.append(h('h2', {}, 'Score'), h('p', { class: 'dim' }, 'Settings appear here once there is a score.'));
@@ -1515,16 +1563,38 @@ export class App {
         h('button', { class: 'btn', title: 'Quantized, with your edits', onclick: () => download(exportMidiNotated(s), `${title}.mid`, 'audio/midi') }, 'As notated'),
         h('button', { class: 'btn', title: 'The raw timing of the recording', disabled: !this.raw, onclick: () => download(exportMidiPlayed(this.raw, s, this.channels, this.settings.bpm), `${title} (as played).mid`, 'audio/midi') }, 'As played'),
       ),
+      this.shelfRow(s),
       h('h3', {}, 'MusicXML'),
       h('p', { class: 'lbl' }, 'For MuseScore, Sibelius, Dorico and other editors.'),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => download(exportMusicXml(s), `${title}.musicxml`, 'application/vnd.recordare.musicxml+xml') }, 'Save MusicXML')),
       h('h3', {}, 'Project'),
       h('p', { class: 'lbl' }, 'Recording, settings, score and edits. Your work is also saved in this browser automatically.'),
       h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', onclick: () => download(JSON.stringify(makeProject(this.raw, this.channels, this.settings, this.userOrdered, s)), `${title}${PROJECT_EXTENSION}`, 'application/json') }, 'Download project'),
+        h('button', { class: 'btn', onclick: () => void this.downloadProject() }, 'Download project'),
         h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open…'),
       ),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('export') }, 'Back to score settings')),
+    );
+  }
+
+  /** Put on shelf: the score's MIDI as notated (with the edits), for Toolbox, Analyzer and the other tools. */
+  private shelfRow(s: ScoreModel): HTMLElement {
+    const row = h('div', { class: 'btnrow' });
+    const b = putOnShelfButton(row, () => ({ name: safeName(s.meta.title), source: 'score', data: exportMidiNotated(s) }), { say: (text, err) => this.flash(text, err) });
+    b.classList.add('btn');
+    b.title = 'As notated, for Toolbox, Analyzer and the other tools';
+    return row;
+  }
+
+  private renderShelf(root: HTMLElement) {
+    root.append(
+      h('h2', {}, 'Shelf'),
+      h('p', { class: 'lbl' }, 'MIDI files put here by any Miditools tool. Open one to transcribe it.'),
+      this.el.shelf,
+      h('h3', {}, 'Saved in this browser'),
+      this.el.reminder,
+      this.el.storage,
+      h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('shelf') }, 'Close')),
     );
   }
 

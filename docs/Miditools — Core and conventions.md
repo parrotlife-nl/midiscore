@@ -133,7 +133,7 @@ site/                start page
 ### 4.7 Files, storage and the shelf
 
 - **Files:** one interface for open, save, folder access (File System Access, in Chrome and Edge only; elsewhere folders are read through a `webkitdirectory` input and written as downloads or a ZIP; the origin-private file system is not a user folder), ZIP (JSZip, MIT), and midicsv-style CSV read and write; native dialogs in the desktop app later.
-- **Storage:** one IndexedDB database, one namespace per tool, a schema version per record type; records and files of another version are not loaded, with a notice (no migrations, no backward compatibility). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
+- **Storage:** one IndexedDB database, one namespace per tool plus two shared ones (`shelf` for files passed between tools, `setups` for the setup model of §4.3), a schema version per record type; records and files of another version are not loaded, with a notice (no migrations, no backward compatibility). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
 - **Shared shelf:** a list of MIDI files that any tool can put on and any tool can open, with name, source tool, date and (for Librarian files) device and slot. Producers in the first releases: Analyzer, Score, Practice, Toolbox, Librarian.
 
 ## 5. Data and interchange formats

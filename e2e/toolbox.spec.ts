@@ -408,7 +408,7 @@ test('the shared shelf: put the result on it, open it back, see it in the storag
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
   await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
   await page.getByRole('button', { name: 'Put on shelf' }).click();
-  await expect(page.locator('#status')).toContainText('faulty-edited is on the shelf');
+  await expect(page.locator('#status')).toContainText('"faulty-edited" is on the shelf.');
   const row = shelf.locator('.mt-shelf-row', { hasText: 'faulty-edited' });
   await expect(row).toContainText('Toolbox');
 
