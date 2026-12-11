@@ -57,7 +57,21 @@ export const THRESHOLDS = {
     minSamples: 1000, // Timing §8: 1,000 pulses
     absolute: false,
     precisionApplies: true,
-    usedBy: ['Analyzer', 'Timing'],
+    usedBy: ['Timing'],
+    explanation: 'Tight when almost every clock pulse lands within 1 ms of a perfectly steady clock.',
+  },
+  // Same statistic and bounds, judged live: 240 pulses (10 beats at 120 BPM) instead of Timing's 1,000,
+  // so Analyzer's clock verdict stops reading "short" after seconds, not after 21 s (#7, Core spec §4.4).
+  'clock-jitter-live': {
+    id: 'clock-jitter-live',
+    statistic: 'clock-jitter',
+    unit: 'ms',
+    tightUpper: 1, // Timing §8
+    acceptableUpper: 3, // Timing §8
+    minSamples: 240, // #7: Analyzer live minimum
+    absolute: false,
+    precisionApplies: true,
+    usedBy: ['Analyzer'],
     explanation: 'Tight when almost every clock pulse lands within 1 ms of a perfectly steady clock.',
   },
   'follow-spread': {

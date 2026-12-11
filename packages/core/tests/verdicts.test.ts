@@ -42,6 +42,7 @@ describe('threshold table', () => {
   it('carries the numbers from the proposals', () => {
     expect([THRESHOLDS['clock-jitter'].tightUpper, THRESHOLDS['clock-jitter'].acceptableUpper]).toEqual([1, 3]);
     expect(THRESHOLDS['clock-jitter'].minSamples).toBe(1000);
+    expect(THRESHOLDS['clock-jitter-live']).toMatchObject({ statistic: 'clock-jitter', tightUpper: 1, acceptableUpper: 3, minSamples: 240, usedBy: ['Analyzer'] });
     expect([THRESHOLDS['performance-spread'].tightUpper, THRESHOLDS['performance-spread'].acceptableUpper]).toEqual([15, 30]);
     expect(THRESHOLDS['latency-spread'].minSamples).toBe(200);
   });

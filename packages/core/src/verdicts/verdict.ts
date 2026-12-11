@@ -65,6 +65,7 @@ export interface VerdictResult {
 const NAMES: Readonly<Record<MeasurementId, string>> = {
   'performance-spread': 'timing spread',
   'clock-jitter': 'clock jitter (P99)',
+  'clock-jitter-live': 'clock jitter (P99)',
   'follow-spread': 'follow spread (P99 − P1)',
   'latency-median': 'median round trip',
   'latency-spread': 'latency spread (P99 − median)',
