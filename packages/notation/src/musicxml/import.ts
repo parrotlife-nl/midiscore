@@ -2,7 +2,7 @@
  * MusicXML reader for the subset Score writes. Phase 3 grows this into the full importer with extras and an
  * import report (proposal §5.8); in phase 2 it backs the round-trip tests (§7.1). Uses the browser DOMParser.
  */
-import { frac, spellingPitch, ticksToFrac } from '@miditools/core';
+import { frac, modeFromMusicXml, spellingPitch, ticksToFrac } from '@miditools/core';
 import {
   SCHEMA_VERSION,
   newId,
@@ -75,7 +75,7 @@ export function importMusicXml(xml: string): ScoreModel {
             const d = txt(el, 'divisions');
             if (d) divisions = Number(d);
             const key = kid(el, 'key');
-            if (key && pi === 0) measures[mi].key = { fifths: Number(txt(key, 'fifths') ?? 0), mode: txt(key, 'mode') === 'minor' ? 'minor' : 'major' };
+            if (key && pi === 0) measures[mi].key = { fifths: Number(txt(key, 'fifths') ?? 0), mode: modeFromMusicXml(txt(key, 'mode') ?? 'major') ?? 'major' };
             const time = kid(el, 'time');
             if (time) {
               meter = { count: Number(txt(time, 'beats')), unit: Number(txt(time, 'beat-type')) };
