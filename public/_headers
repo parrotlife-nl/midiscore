@@ -1,0 +1,7 @@
+# Cross-origin isolation for the spike's comparison page only (Core spec §8, §10).
+/spike/isolated/
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+/spike/isolated/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
