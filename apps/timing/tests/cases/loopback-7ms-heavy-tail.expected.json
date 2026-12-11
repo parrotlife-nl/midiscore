@@ -1,0 +1,12 @@
+{
+  "case": "loopback-7ms-heavy-tail",
+  "test": "round-trip",
+  "expected": {
+    "sent": 500,
+    "lost": 0,
+    "median": { "value": 7.03, "tolerance": 0.1 },
+    "p99": { "value": 12, "tolerance": 1.5 },
+    "spread": { "value": 5, "tolerance": 1.5 },
+    "verdict": "loose"
+  }
+}

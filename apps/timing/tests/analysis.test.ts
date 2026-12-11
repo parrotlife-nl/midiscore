@@ -1,0 +1,250 @@
+import { FOLLOW_OFFSET_FLAG_MS } from '@miditools/core';
+import { describe, expect, test } from 'vitest';
+import {
+  analyzeClock,
+  analyzeDrift,
+  analyzeFollow,
+  analyzePings,
+  classifyPulses,
+  expectedPositions,
+  matchPings,
+  musicianLine,
+  pairBeats,
+} from '../src/analysis';
+import type { ClockRaw, FollowRaw, PingRaw } from '../src/types';
+
+const PULSE = 60000 / (120 * 24);
+const pulses = (n: number, f: (k: number) => number = () => 0) => Array.from({ length: n }, (_, k) => 1000 + k * PULSE + f(k));
+
+describe('pulse classification', () => {
+  test('a steady clock: all normal', () => {
+    const c = classifyPulses(pulses(100));
+    expect(c).toMatchObject({ dropped: 0, extra: 0 });
+    expect(c.times).toHaveLength(100);
+    expect(c.pulseNumbers[99]).toBe(99);
+  });
+
+  test('dropped pulses keep the true pulse numbers', () => {
+    const p = pulses(100).filter((_, k) => k !== 10 && k !== 50 && k !== 51);
+    const c = classifyPulses(p);
+    expect(c.dropped).toBe(3);
+    expect(c.extra).toBe(0);
+    expect(c.pulseNumbers[c.pulseNumbers.length - 1]).toBe(99);
+    // Intervals across a dropped pulse are not normal intervals.
+    expect(c.normalIntervals.every((d) => Math.abs(d - PULSE) < 1e-9)).toBe(true);
+  });
+
+  test('an extra pulse halfway: the two halves merge', () => {
+    const p = pulses(100);
+    p.splice(21, 0, p[20]! + PULSE / 2);
+    p.splice(71, 0, p[70]! + PULSE * 0.45);
+    const c = classifyPulses(p);
+    expect(c).toMatchObject({ dropped: 0, extra: 2 });
+    expect(c.times).toHaveLength(100);
+  });
+
+  test('a heavily jittered but complete clock is not misread', () => {
+    // ±4.5 ms alternating: intervals swing between 11.8 and 29.8 ms.
+    const c = classifyPulses(pulses(200, (k) => (k % 2 ? 4.5 : -4.5)));
+    expect(c).toMatchObject({ dropped: 0, extra: 0 });
+  });
+
+  test('clock analysis: dropped pulses force loose and give advice', () => {
+    const raw: ClockRaw = { kind: 'clock', pulses: pulses(1500).filter((_, k) => k !== 700), transport: [] };
+    const a = analyzeClock(raw, { test: 'clock-stability', bpm: 120, floorMs: 0.01, stoppedEarly: false });
+    expect(a.result.dropped).toBe(1);
+    expect(a.judgement.verdict).toBe('loose');
+    expect(a.judgement.reason).toBe('Loose: 1 dropped pulse.');
+    expect(a.judgement.advice).toMatch(/check the cable/);
+    expect(a.result.tempoAccuracy?.ppm).toBeCloseTo(0, 3);
+  });
+
+  test('clock analysis: nothing in is short with advice', () => {
+    const a = analyzeClock({ kind: 'clock', pulses: [], transport: [] }, { test: 'clock-stability', floorMs: 0.01, stoppedEarly: false });
+    expect(a.judgement.verdict).toBe('short');
+    expect(a.judgement.advice).toMatch(/send MIDI clock/);
+  });
+});
+
+describe('ping matching', () => {
+  const pings = [
+    { sent: 0, note: 36, velocity: 1 },
+    { sent: 50, note: 37, velocity: 1 },
+    { sent: 100, note: 38, velocity: 1 },
+    { sent: 150, note: 36, velocity: 2 },
+  ];
+
+  test('matches by note and velocity, counts lost and unmatched', () => {
+    const m = matchPings(pings, [
+      { t: 152, note: 36, velocity: 2 },
+      { t: 2, note: 36, velocity: 1 },
+      { t: 53, note: 37, velocity: 1 },
+      { t: 60, note: 99, velocity: 9 },
+    ]);
+    expect(m.returned).toEqual([2, 53, null, 152]);
+    expect(m.unmatched).toBe(1);
+  });
+
+  test('a return before its ping, or after the window, does not match', () => {
+    const m = matchPings([{ sent: 100, note: 40, velocity: 3 }], [
+      { t: 90, note: 40, velocity: 3 },
+      { t: 1200, note: 40, velocity: 3 },
+    ]);
+    expect(m.returned).toEqual([null]);
+    expect(m.unmatched).toBe(2);
+  });
+
+  test('a ping returned twice: the second is unmatched', () => {
+    const m = matchPings([{ sent: 0, note: 40, velocity: 3 }], [
+      { t: 2, note: 40, velocity: 3 },
+      { t: 3, note: 40, velocity: 3 },
+    ]);
+    expect(m.returned).toEqual([2]);
+    expect(m.unmatched).toBe(1);
+  });
+
+  test('lost pings stay out of the latency figures and give advice', () => {
+    const raw: PingRaw = {
+      kind: 'pings',
+      loadPerSecond: 0,
+      unmatched: 0,
+      pings: Array.from({ length: 300 }, (_, i) => ({ sent: i * 60, note: 36, velocity: 1, returned: i % 100 === 0 ? null : i * 60 + 2 })),
+    };
+    const a = analyzePings(raw, { floorMs: 0.01, stoppedEarly: false });
+    expect(a.result).toMatchObject({ sent: 300, lost: 3, median: 2, spread: 0 });
+    expect(a.judgement.verdict).toBe('tight');
+    expect(a.judgement.advice).toMatch(/3 of 300 pings were lost/);
+  });
+
+  test('under load, congestion advice', () => {
+    const raw: PingRaw = {
+      kind: 'pings',
+      loadPerSecond: 800,
+      unmatched: 0,
+      pings: Array.from({ length: 300 }, (_, i) => ({ sent: i * 60, note: 36, velocity: 1, returned: i * 60 + 2 + (i % 10) })),
+    };
+    const a = analyzePings(raw, { floorMs: 0.01, stoppedEarly: false });
+    expect(a.judgement.verdict).toBe('loose');
+    expect(a.judgement.advice).toMatch(/800 CC messages per second.*DIN is congested/);
+  });
+});
+
+describe('follow offsets', () => {
+  /** Clock sent from Start at 1000: `beats` beats at 120 BPM, then `beats2` at 125. */
+  function clockSent(beats: number, beats2 = 0) {
+    const out: number[] = [];
+    let t = 1000;
+    for (let i = 0; i < beats * 24; i++, t += PULSE) out.push(t);
+    const p2 = 60000 / (125 * 24);
+    for (let i = 0; i < beats2 * 24; i++, t += p2) out.push(t);
+    return out;
+  }
+
+  test('expected positions are every 6th pulse from Start (or every 24th)', () => {
+    const sent = clockSent(4);
+    expect(expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' })).toHaveLength(16);
+    expect(expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: 'beat' })).toEqual([1000, 1500, 2000, 2500].map((x) => expect.closeTo(x, 6)));
+  });
+
+  test('offsets follow the actual pulses across a tempo step', () => {
+    const sent = clockSent(40, 40);
+    const expected = expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' });
+    const raw: FollowRaw = {
+      kind: 'follow',
+      clockSent: sent,
+      startSent: 1000,
+      tempoStepAt: sent[40 * 24]!,
+      notes: expected.map((t) => t + 3),
+      noteEvery: '16th',
+    };
+    const a = analyzeFollow(raw, { floorMs: 0.01, stoppedEarly: false, deviceName: 'TB-3' });
+    expect(a.result.notes).toBe(320);
+    expect(a.result.offset).toBeCloseTo(3, 6);
+    expect(a.result.spread).toBeCloseTo(0, 6);
+    expect(a.result.startResponse).toBeCloseTo(3, 6);
+    expect(a.result.tempoChangeBeats).toBe(0);
+    expect(a.judgement.verdict).toBe('tight');
+    expect(a.judgement.advice).toBe('TB-3 plays 3 ms late when slaved: delay its track by −3 ms.');
+  });
+
+  test('a follower that lags the tempo step settles after a few beats', () => {
+    const sent = clockSent(40, 40);
+    const expected = expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' });
+    const step = sent[40 * 24]!;
+    // For two beats after the step, notes inside the beat drift by 5 ms per 16th (the old tempo), then they are on time.
+    const notes = expected.map((t, i) => (t >= step && t < step + 2 * 480 ? t + (i % 4) * 5 : t));
+    const a = analyzeFollow({ kind: 'follow', clockSent: sent, startSent: 1000, tempoStepAt: step, notes, noteEvery: '16th' }, { floorMs: 0.01, stoppedEarly: false });
+    expect(a.result.tempoChangeBeats).toBeGreaterThanOrEqual(1.5);
+    expect(a.result.tempoChangeBeats).toBeLessThanOrEqual(2.5);
+  });
+
+  test('an offset above the flag threshold is flagged', () => {
+    const sent = clockSent(60);
+    const expected = expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' });
+    const a = analyzeFollow({ kind: 'follow', clockSent: sent, startSent: 1000, notes: expected.map((t) => t + 12), noteEvery: '16th' }, { floorMs: 0.01, stoppedEarly: false });
+    expect(a.result.offset).toBeGreaterThan(FOLLOW_OFFSET_FLAG_MS);
+    expect(a.result.offsetFlagged).toBe(true);
+    expect(a.judgement.advice).toMatch(/plays 12 ms late when slaved: delay its track by −12 ms/);
+  });
+});
+
+describe('drift pairing', () => {
+  test('pairs each A beat with the nearest B within half a beat', () => {
+    const a = [0, 500, 1000, 1500];
+    const b = [3, 498, 1260, 1504];
+    const p = pairBeats(a, b, 500, false);
+    expect(p.times).toEqual([0, 500, 1500]);
+    expect(p.offsets).toEqual([3, -2, 4]);
+  });
+
+  test('free-run offsets are unwrapped past half a beat', () => {
+    const a = Array.from({ length: 20 }, (_, i) => i * 500);
+    const b = a.map((t, i) => t + 200 + i * 10);
+    // From beat 6 on, B is nearer the next A beat; tracked, it keeps counting.
+    const p = pairBeats(a, b, 500, true);
+    expect(p.offsets).toEqual(b.map((x, i) => x - a[i]!));
+  });
+
+  test('drift in clock mode judges mean offset and trend; free-run only the trend', () => {
+    const a = Array.from({ length: 400 }, (_, i) => i * 500);
+    const b = a.map((t) => t + 1.5 + t * (2 / 60000));
+    const synced = analyzeDrift({ kind: 'drift', a, b, mode: 'timing' }, { bpm: 120, floorMs: 0.01, stoppedEarly: false });
+    expect(synced.result.trendMsPerMinute).toBeCloseTo(2, 6);
+    expect(synced.judgement.parts.map((p) => p.measurement)).toEqual(['drift-offset', 'drift-trend']);
+    expect(synced.result.musicianLine).toBeUndefined();
+    const free = analyzeDrift({ kind: 'drift', a, b: a.map((t) => t + 100 + t * (2.5 / 60000)), mode: 'free-run' }, { bpm: 120, floorMs: 0.01, stoppedEarly: false });
+    expect(free.judgement.parts.map((p) => p.measurement)).toEqual(['drift-trend']);
+    expect(free.judgement.verdict).toBe('acceptable');
+    expect(free.result.musicianLine).toBe('a 16th apart after 50 minutes');
+  });
+
+  test('musician line', () => {
+    expect(musicianLine(0.05, 120)).toBeUndefined();
+    expect(musicianLine(-3, 120)).toBe('a 16th apart after 42 minutes');
+    expect(musicianLine(300, 120)).toBe('a 16th apart after 25 seconds');
+    expect(musicianLine(0.5, 120)).toBe('a 16th apart after 4.2 hours');
+  });
+});
+
+describe('short', () => {
+  test('stopped early reads short with the provisional word', () => {
+    const raw: ClockRaw = { kind: 'clock', pulses: pulses(3000), transport: [] };
+    const a = analyzeClock(raw, { test: 'clock-stability', bpm: 120, floorMs: 0.01, stoppedEarly: true });
+    expect(a.judgement.verdict).toBe('short');
+    expect(a.judgement.stoppedEarly).toBe(true);
+    expect(a.judgement.parts[0]!.result.provisional).toBe('tight');
+    expect(a.judgement.reason).toMatch(/stopped early; it would read tight/);
+  });
+
+  test('too few samples read short (core rule)', () => {
+    const a = analyzeClock({ kind: 'clock', pulses: pulses(500), transport: [] }, { test: 'clock-stability', floorMs: 0.01, stoppedEarly: false });
+    expect(a.judgement.verdict).toBe('short');
+    expect(a.judgement.parts[0]!.result.provisional).toBe('tight');
+  });
+
+  test('stopped early with a dropped pulse stays loose', () => {
+    const raw: ClockRaw = { kind: 'clock', pulses: pulses(3000).filter((_, k) => k !== 9), transport: [] };
+    const a = analyzeClock(raw, { test: 'clock-stability', floorMs: 0.01, stoppedEarly: true });
+    expect(a.judgement.verdict).toBe('loose');
+  });
+});

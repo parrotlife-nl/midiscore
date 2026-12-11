@@ -1,0 +1,10 @@
+{
+  "case": "coarse-1ms-floor",
+  "test": "round-trip",
+  "expected": {
+    "sent": 500,
+    "lost": 0,
+    "median": { "value": 1.5, "tolerance": 0.2 },
+    "verdict": "cant-tell"
+  }
+}

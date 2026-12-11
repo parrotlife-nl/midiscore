@@ -1,0 +1,111 @@
+/**
+ * The simulated ports Timing offers next to hardware (Core spec §4.1, Timing §17): one of each device a test needs,
+ * so every test runs without gear. All devices are seeded, and all run on the clock given, so the UI can run them
+ * faster than real time with an AcceleratedClock (the runner must then use the same clock).
+ */
+import type { TestSettings } from '../types';
+import { createClockSource } from './clocksource';
+import { coarseInput } from './coarse';
+import { createDriftPair, type DriftMode } from './driftpair';
+import { createFollower } from './follower';
+import { createLoopback, DIN_BYTE_MS } from './loopback';
+import type { MidiInputPort, MidiOutputPort, MidiPortInfo, TimerClock } from './types';
+
+export interface SimulatedRigOptions {
+  /** Tempo of the simulated master clock and of free-running devices. Default 120. */
+  bpm?: number;
+  seed?: number;
+}
+
+export interface SimulatedRig {
+  inputs: MidiInputPort[];
+  outputs: MidiOutputPort[];
+  /**
+   * Set the simulated devices up for a run, as a user would set up real ones: the follower plays every 16th or
+   * every beat (settings.noteEvery), the drift pair runs on the clock chosen in settings.driftClock.
+   */
+  configure(settings: TestSettings): void;
+}
+
+/** Port names, as shown in the port pickers. */
+export const SIMULATED_PORT_NAMES = {
+  clock: 'Simulated clock (master)',
+  loopback: 'Simulated loopback',
+  follower: 'Simulated follower',
+  driftA: 'Simulated drift pair A',
+  driftB: 'Simulated drift pair B',
+  driftMerged: 'Simulated drift pair A+B (merged)',
+  driftClockIn: 'Simulated drift pair (clock in)',
+  coarse: 'Simulated coarse loopback (1 ms)',
+} as const;
+
+export function createSimulatedRig(clock: TimerClock, options: SimulatedRigOptions = {}): SimulatedRig {
+  const bpm = options.bpm ?? 120;
+  const seed = options.seed ?? 1;
+  // A decent master: 30 ppm slow, 0.15 ms phase jitter.
+  const master = createClockSource({
+    clock,
+    id: 'sim-clock',
+    name: SIMULATED_PORT_NAMES.clock,
+    bpm,
+    seed,
+    tempoErrorPpm: 30,
+    jitter: { kind: 'normal', mean: 0, sd: 0.15 },
+    autoStart: true,
+  });
+  // A DIN loopback through a USB interface: about 2 ms ± 0.3 ms plus wire time; a small buffer that can overflow under load.
+  const loopback = createLoopback({
+    clock,
+    id: 'sim-loopback',
+    name: SIMULATED_PORT_NAMES.loopback,
+    delay: { kind: 'normal', mean: 2, sd: 0.3 },
+    byteMs: DIN_BYTE_MS,
+    overflow: { bytes: 24, loss: 0.5 },
+    seed: seed + 1,
+  });
+  // A drum machine slaved to clock: 6 ms late, tight, two beats to settle after a tempo change.
+  const follower = createFollower({
+    clock,
+    id: 'sim-follower',
+    name: SIMULATED_PORT_NAMES.follower,
+    offset: { kind: 'normal', mean: 6, sd: 0.3 },
+    startLatency: 2,
+    lagBeats: 2,
+    seed: seed + 2,
+  });
+  // Two devices: 1 ms and 2.5 ms late on a shared clock; free-running, B is 50 ppm slow (3 ms per minute at any tempo).
+  const drift = createDriftPair({
+    clock,
+    id: 'sim-drift',
+    name: 'Simulated drift pair',
+    bpm,
+    a: { offset: { kind: 'normal', mean: 1, sd: 0.2 } },
+    b: { offset: { kind: 'normal', mean: 2.5, sd: 0.3 }, tempoErrorPpm: 50 },
+    seed: seed + 3,
+  });
+  // The same loopback as above, seen through a stack that stamps input on a 1 ms grid.
+  const coarseLoop = createLoopback({
+    clock,
+    id: 'sim-coarse',
+    name: SIMULATED_PORT_NAMES.coarse,
+    delay: { kind: 'normal', mean: 2, sd: 0.3 },
+    byteMs: DIN_BYTE_MS,
+    seed: seed + 4,
+  });
+  const coarse = coarseInput(coarseLoop.input, 1, { id: 'sim-coarse-in', name: SIMULATED_PORT_NAMES.coarse });
+
+  return {
+    inputs: [master, loopback.input, follower.input, drift.inputA, drift.inputB, drift.merged, coarse],
+    outputs: [loopback.output, follower.output, drift.output, coarseLoop.output],
+    configure(settings) {
+      follower.pulsesPerNote = settings.noteEvery === 'beat' ? 24 : 6;
+      drift.mode = (settings.driftClock ?? 'timing') satisfies DriftMode;
+      drift.bpm = settings.bpm ?? bpm;
+    },
+  };
+}
+
+/** True for the ports of the simulated rig (and any other simulated port). */
+export function isSimulated(port: MidiPortInfo): boolean {
+  return port.kind === 'simulated';
+}

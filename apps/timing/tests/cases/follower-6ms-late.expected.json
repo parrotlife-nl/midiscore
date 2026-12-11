@@ -1,0 +1,14 @@
+{
+  "case": "follower-6ms-late",
+  "test": "clock-follow",
+  "expected": {
+    "notes": 960,
+    "offset": { "value": 6, "tolerance": 0.05 },
+    "offsetFlagged": false,
+    "spread": { "value": 1, "tolerance": 0.12 },
+    "sd": { "value": 0.215, "tolerance": 0.02 },
+    "startResponse": { "value": 6, "tolerance": 0.8 },
+    "verdict": "tight",
+    "adviceMentionsDelay": true
+  }
+}
