@@ -1,0 +1,12 @@
+{
+  "case": "clock-jitter-4ms",
+  "test": "clock-stability",
+  "expected": {
+    "dropped": 0,
+    "extra": 0,
+    "phaseJitter.p99": { "value": 4, "tolerance": 0.3 },
+    "intervalJitter.p99": { "value": 5.66, "tolerance": 0.5 },
+    "tempoAccuracy.ppm": { "value": 0, "tolerance": 20 },
+    "verdict": "loose"
+  }
+}

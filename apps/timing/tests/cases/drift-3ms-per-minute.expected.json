@@ -1,0 +1,10 @@
+{
+  "case": "drift-3ms-per-minute",
+  "test": "drift",
+  "expected": {
+    "beats": { "value": 1200, "tolerance": 2 },
+    "trendMsPerMinute": { "value": 3, "tolerance": 0.05 },
+    "musicianLine": "a 16th apart after 42 minutes",
+    "verdict": "acceptable"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "case": "loopback-loses-under-load",
+  "test": "round-trip",
+  "expected": {
+    "sent": 500,
+    "loadPerSecond": 1000,
+    "lost": { "value": 73, "tolerance": 25 },
+    "median": { "value": 3.3, "tolerance": 0.3 },
+    "verdict": "acceptable",
+    "adviceMentionsCongestion": true
+  }
+}

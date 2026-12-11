@@ -1,0 +1,13 @@
+{
+  "case": "clock-two-dropped",
+  "test": "clock-stability",
+  "expected": {
+    "dropped": 2,
+    "extra": 0,
+    "pulses": { "value": 5756, "tolerance": 2 },
+    "phaseJitter.p99": { "value": 0.258, "tolerance": 0.04 },
+    "tempoAccuracy.ppm": { "value": 0, "tolerance": 3 },
+    "verdict": "loose",
+    "judgement.reason": "Loose: 2 dropped pulses."
+  }
+}
