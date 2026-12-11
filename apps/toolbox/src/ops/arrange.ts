@@ -168,7 +168,7 @@ export const join: Operation = {
     if (inputs.length < 2) return result(inputs.map((f) => ({ name: f.name, file: clone(f.file) })), 0, 'Nothing to join', inputs.length ? ['Joining needs at least two files.'] : []);
     const first = inputs[0];
     const ppq = ppqOf(first.file);
-    const out: MidiFileModel = { format: inputs.some((f) => f.file.tracks.length > 1) ? 1 : 0, division: structuredClone(first.file.division), tracks: [] };
+    const out: MidiFileModel = { format: inputs.some((f) => f.file.tracks.length > 1) ? 1 : 0, division: structuredClone(first.file.division), tracks: [], chunks: structuredClone(first.file.chunks) };
     let offset = 0;
     inputs.forEach((f, fi) => {
       const k = ppq / ppqOf(f.file);

@@ -1,16 +1,16 @@
 /** Recipes: the .mtrecipe envelope, variables, naming, starters, conditions and batch runs. */
+import { writeMidiFile } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { pairNotes } from '../src/notes';
 import { bindVariables, outputName, parseRecipe, recipeFromHistory, serializeRecipe, uniqueName, variables } from '../src/recipes/recipe';
 import { dryRun, runBatch, runRecipe } from '../src/recipes/run';
 import { STARTERS } from '../src/recipes/starters';
-import { writeMidi } from '../src/smf/write';
 import type { Recipe, Step } from '../src/types';
 import { sampleFile } from './helpers';
 
 const recipe = (steps: Step[], extra: Partial<Recipe> = {}): Recipe => ({ app: 'miditools', kind: 'recipe', schemaVersion: 1, created: '2026-12-11T10:00:00Z', name: 'Test', steps, ...extra });
 const json = (o: unknown) => JSON.stringify(o);
-const sampleBytes = () => writeMidi(sampleFile().file);
+const sampleBytes = () => writeMidiFile(sampleFile().file);
 
 describe('recipe files', () => {
   test('serialize and parse round trip', () => {
@@ -102,10 +102,10 @@ describe('running', () => {
     const rec = recipe([{ op: 'fixStuckNotes' }, { op: 'transpose', semitones: 2 }, { op: 'splitPerChannel' }], { naming: '{name}-ch{channel}' });
     const one = runRecipe(sampleFile(), rec);
     const other = { ...sampleFile(), name: 'other' };
-    const [a, b] = runBatch([{ name: 'sample.mid', bytes: sampleBytes() }, { name: 'other.mid', bytes: writeMidi(other.file) }], rec);
+    const [a, b] = runBatch([{ name: 'sample.mid', bytes: sampleBytes() }, { name: 'other.mid', bytes: writeMidiFile(other.file) }], rec);
     expect(a.ok && b.ok).toBe(true);
     expect(a.outputs.map((o) => o.name)).toEqual(one.outputs.map((o) => `${o.name}.mid`));
-    expect(a.outputs.map((o) => o.bytes)).toEqual(one.outputs.map((o) => writeMidi(o.file)));
+    expect(a.outputs.map((o) => o.bytes)).toEqual(one.outputs.map((o) => writeMidiFile(o.file)));
     expect(b.outputs.map((o) => o.name)).toEqual(one.outputs.map((o) => `${o.name.replace('sample', 'other')}.mid`));
   });
 

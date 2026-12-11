@@ -80,7 +80,7 @@ function toType0(file: MidiFileModel): { file: MidiFileModel; changed: number; s
   );
   all.sort((a, b) => a.e.tick - b.e.tick || a.ti - b.ti || a.i - b.i);
   const end = Math.max(0, ...file.tracks.map(trackEnd));
-  const out: MidiFileModel = clone({ format: 0, division: file.division, tracks: [{ events: all.map((x) => x.e), end }] });
+  const out: MidiFileModel = clone({ format: 0, division: file.division, tracks: [{ events: all.map((x) => x.e), end }], chunks: file.chunks });
   const warnings = file.format === 2 ? ['A type 2 file holds separate patterns; merged into one track they play at the same time.'] : [];
   return { file: out, changed: file.tracks.length, summary: `${plural(file.tracks.length, 'track')} merged into one${names ? ` (${plural(names, 'track name')} dropped)` : ''}`, warnings };
 }
@@ -92,7 +92,7 @@ function toType1(file: MidiFileModel): { file: MidiFileModel; changed: number; s
     const t = src.tracks[0];
     const { rest, parts } = byChannel(t);
     const tracks: Track[] = [{ events: rest, end: t.end }, ...[...parts].map(([ch, evs]) => named(`Channel ${ch + 1}`, evs, t.end))];
-    return { file: { format: 1, division: src.division, tracks }, changed: parts.size, summary: `Made type 1: a tempo track and ${plural(parts.size, 'channel track')}`, warnings };
+    return { file: { format: 1, division: src.division, tracks, chunks: src.chunks }, changed: parts.size, summary: `Made type 1: a tempo track and ${plural(parts.size, 'channel track')}`, warnings };
   }
   // Type 1 already: split only tracks that play on several channels, in place, and gather tempo and meter in the
   // first track, so tracks that were fine stay exactly as they were.
@@ -118,7 +118,7 @@ function toType1(file: MidiFileModel): { file: MidiFileModel; changed: number; s
   if (timing.length) tracks[0].events = [...tracks[0].events, ...timing].map((e, k) => ({ e, k })).sort((a, b) => a.e.tick - b.e.tick || a.k - b.k).map((x) => x.e);
   const changed = split + moved + (file.format !== 1 ? 1 : 0);
   const parts = [split && `${plural(split, 'track')} added for mixed channels`, moved && `${plural(moved, 'tempo or meter event')} moved to the first track`].filter(Boolean);
-  return { file: { format: 1, division: src.division, tracks }, changed, summary: changed ? parts.join(', ') || 'Made type 1' : 'Already type 1 with one channel per track', warnings };
+  return { file: { format: 1, division: src.division, tracks, chunks: src.chunks }, changed, summary: changed ? parts.join(', ') || 'Made type 1' : 'Already type 1 with one channel per track', warnings };
 }
 
 export const convertType: Operation = {

@@ -173,7 +173,7 @@ export function sliceFile(file: MidiFileModel, a: number, b: number, cut: boolea
   const total = [...moments.values()].reduce((x, y) => x + y, 0);
   const list = counts.length > 1 ? `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}` : (counts[0] ?? '');
   const leftOut = total ? `${list} before the cut ${total === 1 ? 'was' : 'were'} left out.` : '';
-  return { file: { format: file.format, division: structuredClone(file.division), tracks }, leftOut };
+  return { file: { format: file.format, division: structuredClone(file.division), tracks, chunks: structuredClone(file.chunks) }, leftOut };
 }
 
 /**
