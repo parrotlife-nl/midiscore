@@ -30,14 +30,122 @@ export function rawSamples(raw: RawData): number {
 
 export const inlineAnalyser: Analyser = async (test, raw, ctx) => analyse(test, raw, ctx);
 
+/**
+ * Raw data on its way to the worker: the long timestamp arrays as Float64Array columns, whose buffers are
+ * transferred rather than copied; `shell` is the raw record with those arrays emptied (a few small fields).
+ */
+export interface PackedRaw {
+  shell: RawData;
+  columns: Float64Array<ArrayBuffer>[];
+}
+
+/** Pings are four columns (sent, note, velocity, returned); a lost ping's return time is NaN. */
+export function packRaw(raw: RawData): PackedRaw {
+  const f = (a: readonly number[]) => Float64Array.from(a);
+  switch (raw.kind) {
+    case 'clock':
+      return { shell: { ...raw, pulses: [] }, columns: [f(raw.pulses)] };
+    case 'pings': {
+      const n = raw.pings.length;
+      const cols = [new Float64Array(n), new Float64Array(n), new Float64Array(n), new Float64Array(n)] as const;
+      raw.pings.forEach((p, i) => {
+        cols[0][i] = p.sent;
+        cols[1][i] = p.note;
+        cols[2][i] = p.velocity;
+        cols[3][i] = p.returned ?? NaN;
+      });
+      return { shell: { ...raw, pings: [] }, columns: [...cols] };
+    }
+    case 'follow':
+      return { shell: { ...raw, clockSent: [], notes: [] }, columns: [f(raw.clockSent), f(raw.notes)] };
+    case 'drift':
+      return { shell: { ...raw, a: [], b: [] }, columns: [f(raw.a), f(raw.b)] };
+  }
+}
+
+export function unpackRaw({ shell, columns: c }: PackedRaw): RawData {
+  const arr = (x: Float64Array | undefined) => Array.from(x ?? []);
+  switch (shell.kind) {
+    case 'clock':
+      return { ...shell, pulses: arr(c[0]) };
+    case 'pings': {
+      const [sent, note, velocity, returned] = c;
+      const pings = Array.from({ length: sent?.length ?? 0 }, (_, i) => {
+        const r = returned![i]!;
+        return { sent: sent![i]!, note: note![i]!, velocity: velocity![i]!, returned: Number.isNaN(r) ? null : r };
+      });
+      return { ...shell, pings };
+    }
+    case 'follow':
+      return { ...shell, clockSent: arr(c[0]), notes: arr(c[1]) };
+    case 'drift':
+      return { ...shell, a: arr(c[0]), b: arr(c[1]) };
+  }
+}
+
+/** Shorter arrays are cheaper to clone than to pack. */
+const PACK_MIN = 256;
+
+type Packed = { f64: Float64Array } | { pairs: Float64Array };
+
+const isNumbers = (v: unknown[]): v is number[] => v.every((x) => typeof x === 'number');
+const isPairs = (v: unknown[]): v is [number, number][] => v.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'number' && typeof x[1] === 'number');
+
+/**
+ * A result for the trip back: every long array of numbers, or of [time, value] pairs, becomes a Float64Array whose
+ * buffer is transferred. Cloning a 400,000-pulse result instead costs about 300 ms on the page's thread.
+ */
+export function packResult<T>(value: T): { value: unknown; buffers: ArrayBuffer[] } {
+  const buffers: ArrayBuffer[] = [];
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      if (v.length >= PACK_MIN && isNumbers(v)) {
+        const f64 = Float64Array.from(v);
+        buffers.push(f64.buffer);
+        return { f64 } satisfies Packed;
+      }
+      if (v.length >= PACK_MIN && isPairs(v)) {
+        const pairs = new Float64Array(v.length * 2);
+        v.forEach(([a, b], i) => {
+          pairs[2 * i] = a;
+          pairs[2 * i + 1] = b;
+        });
+        buffers.push(pairs.buffer);
+        return { pairs } satisfies Packed;
+      }
+      return v.map(walk);
+    }
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return { value: walk(value), buffers };
+}
+
+export function unpackResult<T>(value: unknown): T {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      if ('f64' in v && v.f64 instanceof Float64Array) return Array.from(v.f64);
+      if ('pairs' in v && v.pairs instanceof Float64Array) {
+        const p = v.pairs;
+        return Array.from({ length: p.length / 2 }, (_, i) => [p[2 * i]!, p[2 * i + 1]!]);
+      }
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    }
+    return v;
+  };
+  return walk(value) as T;
+}
+
 export interface AnalyseRequest {
   id: number;
   test: TestId;
-  raw: RawData;
+  packed: PackedRaw;
   ctx: AnalyseContext;
 }
 
-export type AnalyseReply = { id: number; out: Analysed | null } | { id: number; error: string };
+/** `out` is packed with packResult. */
+export type AnalyseReply = { id: number; out: unknown } | { id: number; error: string };
 
 /**
  * Large runs go to one worker, made on first use and kept for the page. If the worker cannot start or fails,
@@ -70,12 +178,13 @@ export function workerAnalyser(makeWorker: () => Worker, minSamples = WORKER_MIN
             if (!p) return;
             pending.delete(e.data.id);
             if ('error' in e.data) p.reject(new Error(e.data.error));
-            else p.resolve(e.data.out);
+            else p.resolve(unpackResult<Analysed | null>(e.data.out));
           };
           worker.onerror = (e) => failAll(e.message || e);
         }
         const id = nextId++;
-        worker.postMessage({ id, test, raw, ctx } satisfies AnalyseRequest);
+        const packed = packRaw(raw);
+        worker.postMessage({ id, test, packed, ctx } satisfies AnalyseRequest, packed.columns.map((c) => c.buffer));
         pending.set(id, { resolve, reject, inline });
       } catch (err) {
         failAll(err);
