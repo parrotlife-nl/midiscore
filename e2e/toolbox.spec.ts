@@ -358,7 +358,7 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await target.selectOption({ label: 'Roland TR-8S' });
   const problems = page.getByRole('region', { name: 'Problems' });
   await expect(problems).toContainText('Parts on channels the TR-8S doesn’t use');
-  await expect(problems).toContainText('No sequencer data for this device');
+  // Whether the TR-8S profile has sequencer data is the profiles' business; devices.test.ts covers both cases.
   const steps = page.getByRole('list', { name: 'Steps' });
 
   await page.getByRole('button', { name: 'Map to device', exact: true }).click();
