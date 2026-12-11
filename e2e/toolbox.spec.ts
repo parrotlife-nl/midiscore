@@ -131,3 +131,183 @@ test('edits a starter recipe and runs it on the open file with an asked value', 
   await expect(steps).toContainText('Transpose');
   await expect(page.getByRole('region', { name: 'Summary' })).toBeVisible();
 });
+
+/** Centre of the i-th note (by start, then high to low) in page coordinates, from the roll itself. */
+async function noteAt(page: import('@playwright/test').Page, i: number) {
+  const c = await page.locator('.roll').evaluate((el, i) => (el as unknown as { roll: { noteCenter(i: number): { x: number; y: number } | null } }).roll.noteCenter(i), i);
+  expect(c).not.toBeNull();
+  return c!;
+}
+
+test('edits notes by hand in the piano roll, undoes, plays and switches A/B', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  const notes = page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true });
+  await expect(notes).toHaveText('6');
+  const sel = page.getByRole('status', { name: 'Selection' });
+  const steps = page.getByRole('list', { name: 'Steps' });
+
+  const d = await noteAt(page, 2); // D4 on beat 2
+  await page.mouse.click(d.x, d.y);
+  await expect(sel).toHaveText('1 note selected: D4, 1:2:0, velocity 90');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp'); // merges with the previous nudge
+  await expect(sel).toHaveText('1 note selected: E4, 1:2:0, velocity 90');
+  await expect(steps.getByRole('listitem')).toHaveCount(1);
+  await expect(steps).toContainText('Move note up 2 semitones');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(sel).toHaveText('1 note selected: E4, 1:2:0, velocity 91');
+  await expect(steps.getByRole('listitem')).toHaveCount(2);
+  if (process.env.TOOLBOX_EDIT_SHOT) await page.screenshot({ path: process.env.TOOLBOX_EDIT_SHOT });
+
+  const e = await noteAt(page, 3); // E4 on beat 3
+  await page.mouse.click(e.x, e.y);
+  await expect(sel).toContainText('1:3:0');
+  await page.keyboard.press('Delete');
+  await expect(notes).toHaveText('5');
+  await expect(steps.getByRole('listitem')).toHaveCount(3);
+  await page.keyboard.press('Control+z');
+  await expect(notes).toHaveText('6');
+  await expect(steps.getByRole('listitem')).toHaveCount(2);
+
+  // Drag a note later, then draw a new one where it was.
+  const g = await noteAt(page, 4);
+  await page.mouse.move(g.x, g.y);
+  await page.mouse.down();
+  await page.mouse.move(g.x + 60, g.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(steps.getByRole('listitem')).toHaveCount(3);
+  await expect(steps.getByRole('listitem').nth(2)).toContainText('Move note');
+  await page.getByRole('button', { name: 'Draw tool' }).click();
+  await page.mouse.click(g.x, g.y);
+  await expect(notes).toHaveText('7');
+  await page.getByRole('button', { name: 'Select tool' }).click();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect(notes).toHaveText('6');
+  await expect(steps.getByRole('listitem')).toHaveCount(2);
+
+  // A hand edit can be switched off like any step.
+  await page.getByRole('checkbox', { name: /^Step 2 Velocity/ }).uncheck();
+  await expect(steps.getByRole('listitem').nth(1)).toContainText('off');
+  await page.getByRole('checkbox', { name: /^Step 2 Velocity/ }).check();
+
+  const state = page.getByRole('status', { name: 'Playback state' });
+  await page.locator('.rollscroll').focus();
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText('Playing edited');
+  await page.keyboard.press('b');
+  await expect(state).toHaveText('Playing original');
+  await expect(page.getByRole('button', { name: 'A: original' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'B: edited' }).click();
+  await expect(state).toHaveText('Playing edited');
+  await page.keyboard.press('Space');
+  await expect(state).toHaveText('Stopped');
+
+  await page.getByRole('tab', { name: 'Event list' }).click();
+  const list = page.getByRole('region', { name: 'Event list' });
+  await expect(list).toContainText('Tempo (BPM)');
+  await list.getByLabel(/^Tempo \(BPM\) value/).fill('90');
+  await list.getByLabel(/^Tempo \(BPM\) value/).press('Enter');
+  await expect(steps.getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Tempo')).toContainText('90 BPM');
+});
+
+test('scope picker limits an operation to the selected notes', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await page.getByRole('button', { name: 'Transpose', exact: true }).click();
+  await page.getByRole('region', { name: 'Transpose options' }).getByRole('spinbutton').first().fill('12');
+  await page.getByLabel('Apply to').selectOption('notes');
+  await expect(page.getByRole('region', { name: /options$/ })).toContainText('Select notes in the piano roll first');
+  const d = await noteAt(page, 2);
+  await page.mouse.click(d.x, d.y);
+  await expect(page.getByRole('region', { name: /options$/ })).toContainText('1 selected note');
+  await expect(page.getByRole('status', { name: 'Preview' })).toContainText(/^1 note/);
+  await page.getByRole('region', { name: 'Transpose options' }).getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Transpose');
+});
+
+test('channel scope transposes only the chosen channel', async ({ page }) => {
+  const on = (deltaTime: number, channel: number, noteNumber: number): MidiEvent => ({ deltaTime, type: 'noteOn', channel, noteNumber, velocity: 90 });
+  const off = (deltaTime: number, channel: number, noteNumber: number): MidiEvent => ({ deltaTime, type: 'noteOff', channel, noteNumber, velocity: 0 });
+  const track: MidiEvent[] = [
+    { deltaTime: 0, meta: true, type: 'trackName', text: 'Two channels' },
+    on(0, 0, 60), on(0, 1, 48), off(480, 0, 60), off(0, 1, 48),
+    on(0, 0, 62), on(0, 1, 50), off(480, 0, 62), off(0, 1, 50),
+    { deltaTime: 0, meta: true, type: 'endOfTrack' },
+  ];
+  const buf = Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 480 }, tracks: [track] }));
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'two.mid', mimeType: 'audio/midi', buffer: buf });
+  await expect(page.locator('#status')).toContainText('Opened two.mid');
+
+  await page.getByRole('button', { name: 'Transpose', exact: true }).click();
+  const form = page.getByRole('region', { name: 'Transpose options' });
+  await form.getByRole('spinbutton').first().fill('12');
+  await page.getByLabel('Apply to').selectOption('channels');
+  await form.getByRole('checkbox', { name: 'Channel 2' }).check();
+  await expect(page.getByRole('status', { name: 'Preview' })).toContainText(/^2 notes/);
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Transpose');
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()]);
+  const out = parseMidi(readFileSync((await dl.path())!));
+  const byChannel = (ch: number) => out.tracks.flat().flatMap((e) => (e.type === 'noteOn' && e.velocity > 0 && e.channel === ch ? [e.noteNumber] : []));
+  expect(byChannel(0)).toEqual([60, 62]); // left alone
+  expect(byChannel(1)).toEqual([60, 62]); // 48, 50 up an octave
+});
+
+for (const [w, hgt] of [[768, 1024], [1024, 768]]) {
+  test(`narrow layout ${w}×${hgt}: roll and operations both reachable, nothing covered`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: hgt });
+    await page.goto('/toolbox/');
+    await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+    const panels = page.getByRole('navigation', { name: 'Panels' });
+    await expect(panels).toBeVisible();
+    const roll = page.locator('.rollscroll');
+    await expect(roll).toBeVisible();
+    const box = (await roll.boundingBox())!;
+    expect(box.width).toBeGreaterThan(w * 0.8);
+    await expect(page.getByRole('region', { name: 'Summary' })).toBeVisible();
+    await expect(page.locator('#side')).toBeHidden();
+    if (w === 768 && process.env.TOOLBOX_NARROW_SHOT) await page.screenshot({ path: process.env.TOOLBOX_NARROW_SHOT });
+    await panels.getByRole('button', { name: 'Operations' }).click();
+    await expect(page.getByRole('button', { name: 'Transpose', exact: true })).toBeVisible();
+    await expect(roll).toBeHidden();
+    await page.getByRole('button', { name: 'Transpose', exact: true }).click();
+    await page.getByRole('region', { name: 'Transpose options' }).getByRole('button', { name: 'Apply' }).click();
+    await panels.getByRole('button', { name: 'Editor' }).click();
+    await expect(roll).toBeVisible();
+    await panels.getByRole('button', { name: 'Files' }).click();
+    await expect(page.getByRole('list', { name: 'Opened files' })).toBeVisible();
+  });
+}
+
+test('draws a 50,000-note file quickly', async ({ page }) => {
+  // Four-note chords every 120 ticks, each 100 ticks long.
+  const track: MidiEvent[] = [{ deltaTime: 0, meta: true, type: 'trackName', text: 'Big' }];
+  for (let i = 0; i < 12_500; i++) {
+    const ps = [0, 1, 2, 3].map((k) => 48 + ((i * 7 + k * 4) % 36));
+    ps.forEach((p, k) => track.push({ deltaTime: k === 0 && i > 0 ? 20 : 0, type: 'noteOn', channel: 0, noteNumber: p, velocity: 80 }));
+    ps.forEach((p, k) => track.push({ deltaTime: k === 0 ? 100 : 0, type: 'noteOff', channel: 0, noteNumber: p, velocity: 0 }));
+  }
+  track.push({ deltaTime: 0, meta: true, type: 'endOfTrack' });
+  const buf = Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 480 }, tracks: [track] }));
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'big.mid', mimeType: 'audio/midi', buffer: buf });
+  await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText('50000');
+  const roll = page.locator('.roll');
+  await expect(roll).toHaveAttribute('data-draw-ms', /\d/);
+  const ms = async () => {
+    await page.locator('.rollscroll').evaluate((el) => el.scrollBy(400, 0));
+    await page.waitForTimeout(100);
+    return Number(await roll.getAttribute('data-draw-ms'));
+  };
+  const normal = await ms();
+  await roll.getByRole('button', { name: 'Fit the whole file' }).click();
+  const fit = await ms();
+  console.log(`50,000 notes: draw ${normal} ms at the normal zoom, ${fit} ms with the whole file in view`);
+  expect(normal).toBeLessThan(50);
+  expect(fit).toBeLessThan(250);
+});

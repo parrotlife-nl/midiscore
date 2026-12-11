@@ -1,0 +1,20 @@
+# profiles/
+
+Device data, the music vocabulary and the schemas of Miditools' own files (Profiles proposal §6, Core spec §5.3–§5.4). Tools read all of it only through the profile API in `packages/core` (`src/profiles/`).
+
+| Folder | What | Licence |
+| --- | --- | --- |
+| `midi-guide/` | Pinned, unchanged copy of [MIDI Guide](https://github.com/pencilresearch/midi) CSVs for the devices Miditools extends; the commit is in `source.json` | CC BY-SA 4.0 (`midi-guide/LICENSE`), Pencil Research and contributors |
+| `extensions/<Manufacturer>/<Device>.mtdevice` | What MIDI Guide has no columns for: identity, voices, engine, sequencer, storage, timing, sources, notes | CC BY-SA 4.0 |
+| `overrides/<Manufacturer>/<Device>.mtdevice` | Temporary corrections of MIDI Guide rows, each with its upstream pull request (none yet) | CC BY-SA 4.0 |
+| `general-midi/` | The built-in default profile, already in resolved form | CC0 1.0 |
+| `vocabulary/` | `vocabulary.json`: modes, numerals, chord suffixes, swing presets, voice ids | CC0 1.0 |
+| `schemas/` | JSON Schemas: envelope, device extension (`.mtdevice`), resolved device profile, profile index (`index.json`), vocabulary | CC0 1.0 |
+
+Manufacturer and device names (folder and file names, `identity.manufacturer` and `identity.model`) match MIDI Guide's exactly, so an extension finds its CSV by path.
+
+**Resolving** runs at build time (`scripts/profiles.ts`, called by the Vite plugin): MIDI Guide + extension + overrides → one JSON per device at `/data/profiles/<version>/<id>.json`, plus `index.json`. `<version>` is the repository version in `package.json` (Profiles proposal §9). A voice or CC type pointing at a MIDI Guide row that isn't there fails the build. Every resolved profile and `index.json` carry an `attribution` list (work, creator, licence, link, changes), and MIDI Guide's licence text is published next to them as `LICENSE-midi-guide.txt`, as CC BY-SA 4.0 asks of shared adapted data.
+
+**Facts and sources.** Every extension lists its `sources` with a verification status (`hardware`, `documentation`, `community`, `untested`). Data not yet sourced is not guessed: it is a `notes` line starting with `TODO`.
+
+**Rule:** if MIDI Guide has a column for it, it goes upstream to MIDI Guide (via an override until merged), never into an extension.

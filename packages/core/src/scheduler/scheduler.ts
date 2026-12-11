@@ -79,6 +79,8 @@ export class Scheduler {
   stats: SchedulerStats = { sent: 0, late: 0, maxLateMs: 0, refills: 0 };
   private ticks: TickSource;
   private ticking = false;
+  /** stop() left events before its time to go out; once they have, the tick source is released, not just paused. */
+  private ending = false;
   private refilling = false;
   /** Set when something is scheduled or added during a refill, so the refill loop picks it up at once. */
   private again = false;
@@ -117,6 +119,8 @@ export class Scheduler {
   schedule(ev: ScheduledEvent): ScheduleHandle {
     const handle = { cancelled: false };
     this.queue.push(ev.t, { ev, handle });
+    // Used again after stop(): idle means pause once more.
+    this.ending = false;
     this.wake(ev.t);
     return { cancel: () => (handle.cancelled = true) };
   }
@@ -125,6 +129,7 @@ export class Scheduler {
   add(src: EventSource): ScheduleHandle {
     const handle = { cancelled: false };
     this.sources.push({ src, handle });
+    this.ending = false;
     this.wake(-Infinity);
     return { cancel: () => (handle.cancelled = true) };
   }
@@ -188,7 +193,8 @@ export class Scheduler {
       this.used.clear();
       this.ticks.stop();
       this.ticking = false;
-    }
+      this.ending = false;
+    } else this.ending = true;
   }
 
   /** Hand over everything within the look-ahead. Runs on every tick; public so tests can drive it. */
@@ -223,7 +229,10 @@ export class Scheduler {
         // Callbacks may schedule events or add sources within the look-ahead.
       } while (this.again || this.queue.peekTime() < horizon);
       if (!this.queue.size && !this.sources.length) {
-        this.ticks.stop();
+        // Idle: pause, so sparse one-off events do not create and end a worker each.
+        if (this.ending) this.ticks.stop();
+        else this.ticks.pause();
+        this.ending = false;
         this.ticking = false;
       }
     } finally {

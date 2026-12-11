@@ -58,6 +58,10 @@ export class VirtualClock implements TimerClock {
   /** A tick source on this clock, for a Scheduler under test. */
   ticks(): TickSource {
     let cancel: (() => void) | null = null;
+    const halt = () => {
+      cancel?.();
+      cancel = null;
+    };
     return {
       start: (intervalMs, onTick) => {
         cancel?.();
@@ -67,10 +71,8 @@ export class VirtualClock implements TimerClock {
         };
         cancel = this.at(this.t + intervalMs, loop);
       },
-      stop: () => {
-        cancel?.();
-        cancel = null;
-      },
+      pause: halt,
+      stop: halt,
     };
   }
 }

@@ -1,0 +1,53 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "tb3",
+    "manufacturer": "Roland",
+    "model": "TB-3",
+    "sysex_manufacturer_id": [65]
+  },
+  "voices": {
+    "bass": { "name": "Bass", "controls": ["Cutoff", "Resonance", "(Env mod) pad X", "Accent", "Effect", "Tuning"] }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "polyphony": 1,
+    "note_range": [12, 84],
+    "registers": { "low": [24, 47], "mid": [36, 59], "high": [48, 71] },
+    "default_register": "low",
+    "clock_sync": true,
+    "accent_velocity": 100,
+    "velocity_response": "accent",
+    "cc_types": {
+      "Tuning": { "type": "offset", "centre": 64 }
+    }
+  },
+  "storage": {
+    "routes": [
+      { "type": "files", "items": ["pattern"], "level": "keep", "notes": ["USB drive mode, pattern backup since firmware 1.10."] },
+      { "type": "sysex", "items": ["sound"], "level": "read", "notes": ["Roland publishes the SysEx implementation (RQ1/DT1).", "TODO: recipes from the TB-3 MIDI Implementation."] }
+    ]
+  },
+  "timing": {
+    "follow_clock": "Send it a streamed MIDI clock: without it, note onsets wander off the grid even when they are sent on time (seen with MIDAS).",
+    "hints": ["Default MIDI channel per the manual is 2."]
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "engine, voices", "source": "MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10", "status": "documentation" },
+    { "about": "engine.clock_sync, timing.follow_clock, slide as legato", "source": "MIDAS, checked on the unit", "status": "hardware" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "Monophonic (mode 4, omni off, mono). It recognizes notes 12 to 108; note_range is the True Voice range C0 to C6, the pitches that really sound.",
+    "Accent: velocity 100 to 127 turns accent on; CC 16 sets the accent amount.",
+    "Slide is legato: overlapping notes glide. Pattern slide (CC 102) and pattern accent (CC 103) act on the internal sequencer only.",
+    "Decay has no CC (SysEx only).",
+    "TODO: SysEx model id and Identity Reply (TB-3 MIDI Implementation).",
+    "TODO: sequencer limits from the Owner's Manual."
+  ]
+}
