@@ -29,6 +29,57 @@ jobs:
           path: dist
           retention-days: 7
 
+  preview:
+    needs: check
+    # Same-repo pull requests only: forks get no secrets.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - name: Skip when Cloudflare secrets are missing
+        if: env.HAS_CF != 'true'
+        run: echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping preview."
+      - uses: actions/checkout@v4
+        if: env.HAS_CF == 'true'
+      - uses: actions/download-artifact@v4
+        if: env.HAS_CF == 'true'
+        with:
+          name: dist
+          path: dist
+      - id: upload
+        uses: cloudflare/wrangler-action@v3
+        if: env.HAS_CF == 'true'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: versions upload --preview-alias pr-${{ github.event.pull_request.number }} --message "PR #${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}"
+      - name: Post the preview URL on the pull request
+        if: env.HAS_CF == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          OUTPUT: ${{ steps.upload.outputs.command-output }}
+        run: |
+          alias_url=$(printf '%s\n' "$OUTPUT" | grep -oE 'https://pr-[0-9]+-[a-z0-9.-]+\.workers\.dev' | head -1)
+          version_url=$(printf '%s\n' "$OUTPUT" | grep -oE 'https://[a-f0-9]{8}-[a-z0-9.-]+\.workers\.dev' | head -1)
+          if [ -z "$alias_url" ]; then echo "::error::No preview URL in wrangler output"; exit 1; fi
+          echo "::notice::Preview: $alias_url"
+          marker='<!-- miditools-preview -->'
+          body=$(printf '%s\n**Preview:** %s\n\nThis commit (%s): %s\n' "$marker" "$alias_url" "${SHA:0:7}" "${version_url:-n/a}")
+          # One comment per pull request, updated on every push.
+          id=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh pr comment "$PR" --repo "${{ github.repository }}" --body "$body"
+          fi
+
   deploy:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
