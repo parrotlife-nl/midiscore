@@ -1,0 +1,32 @@
+{
+  "case": "split-per-channel",
+  "description": "One file per channel, each with the tempo track; a track with two channels is divided between files.",
+  "source": "generated",
+  "expect": {
+    "op": "splitPerChannel",
+    "options": {},
+    "notes_total": 7,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "split-per-channel-ch1",
+        "notes": 2
+      },
+      {
+        "name": "split-per-channel-ch2",
+        "notes": 1
+      },
+      {
+        "name": "split-per-channel-ch3",
+        "notes": 1
+      },
+      {
+        "name": "split-per-channel-ch10",
+        "notes": 3
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "case": "change-channel",
+  "description": "Move channel 1 to channel 3: notes, program, controller and bend; channel 2 stays.",
+  "source": "generated",
+  "expect": {
+    "op": "changeChannel",
+    "options": {
+      "from": 1,
+      "to": 3
+    },
+    "notes_total": 4,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "case": "remove-duplicates",
+  "description": "Two notes on the same pitch, channel and tick: the loudest stays.",
+  "source": "generated",
+  "expect": {
+    "op": "removeDuplicates",
+    "options": {},
+    "notes_total": 5,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

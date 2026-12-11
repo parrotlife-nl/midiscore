@@ -1,0 +1,16 @@
+{
+  "case": "convert-type-0-to-1",
+  "description": "A type 0 file becomes a tempo track plus one track per channel.",
+  "source": "generated",
+  "expect": {
+    "op": "convertType",
+    "options": {
+      "to": 1
+    },
+    "notes_total": 7,
+    "notes_out": 7,
+    "changed": {
+      "min": 1
+    }
+  }
+}

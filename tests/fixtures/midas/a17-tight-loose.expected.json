@@ -431,9 +431,9 @@
       "tr8s:snare": 0
     },
     "accents": {
-      "tr8s:kick": 64,
+      "tr8s:kick": 0,
       "tr8s:hihat_closed": 64,
-      "tr8s:snare": 32
+      "tr8s:snare": 0
     }
   }
 }
