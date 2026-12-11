@@ -1,5 +1,5 @@
 /** ScoreModel → MEI 5 for Verovio (proposal §7). Only the engrave module knows about MEI. */
-import { chordText, fracToTicks } from '@miditools/core';
+import { chordText, fracToTicks, vocabularyMode } from '@miditools/core';
 import type { ClefName, Event, Note, ScoreModel } from '../model/score';
 import { layoutAccidentals } from '../transcribe/accidentals';
 import { durTicks } from '../transcribe/beams';
@@ -41,7 +41,8 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
   if (score.meta.composer) out.push(`<respStmt><persName role="composer">${esc(score.meta.composer)}</persName></respStmt>`);
   out.push('</titleStmt><pubStmt/></fileDesc></meiHead>');
   out.push('<music><body><mdiv><score>');
-  out.push(`<scoreDef meter.count="${m0?.meter.count ?? 4}" meter.unit="${m0?.meter.unit ?? 4}" key.sig="${keySig(key0.fifths)}" key.mode="${key0.mode}">`);
+  // MEI key.mode takes the same names as MusicXML <mode>.
+  out.push(`<scoreDef meter.count="${m0?.meter.count ?? 4}" meter.unit="${m0?.meter.unit ?? 4}" key.sig="${keySig(key0.fifths)}" key.mode="${vocabularyMode(key0.mode)!.musicxml}">`);
   out.push(`<staffGrp${parts.length > 1 ? ' symbol="bracket"' : ''} bar.thru="false">`);
   const clefOf = parts.map((p) => p.staves[0]?.clefs[0]?.clef ?? (p.drum ? 'perc' : 'treble'));
   parts.forEach((p, i) => {
@@ -62,7 +63,7 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
       const prev = score.measures[mi - 1];
       const attrs: string[] = [];
       if (info.meter.count !== prev.meter.count || info.meter.unit !== prev.meter.unit) attrs.push(`meter.count="${info.meter.count}" meter.unit="${info.meter.unit}"`);
-      if (info.key) attrs.push(`key.sig="${keySig(info.key.fifths)}" key.mode="${info.key.mode}"`);
+      if (info.key) attrs.push(`key.sig="${keySig(info.key.fifths)}" key.mode="${vocabularyMode(info.key.mode)!.musicxml}"`);
       if (attrs.length) out.push(`<scoreDef ${attrs.join(' ')}/>`);
     }
     const right = info.barline === 'end' && mi === nMeasures - 1 ? ' right="end"' : info.barline === 'double' ? ' right="dbl"' : '';

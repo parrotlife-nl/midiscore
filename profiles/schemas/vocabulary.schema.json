@@ -62,7 +62,8 @@
           "intervals": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 23 }, "minItems": 3 },
           "ascii": { "type": "string", "description": "Suffix in files and fixtures (Am7, Bm7b5)." },
           "standard": { "type": "string", "description": "Suffix shown in the standard chord style." },
-          "jazz": { "type": "string", "description": "Suffix shown in the jazz chord style." }
+          "jazz": { "type": "string", "description": "Suffix shown in the jazz chord style." },
+          "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Other suffixes accepted when a chord symbol is typed or read (M7, ma7, dom7)." }
         }
       }
     },
