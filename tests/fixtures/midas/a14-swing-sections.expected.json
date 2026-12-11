@@ -1,0 +1,85 @@
+{
+  "case": "a14-swing-sections",
+  "description": "swing in three sections of 8 bars: 54 %, 58 %, 66 % (16th pairs, hats)",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 120,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 24,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 96
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 384
+      },
+      "tr8s:snare": {
+        "channel": 10,
+        "notes": 48
+      }
+    },
+    "notes_total": 528,
+    "sections": [
+      {
+        "from": 1,
+        "to": 8,
+        "voices": {
+          "tr8s:hihat_closed": {
+            "swing_pct": {
+              "value": 54,
+              "tolerance": 2
+            },
+            "swing_grid": "16th"
+          }
+        }
+      },
+      {
+        "from": 9,
+        "to": 16,
+        "voices": {
+          "tr8s:hihat_closed": {
+            "swing_pct": {
+              "value": 58,
+              "tolerance": 2
+            },
+            "swing_grid": "16th"
+          }
+        }
+      },
+      {
+        "from": 17,
+        "to": 24,
+        "voices": {
+          "tr8s:hihat_closed": {
+            "swing_pct": {
+              "value": 66,
+              "tolerance": 2
+            },
+            "swing_grid": "16th"
+          }
+        }
+      }
+    ],
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tr8s:snare": 0
+    },
+    "accents": {
+      "tr8s:kick": 96,
+      "tr8s:hihat_closed": 96,
+      "tr8s:snare": 48
+    },
+    "swing_grid": {
+      "tr8s:hihat_closed": "16th"
+    }
+  }
+}

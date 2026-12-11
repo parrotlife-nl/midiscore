@@ -1,0 +1,76 @@
+{
+  "case": "a22-density-build",
+  "description": "density build: one more voice every 4 bars, 1 to 4 voices (kick, hats, clap, bass)",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 126,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 16,
+    "key": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 64,
+        "enters_bar": 1
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 192,
+        "enters_bar": 5
+      },
+      "tr8s:clap": {
+        "channel": 10,
+        "notes": 16,
+        "enters_bar": 9
+      },
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 32,
+        "enters_bar": 13
+      }
+    },
+    "notes_total": 304,
+    "sections": [
+      {
+        "from": 1,
+        "to": 4,
+        "voice_count": 1
+      },
+      {
+        "from": 5,
+        "to": 8,
+        "voice_count": 2
+      },
+      {
+        "from": 9,
+        "to": 12,
+        "voice_count": 3
+      },
+      {
+        "from": 13,
+        "to": 16,
+        "voice_count": 4
+      }
+    ],
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tr8s:clap": 0,
+      "tb3:bass": 0
+    },
+    "accents": {
+      "tr8s:kick": 64,
+      "tr8s:hihat_closed": 48,
+      "tr8s:clap": 16,
+      "tb3:bass": 4
+    }
+  }
+}

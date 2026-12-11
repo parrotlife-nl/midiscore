@@ -1,0 +1,51 @@
+{
+  "case": "s01-drum-loop",
+  "description": "4/4 drum loop, 2 bars, GM drum notes: ghost snare notes and an open hi-hat",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 100,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 2,
+    "loop_bars": 2,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 6
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 32
+      },
+      "tr8s:snare": {
+        "channel": 10,
+        "notes": 6,
+        "ghost_beats": [
+          2.75,
+          6.75
+        ]
+      },
+      "tr8s:hihat_open": {
+        "channel": 10,
+        "notes": 2
+      }
+    },
+    "notes_total": 46,
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tr8s:snare": 2,
+      "tr8s:hihat_open": 0
+    },
+    "accents": {
+      "tr8s:kick": 3,
+      "tr8s:hihat_closed": 8,
+      "tr8s:snare": 4,
+      "tr8s:hihat_open": 0
+    }
+  }
+}

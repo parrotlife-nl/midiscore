@@ -1,0 +1,44 @@
+{
+  "case": "a20-variation",
+  "description": "a 2-bar loop for 7 bars, with a variation (extra kick and snare hits) in bar 8",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 126,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 2,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 18
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 32
+      },
+      "tr8s:snare": {
+        "channel": 10,
+        "notes": 18
+      }
+    },
+    "notes_total": 68,
+    "variation_bars": [
+      8
+    ],
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tr8s:snare": 0
+    },
+    "accents": {
+      "tr8s:kick": 12,
+      "tr8s:hihat_closed": 32,
+      "tr8s:snare": 16
+    }
+  }
+}

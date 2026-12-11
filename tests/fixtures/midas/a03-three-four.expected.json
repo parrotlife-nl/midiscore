@@ -1,0 +1,41 @@
+{
+  "case": "a03-three-four",
+  "description": "3/4 at 100 BPM: kick on 1, snare on 3, 16th hats",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 100,
+      "tolerance": 0.5
+    },
+    "meter": "3/4",
+    "bars": 8,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 8
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 96
+      },
+      "tr8s:snare": {
+        "channel": 10,
+        "notes": 8
+      }
+    },
+    "notes_total": 112,
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tr8s:snare": 0
+    },
+    "accents": {
+      "tr8s:kick": 8,
+      "tr8s:hihat_closed": 24,
+      "tr8s:snare": 8
+    }
+  }
+}

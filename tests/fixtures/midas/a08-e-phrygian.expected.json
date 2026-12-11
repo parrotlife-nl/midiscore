@@ -1,0 +1,69 @@
+{
+  "case": "a08-e-phrygian",
+  "description": "E phrygian: Em and F (bII)",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 100,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 4,
+    "key": {
+      "tonic": "E",
+      "mode": "phrygian"
+    },
+    "chords": [
+      {
+        "bar": 1,
+        "beat": 1.0,
+        "symbol": "Em",
+        "numeral": "i"
+      },
+      {
+        "bar": 3,
+        "beat": 1.0,
+        "symbol": "F",
+        "numeral": "bII"
+      },
+      {
+        "bar": 5,
+        "beat": 1.0,
+        "symbol": "Em",
+        "numeral": "i"
+      },
+      {
+        "bar": 7,
+        "beat": 1.0,
+        "symbol": "F",
+        "numeral": "bII"
+      }
+    ],
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 32
+      },
+      "xd:synth": {
+        "channel": 1,
+        "notes": 16
+      }
+    },
+    "notes_total": 48,
+    "offkey": {
+      "notes": {},
+      "share_pct": 0.0
+    },
+    "ghosts": {
+      "tb3:bass": 0,
+      "xd:synth": 0
+    },
+    "accents": {
+      "tb3:bass": 8,
+      "xd:synth": 0
+    }
+  }
+}

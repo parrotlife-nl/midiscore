@@ -1,0 +1,32 @@
+{
+  "case": "s04-melody-68",
+  "description": "6/8 melody in D minor, 4 bars",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 96,
+      "tolerance": 0.5
+    },
+    "meter": "6/8",
+    "bars": 4,
+    "key": {
+      "tonic": "D",
+      "mode": "aeolian"
+    },
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "xd:synth": {
+        "channel": 1,
+        "notes": 20
+      }
+    },
+    "notes_total": 20,
+    "ghosts": {
+      "xd:synth": 0
+    },
+    "accents": {
+      "xd:synth": 4
+    }
+  }
+}

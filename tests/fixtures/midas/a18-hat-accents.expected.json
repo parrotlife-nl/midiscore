@@ -1,0 +1,42 @@
+{
+  "case": "a18-hat-accents",
+  "description": "16th hats with an accent pattern on steps 1, 4, 7, 11, 13 of the bar (velocity 112; the rest 70 on the 8ths, 48 on the offbeat 16ths)",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 124,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 32
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 128,
+        "accent_steps_1based": [
+          1,
+          4,
+          7,
+          11,
+          13
+        ]
+      }
+    },
+    "notes_total": 160,
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0
+    },
+    "accents": {
+      "tr8s:kick": 32,
+      "tr8s:hihat_closed": 40
+    }
+  }
+}

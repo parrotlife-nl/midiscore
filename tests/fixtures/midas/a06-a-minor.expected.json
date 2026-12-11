@@ -1,0 +1,93 @@
+{
+  "case": "a06-a-minor",
+  "description": "A minor (aeolian), i-VI-III-VII",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 100,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 4,
+    "key": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "chords": [
+      {
+        "bar": 1,
+        "beat": 1.0,
+        "symbol": "Am",
+        "numeral": "i"
+      },
+      {
+        "bar": 2,
+        "beat": 1.0,
+        "symbol": "F",
+        "numeral": "VI"
+      },
+      {
+        "bar": 3,
+        "beat": 1.0,
+        "symbol": "C",
+        "numeral": "III"
+      },
+      {
+        "bar": 4,
+        "beat": 1.0,
+        "symbol": "G",
+        "numeral": "VII"
+      },
+      {
+        "bar": 5,
+        "beat": 1.0,
+        "symbol": "Am",
+        "numeral": "i"
+      },
+      {
+        "bar": 6,
+        "beat": 1.0,
+        "symbol": "F",
+        "numeral": "VI"
+      },
+      {
+        "bar": 7,
+        "beat": 1.0,
+        "symbol": "C",
+        "numeral": "III"
+      },
+      {
+        "bar": 8,
+        "beat": 1.0,
+        "symbol": "G",
+        "numeral": "VII"
+      }
+    ],
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 32
+      },
+      "xd:synth": {
+        "channel": 1,
+        "notes": 24
+      }
+    },
+    "notes_total": 56,
+    "offkey": {
+      "notes": {},
+      "share_pct": 0.0
+    },
+    "ghosts": {
+      "tb3:bass": 0,
+      "xd:synth": 0
+    },
+    "accents": {
+      "tb3:bass": 8,
+      "xd:synth": 0
+    }
+  }
+}
