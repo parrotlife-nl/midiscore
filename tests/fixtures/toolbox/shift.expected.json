@@ -1,0 +1,17 @@
+{
+  "case": "shift",
+  "description": "Shift one beat later: notes and controllers move, names, tempo and meter stay; tracks get one beat longer.",
+  "source": "generated",
+  "expect": {
+    "op": "shift",
+    "options": {
+      "amount": 1,
+      "unit": "beats"
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

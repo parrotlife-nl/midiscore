@@ -1,0 +1,16 @@
+{
+  "case": "fix-lengths-legato",
+  "description": "Legato: each note lasts until the next note starts; the last keeps its length.",
+  "source": "generated",
+  "expect": {
+    "op": "fixLengths",
+    "options": {
+      "mode": "legato"
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

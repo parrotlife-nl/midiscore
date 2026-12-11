@@ -1,0 +1,26 @@
+{
+  "case": "split-at-silence",
+  "description": "A silence of 4 beats or more starts a new file, cut on the bar line before the next note.",
+  "source": "generated",
+  "expect": {
+    "op": "splitAtSilence",
+    "options": {
+      "beats": 4
+    },
+    "notes_total": 3,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "split-at-silence-part1",
+        "notes": 2
+      },
+      {
+        "name": "split-at-silence-part2",
+        "notes": 1
+      }
+    ]
+  }
+}

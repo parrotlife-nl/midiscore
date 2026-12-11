@@ -1,0 +1,18 @@
+{
+  "case": "limit-range",
+  "description": "Limit to notes 48–72, folding by octaves: 30 → 54, 85 → 61; 60 stays.",
+  "source": "generated",
+  "expect": {
+    "op": "limitRange",
+    "options": {
+      "low": 48,
+      "high": 72,
+      "mode": "fold"
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

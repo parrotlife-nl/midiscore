@@ -1,0 +1,16 @@
+{
+  "case": "thin-cc",
+  "description": "Thin a mod-wheel sweep to one event per 40 ticks, keeping the first, the last and the top of the sweep.",
+  "source": "generated",
+  "expect": {
+    "op": "thinCc",
+    "options": {
+      "ticks": 40
+    },
+    "notes_total": 1,
+    "notes_out": 1,
+    "changed": {
+      "min": 1
+    }
+  }
+}
