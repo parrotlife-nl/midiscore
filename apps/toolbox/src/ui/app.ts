@@ -1,6 +1,6 @@
 /**
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
- * Single-file flow; the Recipes list and the batch screen get their own places in the left panel later.
+ * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download } from '@miditools/core';
 import { drawRoll, h, type LiveNote } from '@miditools/ui';
@@ -12,12 +12,15 @@ import { readMidi } from '../smf/read';
 import { writeMidi } from '../smf/write';
 import type { NamedFile, OpGroup, OpResult, Operation, Options, Step } from '../types';
 import { optionForm } from './forms';
+import { RecipeUI } from './recipes';
 import { summaryOf, type SummaryView } from './summary';
 
 interface Opened {
   id: number;
   name: string;
   bytes: number;
+  /** The file as opened, for batch runs. */
+  data: Uint8Array;
   skipped: string[];
   history: History;
 }
@@ -55,6 +58,8 @@ export class App {
   opValues: Options = {};
   msg = { text: '', err: false };
   view: View | null = null;
+  centre: 'file' | 'recipe' | 'batch' = 'file';
+  recipes = new RecipeUI(this);
   private nextId = 1;
 
   el = {
@@ -104,10 +109,13 @@ export class App {
     for (const f of mids) {
       const name = f.name.replace(/\.midi?$/i, '');
       try {
-        const { file, skipped } = readMidi(new Uint8Array(await f.arrayBuffer()));
-        const o: Opened = { id: this.nextId++, name, bytes: f.size, skipped, history: new History({ name, file }) };
+        const data = new Uint8Array(await f.arrayBuffer());
+        const { file, skipped } = readMidi(data);
+        const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }) };
         this.files.push(o);
-        this.select(o, false);
+        // Files opened while batching join the batch; they don't pull the page back to the file view.
+        if (this.centre === 'batch') this.cur = o;
+        else this.select(o, false);
         this.flash(skipped.length ? `Opened ${f.name} as far as possible: ${skipped.length} part(s) skipped.` : `Opened ${f.name}`, skipped.length > 0);
       } catch (err) {
         this.flash(`Could not open ${f.name}: ${(err as Error).message}`, true);
@@ -119,6 +127,7 @@ export class App {
   select(o: Opened, render = true) {
     this.cur = o;
     this.outIndex = 0;
+    this.centre = 'file';
     if (render) this.render();
   }
 
@@ -208,6 +217,7 @@ export class App {
     this.renderMain();
     this.renderSide();
     this.renderStatus();
+    this.recipes.afterRender();
   }
 
   private renderTop() {
@@ -234,17 +244,17 @@ export class App {
       this.files.length
         ? h('ul', { class: 'filelist', 'aria-label': 'Opened files' },
             ...this.files.map((f) => h('li', {},
-              h('button', { class: `file ${f === this.cur ? 'on' : ''}`, 'aria-current': f === this.cur ? 'true' : undefined, onclick: () => this.select(f) },
+              h('button', { class: `file ${f === this.cur && this.centre === 'file' ? 'on' : ''}`, 'aria-current': f === this.cur && this.centre === 'file' ? 'true' : undefined, onclick: () => this.select(f) },
                 h('span', { class: 'n' }, f.name), h('span', { class: 'lbl num' }, `${Math.max(1, Math.round(f.bytes / 1024))} KB`)))))
         : h('p', { class: 'lbl' }, 'Files you open stay in this list until you close the page. Nothing is uploaded.'),
-      h('h2', { class: 'gap' }, 'Recipes'),
-      h('p', { class: 'lbl' }, 'Coming: saved chains of operations, run on one file or many.'),
+      this.recipes.listEl(),
     );
   }
 
   private renderMain() {
     const v = this.view;
     const m = this.el.main;
+    if (this.centre !== 'file') return void m.replaceChildren(this.recipes.mainEl());
     if (!this.cur || !v) {
       m.replaceChildren(h('div', { class: 'empty' },
         h('h2', {}, 'Open a MIDI file to inspect it'),
@@ -375,6 +385,7 @@ export class App {
               h('button', { class: 'x', 'aria-label': `Remove step ${i + 1} ${name}`, title: 'Remove', onclick: () => { c!.history.remove(i); this.changed(); } }, '×'));
           }))
         : h('p', { class: 'lbl' }, c ? 'No steps yet. The original file stays as it is; every step can be switched off or removed.' : ''),
+      this.recipes.saveEl(),
     );
   }
 
