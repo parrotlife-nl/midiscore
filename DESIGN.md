@@ -8,7 +8,7 @@ The rules every piece of UI follows. Source: proposal §5.9. Review on screensho
 - References: MuseScore / Dorico score view; a hardware sequencer transport bar.
 - Never: gradients, glass, glow, card grids, emoji icons, hero banners, marketing copy, default component-library look.
 
-## Tokens (defined once in `src/ui/tokens.css`)
+## Tokens (defined once in `packages/ui/src/tokens.css`)
 
 | Token | Value | Use |
 | --- | --- | --- |
