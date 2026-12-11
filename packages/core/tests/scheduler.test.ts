@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { Scheduler, VirtualClock, type MidiOutputPort } from '../src/index';
+import { describe, expect, test, vi } from 'vitest';
+import { Scheduler, VirtualClock, workerTicks, type MidiOutputPort } from '../src/index';
 
 /** An output that records what it is handed: the clock time it was handed over, the bytes and the timestamp. */
 function recorder(clock: VirtualClock) {
@@ -155,7 +155,7 @@ describe('Scheduler', () => {
     const { clock, scheduler, out } = setup();
     let fired = false;
     // A tick source that never ticks: the page was frozen.
-    const frozen = new Scheduler({ clock, ticks: { start() {}, stop() {} } });
+    const frozen = new Scheduler({ clock, ticks: { start() {}, pause() {}, stop() {} } });
     frozen.send(out.port, [0x90, 60, 1], 1500);
     frozen.at(1510, (_t, late) => (fired = late));
     clock.advanceTo(1600);
@@ -278,5 +278,77 @@ describe('MidiClock', () => {
     clock.advanceTo(1600);
     expect(out.sent.length).toBeGreaterThan(10);
     expect(b.sent).toEqual(out.sent);
+  });
+});
+
+describe('tick sources', () => {
+  /** A tick source on the virtual clock that counts how it is driven. */
+  function counted(clock: VirtualClock) {
+    const inner = clock.ticks();
+    const calls = { start: 0, pause: 0, stop: 0 };
+    const ticks = {
+      start: (ms: number, fn: () => void) => (calls.start++, inner.start(ms, fn)),
+      pause: () => (calls.pause++, inner.pause()),
+      stop: () => (calls.stop++, inner.stop()),
+    };
+    return { ticks, calls };
+  }
+
+  test('idle pauses the tick source; stop() releases it, at once or once what comes before its time has gone out', () => {
+    const clock = new VirtualClock(1000);
+    const { ticks, calls } = counted(clock);
+    const scheduler = new Scheduler({ clock, ticks });
+    const out = recorder(clock);
+    scheduler.send(out.port, [1], 1500);
+    clock.advanceTo(1400);
+    scheduler.send(out.port, [2], 3000);
+    clock.advanceTo(4000);
+    expect(out.sent.map((s) => s.data[0])).toEqual([1, 2]);
+    expect(calls).toEqual({ start: 2, pause: 2, stop: 0 });
+    scheduler.stop();
+    expect(calls.stop).toBe(1);
+    // stop(t) with an event before t still to send: ticking goes on, and the tick source is released afterwards.
+    scheduler.send(out.port, [3], 4500);
+    scheduler.send(out.port, [4], 4900);
+    scheduler.stop(4800);
+    expect(calls.stop).toBe(1);
+    clock.advanceTo(5000);
+    expect(out.sent.map((s) => s.data[0])).toEqual([1, 2, 3]);
+    expect(calls).toMatchObject({ pause: 2, stop: 2 });
+  });
+
+  test('workerTicks keeps its worker while paused and ends it on stop', () => {
+    const workers: { posted: unknown[]; terminated: boolean }[] = [];
+    class FakeWorker {
+      posted: unknown[] = [];
+      terminated = false;
+      onmessage: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        workers.push(this);
+      }
+      postMessage(m: unknown) {
+        this.posted.push(m);
+      }
+      terminate() {
+        this.terminated = true;
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    try {
+      const ticks = workerTicks();
+      ticks.start(25, () => {});
+      ticks.pause();
+      ticks.start(25, () => {});
+      expect(workers).toHaveLength(1);
+      expect(workers[0]).toMatchObject({ posted: [25, 0, 25], terminated: false });
+      ticks.stop();
+      expect(workers[0].terminated).toBe(true);
+      ticks.start(25, () => {});
+      expect(workers).toHaveLength(2);
+      ticks.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
