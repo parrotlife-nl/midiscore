@@ -122,7 +122,7 @@ describe('dependency rules (Core spec §3)', () => {
  * Web MIDI identifiers. The spike (Core spec §10) is exempt: it measures the browser's own Web MIDI, unwrapped,
  * and is not a tool.
  */
-const WEB_MIDI = /\b(requestMIDIAccess|MIDIAccess|MIDIInput|MIDIOutput|MIDIPort|MIDIMessageEvent|MIDIConnectionEvent|onmidimessage)\b/;
+const WEB_MIDI = /\b(requestMIDIAccess|MIDIAccess|MIDIInput|MIDIOutput|MIDIPort|MIDIMessageEvent|MIDIConnectionEvent|onmidimessage)\b|name: *['"]midi['"]/;
 const MIDI_HOME = 'packages/core/src/midi/';
 /** Code without comments: a comment may mention the API (as in "MIDIMessageEvent timeStamp"). */
 const code = (path: string) => readFileSync(`${ROOT}/${path}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');

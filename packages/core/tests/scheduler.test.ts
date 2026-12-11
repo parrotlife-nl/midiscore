@@ -26,6 +26,26 @@ function setup(lookAheadMs = 200, intervalMs = 25) {
 }
 
 describe('Scheduler', () => {
+  test('stop() from a callback stops the rest of the same batch', () => {
+    const { clock, scheduler, out } = setup();
+    scheduler.at(1300, () => scheduler.stop());
+    scheduler.send(out.port, [0x90, 60, 100], 1310);
+    scheduler.send(out.port, [0x90, 62, 100], 1320);
+    clock.advanceTo(2000);
+    expect(out.sent).toHaveLength(0);
+    expect(scheduler.stats.sent).toBe(1);
+  });
+
+  test('a source added from a callback is handed over in the same refill, on time', () => {
+    const { clock, scheduler, out } = setup();
+    scheduler.at(1010, () => {
+      scheduler.pattern({ start: 1020, intervalMs: 500, count: 1, events: (_i, t) => [{ t, output: out.port, data: [0xfa] }] });
+    });
+    clock.advanceTo(1100);
+    expect(out.sent).toEqual([{ at: 1000, data: [0xfa], ts: 1020 }]);
+    expect(scheduler.stats.late).toBe(0);
+  });
+
   test('hands events over within the look-ahead, with their timestamps', () => {
     const { clock, scheduler, out } = setup();
     scheduler.send(out.port, [0x90, 60, 100], 1100); // within reach: at once

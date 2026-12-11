@@ -2,6 +2,7 @@
  * Metronome and count-in (Core spec §4.6): a click on every beat, accent on beat 1, scheduled on the shared
  * scheduler. The caller makes the sound (the built-in synth, or a MIDI note), so this stays testable without audio.
  */
+import { PPQ } from '../model/fraction';
 import { beatsOf } from '../model/music';
 import type { Scheduler, ScheduleHandle } from '../scheduler/scheduler';
 
@@ -19,7 +20,7 @@ export interface MetronomePlan {
 
 /** Length of one metronome beat in ms. */
 export function beatMs(bpm: number, meter: { count: number; unit: number }): number {
-  return (beatsOf(meter).len / 480) * (60000 / bpm);
+  return (beatsOf(meter).len / PPQ) * (60000 / bpm);
 }
 
 export class Metronome {

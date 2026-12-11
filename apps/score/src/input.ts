@@ -16,7 +16,10 @@ export class InputSelection {
   ) {
     hub.add(this.demo);
     hub.onStateChange((port) => {
-      if (port.direction === 'input' && port.id === this.currentId && port.state === 'disconnected') this.onUnplugged(port.name || 'MIDI device');
+      if (port.direction !== 'input' || port.id !== this.currentId) return;
+      if (port.state === 'disconnected') this.onUnplugged(port.name || 'MIDI device');
+      // Chosen while it was unplugged (a saved choice): start listening once it appears.
+      else if (!this.unsubscribe) this.listen();
     });
   }
 
@@ -35,13 +38,16 @@ export class InputSelection {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.currentId = id;
-    const port = this.hub.input(id);
-    if (port) {
-      this.unsubscribe = port.addListener((m) => {
-        if (m.data[0] === 0xfe) return; // active sensing
-        this.listener(m.timeStamp, Array.from(m.data));
-      });
-    }
+    this.listen();
     this.onChange();
+  }
+
+  private listen() {
+    const port = this.hub.input(this.currentId);
+    if (!port) return;
+    this.unsubscribe = port.addListener((m) => {
+      if (m.data[0] === 0xfe) return; // active sensing
+      this.listener(m.timeStamp, Array.from(m.data));
+    });
   }
 }

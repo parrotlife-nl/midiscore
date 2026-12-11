@@ -80,6 +80,10 @@ export class Scheduler {
   private ticks: TickSource;
   private ticking = false;
   private refilling = false;
+  /** Set when something is scheduled or added during a refill, so the refill loop picks it up at once. */
+  private again = false;
+  /** Events of the refill in progress; stop() empties it so nothing more goes out. */
+  private batch = new TimeQueue<Entry>();
   private queue = new TimeQueue<Entry>();
   private sources: { src: EventSource; handle: { cancelled: boolean } }[] = [];
   private used = new Set<MidiOutputPort>();
@@ -156,6 +160,7 @@ export class Scheduler {
   /** Drop everything scheduled, clear what the outputs still hold where they support it, and stop ticking. */
   stop() {
     this.queue.clear();
+    this.batch.clear();
     for (const s of this.sources) s.handle.cancelled = true;
     this.sources = [];
     for (const o of this.used) o.clear();
@@ -170,10 +175,10 @@ export class Scheduler {
     this.refilling = true;
     try {
       this.stats.refills++;
-      const now = this.clock.now();
-      const horizon = now + this.lookAheadMs;
-      const batch = new TimeQueue<Entry>();
+      const horizon = this.clock.now() + this.lookAheadMs;
+      const batch = this.batch;
       do {
+        this.again = false;
         this.sources = this.sources.filter((s) => {
           if (s.handle.cancelled) return false;
           for (const ev of s.src.pull(horizon)) {
@@ -189,10 +194,10 @@ export class Scheduler {
         }
         while (batch.size) {
           const e = batch.pop()!.item;
-          if (!e.handle.cancelled) this.dispatch(e.ev, now);
+          if (!e.handle.cancelled) this.dispatch(e.ev);
         }
-        // Callbacks may schedule more within the look-ahead.
-      } while (this.queue.peekTime() < horizon);
+        // Callbacks may schedule events or add sources within the look-ahead.
+      } while (this.again || this.queue.peekTime() < horizon);
       if (!this.queue.size && !this.sources.length) {
         this.ticks.stop();
         this.ticking = false;
@@ -202,7 +207,9 @@ export class Scheduler {
     }
   }
 
-  private dispatch(ev: ScheduledEvent, now: number) {
+  private dispatch(ev: ScheduledEvent) {
+    // Read per event, so a slow callback earlier in the batch shows up as lateness of the events after it.
+    const now = this.clock.now();
     const late = ev.t < now;
     this.stats.sent++;
     if (late) {
@@ -229,6 +236,9 @@ export class Scheduler {
       this.ticking = true;
       this.ticks.start(this.intervalMs, () => this.refill());
     }
-    if (t < this.clock.now() + this.lookAheadMs) this.refill();
+    if (t < this.clock.now() + this.lookAheadMs) {
+      if (this.refilling) this.again = true;
+      else this.refill();
+    }
   }
 }

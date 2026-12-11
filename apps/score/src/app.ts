@@ -194,15 +194,7 @@ export class App {
       }
       this.flash(`Restored your last session (${new Date(saved.savedAt).toLocaleString()}).`);
     }
-    if (this.hub.status === 'idle' && navigator.permissions) {
-      // Connect straight away when MIDI was allowed before (no prompt).
-      try {
-        const p = await navigator.permissions.query({ name: 'midi' as PermissionName });
-        if (p.state === 'granted') await this.hub.request();
-      } catch {
-        /* permission query not supported */
-      }
-    }
+    await this.hub.requestIfGranted();
     this.renderAll();
     loadEngraver()
       .then((e) => {

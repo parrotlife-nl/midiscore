@@ -27,6 +27,9 @@ const WORKER_SOURCE = 'let id=null;onmessage=(e)=>{if(id!==null)clearInterval(id
  * Ticks from a dedicated worker created from a blob URL (same origin, so it inherits cross-origin isolation).
  * Falls back to main-thread timers where workers are unavailable or refused (for example by a CSP).
  */
+// One blob URL per page for the worker source, which never changes; workers themselves end on stop().
+let workerUrl: string | null = null;
+
 export function workerTicks(): TickSource {
   const fallback = timerTicks();
   let worker: Worker | null = null;
@@ -44,8 +47,8 @@ export function workerTicks(): TickSource {
     if (failed) return null;
     if (worker) return worker;
     try {
-      const url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));
-      worker = new Worker(url);
+      workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'text/javascript' }));
+      worker = new Worker(workerUrl);
       worker.onmessage = () => current?.onTick();
       // A refused worker often fails asynchronously rather than throwing here.
       worker.onerror = (e) => {
@@ -67,7 +70,9 @@ export function workerTicks(): TickSource {
     },
     stop() {
       current = null;
-      worker?.postMessage(0);
+      // Terminate rather than pause, so a scheduler that is dropped while idle leaves no worker behind.
+      worker?.terminate();
+      worker = null;
       fallback.stop();
     },
   };

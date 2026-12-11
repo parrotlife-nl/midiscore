@@ -38,6 +38,18 @@ export class MidiHub implements MidiAccess {
     return this.status;
   }
 
+  /** Connect at once, without a prompt, when the browser already granted MIDI access to this site. */
+  async requestIfGranted(): Promise<MidiStatus> {
+    if (this.status !== 'idle' || typeof navigator === 'undefined' || !navigator.permissions) return this.status;
+    try {
+      const p = await navigator.permissions.query({ name: 'midi', sysex: this.sysex } as PermissionDescriptor);
+      if (p.state === 'granted') return this.request();
+    } catch {
+      // Browsers without the 'midi' permission name: the user connects by hand.
+    }
+    return this.status;
+  }
+
   /** Add a simulated port (or any other implementation of the port interface) to the list. */
   add(port: MidiPort) {
     if (this.simulated.includes(port)) return;
