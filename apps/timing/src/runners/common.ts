@@ -1,0 +1,100 @@
+/**
+ * The run loop every runner shares: progress about four times a second on the run's own clock, an end time, and
+ * stop() that ends early and still analyses what was collected. Everything is timed with ctx.clock, so a run behaves
+ * the same on a VirtualClock (tests), an AcceleratedClock (simulated ports in the UI) and real time.
+ */
+import type { Length, TestId } from '../types';
+import type { Progress, RunContext, RunHandle, RunOutcome } from './api';
+
+export const PROGRESS_MS = 250;
+/** Lead time before the first scheduled message, so it is handed to the port well ahead. */
+export const LEAD_MS = 200;
+/** Most chart points sent with one progress report. */
+const MAX_POINTS = 1500;
+
+export interface RunControl {
+  /** Run start on ctx.clock. */
+  t0: number;
+  /** End now as a complete run (not stopped early). */
+  end(): void;
+  /** Change the planned end, ms after t0. */
+  setTotal(ms: number): void;
+}
+
+export interface RunBody {
+  totalMs: number;
+  progress(elapsedMs: number): Omit<Progress, 'elapsedMs' | 'totalMs'>;
+  /** Unhook ports and stop sending; called once, before finish. */
+  cleanup(): void;
+  finish(stoppedEarly: boolean, elapsedMs: number): Pick<RunOutcome, 'raw' | 'result' | 'judgement'>;
+}
+
+export function timedRun(ctx: RunContext, test: TestId, setup: (control: RunControl) => RunBody): RunHandle {
+  const clock = ctx.clock;
+  const t0 = clock.now();
+  let finished = false;
+  let cancelTick: (() => void) | null = null;
+  let cancelEnd: (() => void) | null = null;
+  let resolve!: (o: RunOutcome) => void;
+  let reject!: (e: unknown) => void;
+  const done = new Promise<RunOutcome>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+
+  const finish = (stoppedEarly: boolean) => {
+    if (finished) return;
+    finished = true;
+    cancelTick?.();
+    cancelEnd?.();
+    try {
+      body.cleanup();
+      const elapsed = clock.now() - t0;
+      const out = body.finish(stoppedEarly, elapsed);
+      resolve({ test, ...out, durationMs: elapsed, stoppedEarly });
+    } catch (e) {
+      reject(e);
+    }
+  };
+  const armEnd = () => {
+    cancelEnd?.();
+    cancelEnd = clock.at(t0 + body.totalMs, () => finish(false));
+  };
+  const control: RunControl = {
+    t0,
+    end: () => finish(false),
+    setTotal(ms) {
+      body.totalMs = ms;
+      if (!finished) armEnd();
+    },
+  };
+  const body = setup(control);
+  armEnd();
+  const tick = () => {
+    if (finished) return;
+    cancelTick = clock.at(clock.now() + PROGRESS_MS, tick);
+    if (!ctx.onProgress) return;
+    const elapsed = clock.now() - t0;
+    ctx.onProgress({ elapsedMs: elapsed, totalMs: body.totalMs, ...body.progress(elapsed) });
+  };
+  cancelTick = clock.at(t0 + PROGRESS_MS, tick);
+  return { stop: () => finish(true), done };
+}
+
+/** At most MAX_POINTS points, evenly picked, the last one always kept. */
+export function decimate(points: [number, number][]): [number, number][] {
+  if (points.length <= MAX_POINTS) return points;
+  const step = points.length / MAX_POINTS;
+  const out: [number, number][] = [];
+  for (let i = 0; i < MAX_POINTS - 1; i++) out.push(points[Math.floor(i * step)]!);
+  out.push(points[points.length - 1]!);
+  return out;
+}
+
+export const fmtMs = (v: number) => `${v.toFixed(2)} ms`;
+
+export const isNoteOn = (d: Uint8Array) => (d[0]! & 0xf0) === 0x90 && (d[2] ?? 0) > 0;
+
+export function byLength(length: Length, quick: number, normal: number, long: number): number {
+  return length === 'quick' ? quick : length === 'long' ? long : normal;
+}

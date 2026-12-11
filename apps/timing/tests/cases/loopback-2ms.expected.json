@@ -1,0 +1,12 @@
+{
+  "case": "loopback-2ms",
+  "test": "round-trip",
+  "expected": {
+    "sent": 500,
+    "lost": 0,
+    "unmatched": 0,
+    "median": { "value": 2, "tolerance": 0.05 },
+    "spread": { "value": 0.7, "tolerance": 0.15 },
+    "verdict": "tight"
+  }
+}

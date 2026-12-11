@@ -1,0 +1,13 @@
+{
+  "case": "clock-slow-0.2pct",
+  "test": "clock-stability",
+  "expected": {
+    "dropped": 0,
+    "extra": 0,
+    "bpm": { "value": 119.7605, "tolerance": 0.002 },
+    "tempoAccuracy.ppm": { "value": 2000, "tolerance": 3 },
+    "tempoAccuracy.withinReference": false,
+    "phaseJitter.p99": { "value": 0.258, "tolerance": 0.04 },
+    "verdict": "loose"
+  }
+}
