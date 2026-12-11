@@ -26,10 +26,25 @@ const fixable = (f: MidiFileModel, p: DeviceProfile) => deviceFindings(f, p).fil
 describe('Map to device', () => {
   test('General MIDI to the TR-8S: shared sounds map by voice, a sound the TR-8S lacks is warned and kept', () => {
     const f = file([track('Drums', 9, [[0, 60, 36], [240, 60, 38], [480, 60, 42], [720, 60, 56], [960, 60, 41]])]);
-    const r = run(f, { op: 'mapToDevice', device: 'tr8s', from: 'gm' });
+    const r = run(f, { op: 'mapToDevice', device: 'tr8s', from: 'gm', close: false });
     expect(pitches(r.outputs[0].file, 1)).toEqual([36, 38, 42, 56, 41]);
     expect(r.warnings).toEqual(['No sound on the TR-8S for 41 Floor tom, 56 Cowbell: left as they were.']);
     expect(pairNotes(r.outputs[0].file).length).toBe(5); // never dropped
+  });
+
+  test('closest sounds stand in for ones the TR-8S lacks, and are named in a warning', () => {
+    const f = file([track('Drums', 9, [[0, 60, 36], [240, 60, 38], [480, 60, 42], [720, 60, 56], [960, 60, 41]])]);
+    const r = run(f, { op: 'mapToDevice', device: 'tr8s', from: 'gm' });
+    expect(pitches(r.outputs[0].file, 1)).toEqual([36, 38, 42, 37, 43]); // cowbell → rim shot, floor tom → low tom
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatch(/^Closest sound used for 41 .*→ 43 .*, 56 .*→ 37 /);
+  });
+
+  test('a table change wins over a closest sound', () => {
+    const f = file([track('Drums', 9, [[0, 60, 41]])]);
+    const r = run(f, { op: 'mapToDevice', device: 'tr8s', from: 'gm', overrides: '41=47' });
+    expect(pitches(r.outputs[0].file, 1)).toEqual([47]);
+    expect(r.warnings).toEqual([]);
   });
 
   test('from the TR-8S alternate map to General MIDI: an _alt voice falls back to its base voice', () => {
@@ -101,6 +116,28 @@ describe('Fit to device', () => {
     const r = run(f, { op: 'fitToDevice', device: 'tr8s' });
     expect(r.summary).toBe('Drums: moved to channel 10');
     expect(fixable(r.outputs[0].file, byId('tr8s'))).toEqual([]);
+  });
+
+  test('closest sounds are named; close: false maps exactly; a sound with nothing close stays a problem', () => {
+    // The TR-8S plays nothing on GM china 52 or ride bell 53 (in neither of its note maps); cabasa 69 has nothing close.
+    const f = file([track('Drums', 9, [[0, 60, 36], [240, 60, 52], [480, 60, 53], [720, 60, 69]])]);
+    const r = run(f, { op: 'fitToDevice', device: 'tr8s', only: 'drums' });
+    expect(pitches(r.outputs[0].file, 1)).toEqual([36, 49, 51, 69]); // china → crash, ride bell → ride
+    expect(r.warnings.find((w) => w.startsWith('Closest sound used for'))).toMatch(/^Closest sound used for 52 .*→ 49 .*, 53 .*→ 51 /);
+    expect(r.warnings.find((w) => w.startsWith('No sound on the TR-8S'))).toMatch(/69/);
+    const left = deviceFindings(r.outputs[0].file, byId('tr8s')).find((x) => x.id === 'device-drum-voices');
+    expect(left?.count).toBe(1);
+    expect(left?.fix).toBeUndefined(); // nothing safe to apply: Map to device's table is the way
+
+    const exact = run(f, { op: 'fitToDevice', device: 'tr8s', only: 'drums', close: false });
+    expect(pitches(exact.outputs[0].file, 1)).toEqual([36, 52, 53, 69]);
+    expect(exact.warnings.some((w) => w.startsWith('Closest sound used for'))).toBe(false);
+  });
+
+  test('a closed hi-hat falls back to the pedal hi-hat, then the open one', async () => {
+    const { closeVoices } = await import('../src/ops/closevoice');
+    expect(closeVoices('hihat_closed')).toEqual(['hihat_pedal', 'hihat_open']);
+    expect(closeVoices('hihat_closed_alt')).toEqual(['hihat_pedal', 'hihat_open']);
   });
 
   test('TB-3: then check gives no fixable findings; chords keep their top note', () => {

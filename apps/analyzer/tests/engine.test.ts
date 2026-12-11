@@ -3,7 +3,9 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '../src/engine';
 import { ROOT, stream, streamFile } from './helpers';
-import { numeral } from '../src/engine/theory';
+import { chordSymbol, keyGuess, keySig, numeral, QUALITY } from '../src/engine/theory';
+import { MODE_STEPS } from '../src/engine/mode';
+import { vocabulary } from '@miditools/core';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`${ROOT}/tests/fixtures/midas/${name}.mid`));
 
@@ -294,5 +296,23 @@ describe('velocity per bar', () => {
     const from = four.windowBars!.from;
     expect(from).toBeGreaterThan(1);
     expect(four.channels.find((c) => c.voice === 'kb:1')!.velocity.perBar.map((p) => p.bar)).toEqual([1, 2, 3, 5].filter((b) => b >= from));
+  });
+});
+
+describe('names come from the shared vocabulary', () => {
+  test('chord suffixes, numeral suffixes and mode names', () => {
+    const vocab = vocabulary();
+    expect(chordSymbol(9, 'm7', null, { tonicPc: 9, mode: 'minor' })).toBe('A' + vocab.chords.m7.ascii);
+    expect(chordSymbol(11, 'm7b5', null, { tonicPc: 0, mode: 'major' })).toBe('Bm7b5');
+    // Every numeral quality is built from suffixes the vocabulary defines (m7b5 is 7 + b5).
+    const known = Object.keys(vocab.numerals.suffixes).sort((a, b) => b.length - a.length);
+    const composed = (q: string): boolean => q === '' || known.some((s) => q.startsWith(s) && composed(q.slice(s.length)));
+    for (const [kind, q] of Object.entries(QUALITY)) expect(composed(q), `${kind}: ${q}`).toBe(true);
+    expect(keyGuess({ tonicPc: 2, mode: 'dorian' }, 1, 'minor').name).toBe(`D ${vocab.modes.dorian.name}`);
+    expect(MODE_STEPS.harmonic_minor).toEqual(vocab.modes.harmonic_minor.intervals);
+    // Each mode's key signature is its parent major's: D dorian, E phrygian, F lydian, G mixolydian, B locrian → none.
+    for (const [pc, mode] of [[0, 'major'], [2, 'dorian'], [4, 'phrygian'], [5, 'lydian'], [7, 'mixolydian'], [9, 'minor'], [11, 'locrian'], [9, 'harmonic_minor']] as const)
+      expect(keySig({ tonicPc: pc, mode }).fifths, mode).toBe(0);
+    expect(keySig({ tonicPc: 9, mode: 'dorian' }).fifths).toBe(1); // A dorian: parent G major
   });
 });
