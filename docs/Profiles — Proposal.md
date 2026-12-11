@@ -2,7 +2,7 @@
 
 Dec 11, 2026 · Draft
 
-*The Profiles tool of Miditools: what Miditools knows about each MIDI device, and the home of the shared device data and formats. Built on MIDI Guide, extended only where it has nothing. Used by every Miditools tool and maybe by MIDAS in the future. Shared conventions: see* Miditools — Core and conventions.
+*The Profiles tool of Miditools: what Miditools knows about each MIDI device, and the home of the shared device data and formats. Built on MIDI Guide, extended only where it has nothing. Used by every Miditools tool. Shared conventions: see* Miditools — Core and conventions.
 
 ## 1. Summary
 
@@ -39,7 +39,7 @@ MIDI Guide's CSV columns, for reference:
 - Reuse MIDI Guide as it is; extend, don't fork.
 - Make "what does Miditools know about my synth" visible and testable in one screen.
 - Let users make profiles for their own gear and contribute them: CC data upstream to MIDI Guide, extensions to Miditools.
-- Keep the formats small, versioned and validated by JSON Schema, so Python (MIDAS) and TypeScript (Miditools) read them the same way.
+- Keep the formats small, versioned and validated by JSON Schema, so Python ( and TypeScript read them the same way.
 
 **Non-goals**
 
@@ -82,7 +82,7 @@ A built-in profile for any device without its own: the General MIDI drum map on 
 | Extension schema | JSON Schema for `.mtdevice` | CC0 |
 | Resolved profile schema | The merged view every tool reads | CC0 |
 | Vocabulary file | Scale and mode names with intervals (MusicXML names; aliases like *minor* = *aeolian*), Roman-numeral and accidental convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes | CC0 |
-| MIDAS export (later) | A resolved profile written as a MIDAS profile | follows the data: CC BY-SA |
+| MIDAS export (later) | A resolved profile written as a MIDAS profile | follows the data |
 | MIDNAM export (later) | Names for DAWs that read MIDNAM | follows the data |
 
 Licences per folder (*Core and conventions* §6): MIDI Guide data, extensions and overrides CC BY-SA 4.0; vocabulary, schemas and the General MIDI profile CC0; exporters (code) MIT.
@@ -157,5 +157,5 @@ Per *Core and conventions* §7. Facts always show their source and verification 
 ## 13. Open points
 
 - MIDNAM: confirm its current status and which DAWs read it before building the export.
-- Name clash: in MIDI 2.0, "Profile" means a standardized device behaviour (MIDI-CI). Keep "Profiles" for continuity with MIDAS, or rename if the tool goes public.
+- Name clash: in MIDI 2.0, "Profile" means a standardized device behaviour (MIDI-CI). Keep "Profiles", or rename if the tool goes public.
 - Whether to propose any extension fields upstream to MIDI Guide (for example voice ids or polyphony), so the extension shrinks over time.
