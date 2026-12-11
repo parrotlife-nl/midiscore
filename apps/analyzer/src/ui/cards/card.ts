@@ -1,5 +1,7 @@
 /** What every dashboard card declares (proposal §7, §10). The dashboard draws the frame; the card draws its body. */
 import type { Snapshot } from '../../engine';
+import type { Link } from '../link';
+import type { Marker } from '../markers';
 
 /** One view switch in a card header: an id, its options [value, label], and the default. */
 export interface ViewGroup {
@@ -22,6 +24,14 @@ export interface CardEnv {
   live: boolean;
   /** What a card says when there is nothing to show and nothing is running. */
   idle: string;
+  /** Point at something in the piano roll while a chord or step is hovered or focused; null lets go. */
+  setLink(link: Link | null): void;
+  /** Markers of this session, oldest first. */
+  markers: readonly Marker[];
+  /** The marker whose stored snapshot the dashboard shows, or null for the live (or session) result. */
+  viewing: number | null;
+  /** Show the dashboard and the roll as they were at this marker. */
+  openMarker(id: number): void;
 }
 
 export interface CardBody {
@@ -38,6 +48,8 @@ export interface CardModule {
   /** Grid size limits in columns × rows of the dashboard grid. */
   min: { w: number; h: number };
   max: { w: number; h: number };
+  /** Size when added from the library, if not its smallest. */
+  size?: { w: number; h: number };
   views: ViewGroup[];
   create(): CardBody;
 }
@@ -52,4 +64,14 @@ export function memo<T>(render: (data: T, views: Record<string, string>, env: Ca
     last = sig;
     render(data, views, env);
   };
+}
+
+/** Hovering or focusing `el` points the piano roll at `link` (proposal §10); leaving lets go. */
+export function pointsAt(el: HTMLElement | SVGElement, env: CardEnv, link: Link) {
+  const on = () => env.setLink(link);
+  const off = () => env.setLink(null);
+  el.addEventListener('pointerenter', on);
+  el.addEventListener('focus', on);
+  el.addEventListener('pointerleave', off);
+  el.addEventListener('blur', off);
 }

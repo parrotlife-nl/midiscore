@@ -40,6 +40,8 @@ const RECENT_CHORDS = 256;
 /** Clock figures over 'all' stop at this many pulses (about 17 minutes at 120 BPM) to keep the fit cheap. */
 const CLOCK_ALL_PULSES = 50000;
 const VELOCITY_BINS = 8;
+/** Bars of per-bar velocity kept per voice (the Velocity card's "over time" view). */
+const VELOCITY_BARS = 64;
 const ESTIMATE_EVERY_MS = 1000;
 const ESTIMATE_ONSETS = 800;
 /** Meter detection looks at the last 64 quarter notes (16 bars of 4/4), once per quarter note. */
@@ -754,7 +756,7 @@ export class AnalysisEngine {
         this.grooveSection(snap, bars, bpb * 4 * map.quarters(curBar), beatStarts(this.meter));
         this.repeatSection(snap, d, from, to, curBar, hBeat);
       }
-      this.channelSection(snap, bars, gridKnown ? Math.max(1, Math.min(to + 1, map.barPos(hBeat)) - from) : null);
+      this.channelSection(snap, bars, from, gridKnown ? Math.max(1, Math.min(to + 1, map.barPos(hBeat)) - from) : null);
       this.sectionCache = { key, notes: snap.notes, timing: snap.timing, groove: snap.groove, repeats: snap.repeats, channels: snap.channels };
     } else {
       const { notes, timing, groove, repeats, channels } = this.sectionCache;
@@ -980,10 +982,12 @@ export class AnalysisEngine {
     }
   }
 
-  private channelSection(snap: Snapshot, bars: Bar[], barsCovered: number | null): void {
+  private channelSection(snap: Snapshot, bars: Bar[], from: number, barsCovered: number | null): void {
     const acc = new Map<number, VoiceBar>();
-    for (const bar of bars) {
+    const perBar = new Map<number, { bar: number; mean: number }[]>();
+    for (const [i, bar] of bars.entries()) {
       for (const [v, vb] of bar.voices) {
+        if (vb.count) (perBar.get(v) ?? perBar.set(v, []).get(v)!).push({ bar: from + i + 1, mean: vb.velSum / vb.count });
         let a = acc.get(v);
         if (!a) acc.set(v, (a = { count: 0, velSum: 0, velSq: 0, velHist: new Array(VELOCITY_BINS).fill(0), low: 128, high: -1, poly: 0 }));
         a.count += vb.count;
@@ -1006,7 +1010,12 @@ export class AnalysisEngine {
           low: a.count ? a.low : null,
           high: a.count ? a.high : null,
           polyphony: a.poly,
-          velocity: { histogram: a.velHist, mean, sd: mean === null ? null : Math.sqrt(Math.max(0, a.velSq / a.count - mean * mean)) },
+          velocity: {
+            histogram: a.velHist,
+            mean,
+            sd: mean === null ? null : Math.sqrt(Math.max(0, a.velSq / a.count - mean * mean)),
+            perBar: (perBar.get(v) ?? []).slice(-VELOCITY_BARS),
+          },
         };
       });
   }

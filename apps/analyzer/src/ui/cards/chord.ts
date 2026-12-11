@@ -2,7 +2,7 @@
 import { h } from '@miditools/ui';
 import type { ChordEvent, Snapshot } from '../../engine';
 import { pretty, sureClass, waiting } from '../format';
-import { memo, type CardModule } from './card';
+import { memo, pointsAt, type CardModule } from './card';
 
 function label(c: ChordEvent, view: string): (HTMLElement | string)[] {
   const sym = pretty(c.symbol);
@@ -28,14 +28,21 @@ export const chordCard: CardModule = {
           el.append(h('div', { class: 'big dim' }, '–'), waiting(env.live ? 'Listening… a chord appears when two or more notes sound together.' : env.idle));
           return;
         }
-        el.append(h('div', { class: `big ${sureClass(now.confidence)}`, title: now.numeral ? `Roman numeral ${pretty(now.numeral)} in the current key.` : 'No key yet, so no Roman numeral.' }, ...label(now, views.show)));
+        const big = h('div', { class: `big ${sureClass(now.confidence)}`, title: now.numeral ? `Roman numeral ${pretty(now.numeral)} in the current key.` : 'No key yet, so no Roman numeral.' }, ...label(now, views.show));
+        pointsAt(big, env, { kind: 'bar', bar: now.bar });
+        el.append(big);
         const last = recent.slice(-4);
         if (last.length)
           el.append(
             h(
               'ol',
               { class: 'chords', 'aria-label': 'Last chords, oldest first' },
-              ...last.map((c) => h('li', { class: sureClass(c.confidence) }, h('span', { class: 'num dim' }, `${c.bar}:${c.beat}`), h('span', {}, ...label(c, views.show)))),
+              ...last.map((c) => {
+                // Focusable, so the keyboard can point at the chord's bar in the roll too.
+                const li = h('li', { class: `linkable ${sureClass(c.confidence)}`, tabindex: '0', title: `Bar ${c.bar}, beat ${c.beat}: hover or focus to show the bar in the piano roll.` }, h('span', { class: 'num dim' }, `${c.bar}:${c.beat}`), h('span', {}, ...label(c, views.show)));
+                pointsAt(li, env, { kind: 'bar', bar: c.bar });
+                return li;
+              }),
             ),
           );
       },
