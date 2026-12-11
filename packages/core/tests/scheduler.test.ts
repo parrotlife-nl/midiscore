@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { Scheduler, VirtualClock, workerTicks, type MidiOutputPort } from '../src/index';
+import { clockTicks, sampler, Scheduler, seededRandom, SimulatedOutput, VirtualClock, workerTicks, type MidiOutputPort, type TimerClock } from '../src/index';
 
 /** An output that records what it is handed: the clock time it was handed over, the bytes and the timestamp. */
 function recorder(clock: VirtualClock) {
@@ -151,7 +151,7 @@ describe('Scheduler', () => {
     expect(out.sent).toHaveLength(2);
   });
 
-  test('late refills send overdue events at once, without a timestamp, and count them', () => {
+  test('late refills send overdue events at once with their own timestamp, and count them', () => {
     const { clock, scheduler, out } = setup();
     let fired = false;
     // A tick source that never ticks: the page was frozen.
@@ -160,7 +160,7 @@ describe('Scheduler', () => {
     frozen.at(1510, (_t, late) => (fired = late));
     clock.advanceTo(1600);
     frozen.refill();
-    expect(out.sent).toEqual([{ at: 1600, data: [0x90, 60, 1], ts: undefined }]);
+    expect(out.sent).toEqual([{ at: 1600, data: [0x90, 60, 1], ts: 1500 }]);
     expect(fired).toBe(true);
     expect(frozen.stats).toMatchObject({ sent: 2, late: 2, maxLateMs: 100 });
     // Scheduling in the past is late too.
@@ -350,5 +350,59 @@ describe('tick sources', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('SimulatedOutput', () => {
+  test('delivers in time order even when its timer fires late', () => {
+    // A clock whose timers fire 150 ms late, in the order they were set: per-message timers would reorder.
+    let t = 0;
+    const timers: { at: number; fn: () => void }[] = [];
+    const late: TimerClock = { now: () => t, at: (at, fn) => (timers.push({ at: at + 150, fn }), () => {}) };
+    const got: number[] = [];
+    const out = new SimulatedOutput({ id: 'o', name: 'o', clock: late }, (_d, at) => got.push(at));
+    out.send([1], 30);
+    out.send([2], 10);
+    out.send([3], 20);
+    // Fire in the order set, not by time: a busy page runs late timers in whatever order they come due.
+    while (timers.length) {
+      const next = timers.shift()!;
+      t = Math.max(t, next.at);
+      next.fn();
+    }
+    expect(got).toEqual([10, 20, 30]);
+  });
+
+  test('a past timestamp goes out at once and keeps its time; clear() drops what waits', () => {
+    const clock = new VirtualClock(1000);
+    const got: [number, number][] = [];
+    const out = new SimulatedOutput({ id: 'o', name: 'o', clock }, (d, at) => got.push([d[0], at]));
+    out.send([1], 1200);
+    out.send([2], 900);
+    out.send([3]);
+    expect(got).toEqual([[2, 900], [3, 1000]]);
+    out.clear();
+    clock.advanceTo(2000);
+    expect(got).toHaveLength(2);
+  });
+});
+
+describe('lognormal and clockTicks', () => {
+  test('lognormal draws are positive with the configured median', () => {
+    const draw = sampler({ kind: 'lognormal', mu: Math.log(2), sigma: 0.3 }, seededRandom(5));
+    const xs = Array.from({ length: 4001 }, draw).sort((a, b) => a - b);
+    expect(xs[0]).toBeGreaterThan(0);
+    expect(xs[2000]).toBeCloseTo(2, 1);
+  });
+
+  test('clockTicks ticks on any TimerClock', () => {
+    const clock = new VirtualClock(0);
+    const ticks = clockTicks(clock);
+    let n = 0;
+    ticks.start(25, () => n++);
+    clock.advanceTo(100);
+    ticks.pause();
+    clock.advanceTo(200);
+    expect(n).toBe(4);
   });
 });
