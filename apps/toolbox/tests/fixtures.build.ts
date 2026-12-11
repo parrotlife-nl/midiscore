@@ -365,17 +365,22 @@ export const toolboxCases: Record<string, ToolboxCase> = {
   // hi-hat, 46 open hi-hat; no tambourine. TB-3: True Voice range 12–84, monophonic).
   'map-to-device-tr8s': {
     description: 'General MIDI drums to the TR-8S: shared sounds keep their notes, the electric snare (40) goes to the snare by the table change, the tambourine (54) has no TR-8S sound and stays, warned; the bass is not a drum track.',
-    step: { op: 'mapToDevice', device: 'tr8s', from: 'gm', overrides: '40=38' },
+    step: { op: 'mapToDevice', device: 'tr8s', from: 'gm', close: false, overrides: '40=38' },
     input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 42], [480, 60, 40], [720, 60, 46], [960, 60, 54]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] }),
     expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 42], [480, 60, 38], [720, 60, 46], [960, 60, 54]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] })],
     expect: { warnings: ['No sound on the TR-8S for 54 Tambourine: left as it was.'] },
   },
+  'map-to-device-tr8s-close': {
+    description: 'General MIDI drums to the TR-8S with closest sounds: electric snare 40 → snare 38, floor tom 41 → low tom 43, pedal hi-hat 44 → closed hi-hat 42, tambourine 54 → open hi-hat 46, cowbell 56 → rim shot 37; cabasa 69 has nothing close and stays, warned.',
+    step: { op: 'mapToDevice', device: 'tr8s', from: 'gm' },
+    input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 40], [480, 60, 41], [720, 60, 44], [960, 60, 54], [1200, 60, 56], [1440, 60, 69]], 9)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 38], [480, 60, 43], [720, 60, 42], [960, 60, 46], [1200, 60, 37], [1440, 60, 69]], 9)]] })],
+  },
   'fit-to-device-tb3': {
-    description: 'Fit a bass line to the TB-3: 100 folds down to 76 and 5 up to 17 (range 12–84), the chord at beat 2 keeps its top note 55; the drum track is not sent to the TB-3; no sequencer data, so timing stays.',
+    description: 'Fit a bass line to the TB-3: 100 folds down to 76 and 5 up to 17 (range 12–84), the chord at beat 2 keeps its top note 55; the drum track is not sent to the TB-3; every note starts on a 16th and the part is one bar, so timing stays with or without sequencer data.',
     step: { op: 'fitToDevice', device: 'tb3', only: 'all' },
     input: () => smf({ tracks: [conductor(), [name('Bass'), ...notes([[0, 240, 100], [480, 240, 48], [480, 240, 52], [480, 240, 55], [960, 240, 5], [1440, 240, 40]], 0)], [name('Drums'), ...notes(drums, 9)]] }),
     expected: () => [smf({ tracks: [conductor(), [name('Bass'), ...notes([[0, 240, 76], [480, 240, 55], [960, 240, 17], [1440, 240, 40]], 0)], [name('Drums'), ...notes(drums, 9)]] })],
-    expect: { warnings: ['No sequencer data for this device: step grid and pattern length were left as they are.'] },
   },
 };
 

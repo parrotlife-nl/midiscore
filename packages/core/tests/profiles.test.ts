@@ -80,6 +80,11 @@ describe('profile files validate against their schemas', () => {
     expect(all.map((p) => p.id).sort()).toEqual(['deluge', 'gm', 'mbase11', 'tb3', 'tr8', 'tr8s', 'virus', 'volcafm', 'xd']);
   });
 
+  test('a vocabulary of another schema version is refused', () => {
+    const v = JSON.parse(read(join(PROFILES, 'vocabulary/vocabulary.json')));
+    expect(() => validateVocabulary({ ...v, schemaVersion: 1 })).toThrow(/schema version 1; this version of Miditools reads version 2 only/);
+  });
+
   test('the vocabulary is valid', () => {
     expect(() => validateVocabulary(JSON.parse(read(join(PROFILES, 'vocabulary/vocabulary.json'))))).not.toThrow();
   });
@@ -426,29 +431,104 @@ describe('closestVoice', () => {
   const gm = generalMidi();
   const without = (...ids: string[]) => ({ ...gm, voices: Object.fromEntries(Object.entries(gm.voices).filter(([id]) => !ids.includes(id))) });
 
-  test('a voice the device has is itself; missing ones fall back along the vocabulary chain', () => {
+  test('a voice the device has is itself', () => {
     expect(closestVoice(gm, 'snare_electric')).toBe('snare_electric');
-    const small = without('snare_electric', 'hihat_pedal', 'tom_low', 'tom_floor');
-    expect(closestVoice(small, 'snare_electric')).toBe('snare');
-    expect(closestVoice(small, 'hihat_pedal')).toBe('hihat_closed');
-    expect(closestVoice(small, 'tom_floor')).toBe('tom_mid');
+    expect(closestVoice(gm, 'hihat_closed')).toBe('hihat_closed');
   });
 
-  test('an _alt voice falls back to its primary voice; nothing on the chain gives null', () => {
+  test('closed hi-hat: pedal first, then open', () => {
+    expect(closestVoice(without('hihat_closed'), 'hihat_closed')).toBe('hihat_pedal');
+    expect(closestVoice(without('hihat_closed', 'hihat_pedal'), 'hihat_closed')).toBe('hihat_open');
+    expect(closestVoice(without('hihat_closed', 'hihat_pedal', 'hihat_open'), 'hihat_closed')).toBeNull();
+  });
+
+  test('clap and the other snare sounds fall back to the snare', () => {
+    const small = without('clap', 'snare_electric', 'rimshot');
+    expect(closestVoice(small, 'clap')).toBe('snare');
+    expect(closestVoice(small, 'snare_electric')).toBe('snare');
+    expect(closestVoice(small, 'rimshot')).toBe('snare');
+  });
+
+  test('toms try their neighbours in order', () => {
+    expect(closestVoice(without('tom_hi'), 'tom_hi')).toBe('tom_mid');
+    expect(closestVoice(without('tom_hi', 'tom_mid'), 'tom_hi')).toBe('tom_low');
+    expect(closestVoice(without('tom_low'), 'tom_low')).toBe('tom_floor');
+    expect(closestVoice(without('tom_low', 'tom_floor'), 'tom_low')).toBe('tom_mid');
+  });
+
+  test('one hop only: a stand-in\'s own stand-ins are never tried', () => {
+    // clave → rimshot; rimshot → snare must not carry a clave onto the snare.
+    expect(closestVoice(without('clave', 'rimshot'), 'clave')).toBeNull();
+    expect(closestVoice(without('conga_low', 'tom_low'), 'conga_low')).toBeNull();
+  });
+
+  test('an _alt voice falls back to its primary voice; unknown or unmatched gives null', () => {
     expect(closestVoice(gm, 'kick_alt')).toBe('kick');
     expect(closestVoice(without('kick'), 'kick')).toBeNull();
     expect(closestVoice(gm, 'no_such_voice')).toBeNull();
   });
 
-  test('every fallback names another drum voice and every chain ends', () => {
+  test('every stand-in names another drum voice of the same family', () => {
+    // Written out by hand: the role each voice plays in a part. A stand-in keeps that role.
+    const FAMILY: Record<string, string> = {
+      kick: 'kick',
+      snare: 'snare', snare_electric: 'snare', rimshot: 'snare', clap: 'snare', clave: 'snare', cowbell: 'snare',
+      tom_floor: 'tom', tom_low: 'tom', tom_mid: 'tom', tom_hi: 'tom', conga_hi: 'tom', conga_low: 'tom',
+      hihat_closed: 'hihat', hihat_pedal: 'hihat', hihat_open: 'hihat', tambourine: 'hihat', maracas: 'hihat',
+      crash: 'cymbal', ride: 'cymbal', ride_bell: 'cymbal', china: 'cymbal', splash: 'cymbal',
+    };
     const drums = vocabulary().voices.drums;
-    for (const id of Object.keys(drums)) {
-      const seen = new Set<string>();
-      for (let at: string | undefined = id; at; at = drums[at].fallback) {
-        expect(seen.has(at), `loop from ${id}`).toBe(false);
-        expect(drums[at], `${at} from ${id}`).toBeDefined();
-        seen.add(at);
+    for (const [id, d] of Object.entries(drums)) {
+      for (const to of d.fallback ?? []) {
+        expect(to, id).not.toBe(id);
+        expect(drums[to], `${to} from ${id}`).toBeDefined();
+        expect(FAMILY[to], `${id} → ${to}`).toBeDefined();
+        expect(FAMILY[to], `${id} → ${to}`).toBe(FAMILY[id]);
       }
     }
+  });
+
+  test('the stand-ins are the decided table (Toolbox #11)', () => {
+    const table = Object.fromEntries(Object.entries(vocabulary().voices.drums).flatMap(([id, d]) => (d.fallback ? [[id, d.fallback]] : [])));
+    expect(table).toEqual({
+      snare_electric: ['snare'], rimshot: ['snare'], clap: ['snare'],
+      tom_floor: ['tom_low', 'tom_mid'], tom_low: ['tom_floor', 'tom_mid'], tom_mid: ['tom_low', 'tom_hi'], tom_hi: ['tom_mid', 'tom_low'],
+      hihat_closed: ['hihat_pedal', 'hihat_open'], hihat_pedal: ['hihat_closed'],
+      china: ['crash'], splash: ['crash'], ride_bell: ['ride', 'crash'], ride: ['crash'], crash: ['ride'],
+      tambourine: ['hihat_open'], maracas: ['hihat_closed'],
+      conga_hi: ['tom_hi'], conga_low: ['tom_low'], clave: ['rimshot'], cowbell: ['rimshot'],
+    });
+  });
+});
+
+describe('numerals per chord kind', () => {
+  test('every suffix is built from the vocabulary numeral suffixes; minor and diminished kinds are lower case', () => {
+    const v = vocabulary();
+    const known = Object.keys(v.numerals.suffixes).sort((a, b) => b.length - a.length);
+    const composed = (s: string): boolean => s === '' || known.some((k) => s.startsWith(k) && composed(s.slice(k.length)));
+    for (const [kind, c] of Object.entries(v.chords)) {
+      expect(composed(c.numeral.suffix), kind).toBe(true);
+      // A minor third and no major third makes a lower-case numeral (vocabulary numerals.case).
+      expect(c.numeral.case, kind).toBe(c.intervals.includes(3) && !c.intervals.includes(4) ? 'lower' : 'upper');
+    }
+    // Written out by hand: the numeral each kind takes, as Analyzer printed them (vii7b5, viio7, V7, IVmaj7).
+    const expected: Record<string, { case: 'upper' | 'lower'; suffix: string }> = {
+      maj: { case: 'upper', suffix: '' },
+      min: { case: 'lower', suffix: '' },
+      dim: { case: 'lower', suffix: 'o' },
+      aug: { case: 'upper', suffix: '+' },
+      sus2: { case: 'upper', suffix: 'sus2' },
+      sus4: { case: 'upper', suffix: 'sus4' },
+      '6': { case: 'upper', suffix: '6' },
+      m6: { case: 'lower', suffix: '6' },
+      '7': { case: 'upper', suffix: '7' },
+      maj7: { case: 'upper', suffix: 'maj7' },
+      m7: { case: 'lower', suffix: '7' },
+      m7b5: { case: 'lower', suffix: '7b5' },
+      dim7: { case: 'lower', suffix: 'o7' },
+      add9: { case: 'upper', suffix: 'add9' },
+      '9': { case: 'upper', suffix: '9' },
+    };
+    expect(Object.fromEntries(Object.entries(v.chords).map(([k, c]) => [k, c.numeral]))).toEqual(expected);
   });
 });

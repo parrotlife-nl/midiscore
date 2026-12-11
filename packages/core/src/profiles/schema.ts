@@ -11,6 +11,7 @@ import indexSchema from '../../../../profiles/schemas/device-profile-index.schem
 import vocabularySchema from '../../../../profiles/schemas/vocabulary.schema.json';
 import mtprojSchema from '../../../../profiles/schemas/mtproj.schema.json';
 import mtrunSchema from '../../../../profiles/schemas/mtrun.schema.json';
+import shelfSchema from '../../../../profiles/schemas/shelf.schema.json';
 
 type Schema = Record<string, unknown>;
 
@@ -22,6 +23,7 @@ const SCHEMAS: Record<string, Schema> = {
   'device-profile-index.schema.json': indexSchema,
   'mtproj.schema.json': mtprojSchema,
   'mtrun.schema.json': mtrunSchema,
+  'shelf.schema.json': shelfSchema,
 };
 
 const ANNOTATIONS = new Set(['$schema', '$id', '$defs', 'title', 'description', 'default', 'examples']);
@@ -152,7 +154,10 @@ export function checkEnvelope(value: unknown, kinds: string[], version: number, 
 
 /** Envelope, then the full schema; throws ProfileError listing every problem. */
 export function validateFile<T>(value: unknown, file: string, kinds: string[], what: string): T {
-  checkEnvelope(value, kinds, 1, what);
+  // The schema is the one place a file's version is written down.
+  const version = (SCHEMAS[file]?.properties as { schemaVersion?: { const?: number } } | undefined)?.schemaVersion?.const;
+  if (version === undefined) throw new Error(`${file} names no schemaVersion const`);
+  checkEnvelope(value, kinds, version, what);
   const problems = schemaProblems(value, file);
   if (problems.length) throw new ProfileError(`${what} does not match ${file}`, problems);
   return value as T;

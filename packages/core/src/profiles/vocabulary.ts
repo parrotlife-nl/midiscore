@@ -20,6 +20,8 @@ export interface ChordSuffix {
   ascii: string;
   standard: string;
   jazz: string;
+  /** How a Roman numeral writes this kind: case, and a suffix built from numerals.suffixes (m7b5 → vii7b5). */
+  numeral: { case: 'upper' | 'lower'; suffix: string };
   /** Other suffixes accepted when a symbol is typed or read. */
   aliases?: string[];
 }
@@ -33,7 +35,7 @@ export interface SwingPreset {
 export interface Vocabulary {
   app: 'miditools';
   kind: 'vocabulary';
-  schemaVersion: 1;
+  schemaVersion: 2;
   modes: Record<ModeId, VocabularyMode>;
   numerals: {
     degrees: string[];
@@ -47,7 +49,7 @@ export interface Vocabulary {
   swing: { match_tolerance_pct: number; presets: SwingPreset[] };
   voices: {
     alt_suffix: string;
-    drums: Record<string, { name: string; gm_note: number; fallback?: string }>;
+    drums: Record<string, { name: string; gm_note: number; fallback?: string[] }>;
     melodic: Record<string, { name: string }>;
   };
 }

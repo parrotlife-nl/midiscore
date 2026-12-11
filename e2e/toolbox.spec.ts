@@ -365,8 +365,12 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   const form = page.getByRole('region', { name: 'Map to device options' });
   const table = form.getByRole('table', { name: 'Drum mapping' });
   await expect(table.getByRole('row')).toHaveCount(4); // header, 36, 40, 42
-  await table.getByLabel('On the TR-8S for 40 Electric snare').selectOption({ label: '38 Snare drum' });
-  await expect(form.getByRole('textbox')).toHaveValue('40=38');
+  // The TR-8S has no electric snare: the closest sound, its snare, is chosen and marked.
+  const snare = table.getByLabel('On the TR-8S for 40 Electric snare');
+  await expect(snare).toHaveValue('38');
+  await expect(table.getByRole('row', { name: /40 Electric snare/ })).toContainText('closest');
+  await snare.selectOption({ label: '39 Hand clap' });
+  await expect(form.getByRole('textbox')).toHaveValue('40=39');
   await expect(page.getByRole('status', { name: 'Preview' })).toContainText('2 drum notes mapped from General MIDI to the TR-8S');
   await table.scrollIntoViewIfNeeded();
   await page.screenshot({ path: process.env.TOOLBOX_DEVICE_SHOT || 'test-results/toolbox-device.png' });

@@ -8,6 +8,7 @@ export * from './model/fraction';
 export * from './model/music';
 export * from './files/midifile';
 export * from './files/midiwrite';
+export * from './files/smf/index';
 export * from './timeline/timing';
 export * from './timeline/bars';
 export * from './timeline/tempo';
@@ -18,6 +19,8 @@ export * from './sound/synth';
 export * from './sound/metronome';
 export * from './storage/download';
 export * from './storage/store';
+// The shared shelf of MIDI files (§4.7).
+export * from './shelf/index';
 // Statistics, verdicts and precision (foundation F2).
 export * from './stats/index';
 export * from './verdicts/index';

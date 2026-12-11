@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import type { Connect, Plugin } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
+import { isolationHeaders } from './scripts/isolation';
 
 /** Topic worktrees live in .worktrees/ inside the repository: whole checkouts no tool may scan or watch. */
 export const WORKTREES = '**/.worktrees/**';
@@ -68,21 +69,18 @@ const pages: Plugin = {
 };
 
 // Production gets these headers from public/_headers; this mirrors them for dev and preview.
-const isolateSpike: Connect.NextHandleFunction = (req, res, next) => {
-  if (req.url?.startsWith('/spike/isolated')) {
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-  }
+const isolate: Connect.NextHandleFunction = (req, res, next) => {
+  for (const [name, value] of Object.entries(isolationHeaders(req.url ?? '/'))) res.setHeader(name, value);
   next();
 };
 
-const spikeIsolation: Plugin = {
-  name: 'spike-isolation',
+const isolation: Plugin = {
+  name: 'cross-origin-isolation',
   configureServer(server) {
-    server.middlewares.use(isolateSpike);
+    server.middlewares.use(isolate);
   },
   configurePreviewServer(server) {
-    server.middlewares.use(isolateSpike);
+    server.middlewares.use(isolate);
   },
 };
 
@@ -120,7 +118,7 @@ export default defineConfig({
   // Absolute base: pages sit at different depths (/ and /score/) and share one assets folder.
   base: '/',
   appType: 'mpa',
-  plugins: [pages, spikeIsolation, profiles],
+  plugins: [pages, isolation, profiles],
   resolve: { alias: dirs('./packages').map(alias) },
   server: { watch: { ignored: [WORKTREES] } },
   // Vite crawls every .html under the root for dependencies by default; the pages are the only entries.

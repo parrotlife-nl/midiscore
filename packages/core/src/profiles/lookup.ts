@@ -65,21 +65,17 @@ export function voiceForNote(p: DeviceProfile, note: number): string | null {
 }
 
 /**
- * The voice on this device closest to `id`: the voice itself, else (for kick_alt) its primary voice, else the first
- * voice the device has along the vocabulary's fallback chain (snare_electric → snare, hihat_pedal → hihat_closed).
- * Null when nothing on the chain exists here; mapping between devices then needs the user's own table.
+ * The voice on this device closest to `id`: the voice itself, else (for an _alt voice) its primary voice, else the
+ * first of the vocabulary's `fallback` voices the device has (hihat_closed → hihat_pedal, then hihat_open). One hop:
+ * a stand-in's own stand-ins are never tried, so a voice never leaves its family (clave → rimshot, never snare).
+ * Null when none exists here; the voice is then left unmapped and reported.
  */
 export function closestVoice(p: DeviceProfile, id: string): string | null {
-  const drums = vocabulary().voices.drums;
+  if (p.voices[id]) return id;
   const alt = vocabulary().voices.alt_suffix;
-  let at: string | undefined = id.endsWith(alt) && !p.voices[id] ? id.slice(0, -alt.length) : id;
-  const seen = new Set<string>();
-  while (at && !seen.has(at)) {
-    if (p.voices[at]) return at;
-    seen.add(at);
-    at = drums[at]?.fallback;
-  }
-  return null;
+  const base = id.endsWith(alt) ? id.slice(0, -alt.length) : id;
+  if (p.voices[base]) return base;
+  return vocabulary().voices.drums[base]?.fallback?.find((v) => p.voices[v]) ?? null;
 }
 
 /** Display name of a note on this device: its voice, else its MIDI Guide note row (General MIDI's drum map), else null. */

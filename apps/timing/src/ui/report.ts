@@ -174,6 +174,50 @@ export function chartTable(spec: ChartSpec): HTMLTableElement {
 const kvTable = (rows: [string, string][], caption: string) =>
   h('table', { class: 'data kv-table' }, h('caption', {}, caption), h('tbody', {}, ...rows.map(([k, v]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', { class: 'num' }, v)))));
 
+const TRANSPORT_NAMES = { start: 'Start', stop: 'Stop', continue: 'Continue' } as const;
+
+/** Seconds since the first pulse, to the millisecond: "12.345 s", negative before it; never "-0.000". */
+function seconds(t: number): string {
+  const s = (t / 1000).toFixed(3);
+  return `${Number(s) === 0 ? (0).toFixed(3) : s} s`;
+}
+
+/**
+ * A clock run's details beyond the numbers (Timing §6.1): the tempo per 10 s window with how far it moved,
+ * and every Start, Stop and Continue with its time.
+ */
+export function clockDetails(run: Run): HTMLElement[] {
+  const r = run.result;
+  if (r.test !== 'clock-stability' && r.test !== 'own-clock') return [];
+  const out: HTMLElement[] = [];
+  const w = r.tempoWindows;
+  if (w.length) {
+    out.push(kvTable(w.map(([t, bpm]) => [`from ${clockTime(t)}`, `${bpm.toFixed(3)} BPM`]), 'Tempo per 10 s window'));
+    if (w.length > 1) {
+      const first = w[0]![1];
+      const last = w[w.length - 1]![1];
+      const ppm = ((last - first) / first) * 1e6;
+      out.push(
+        h(
+          'p',
+          { class: 'dim small drift-line' },
+          `Drift: from ${first.toFixed(3)} to ${last.toFixed(3)} BPM between the first and the last window (${ppm >= 0 ? '+' : ''}${ppm.toFixed(0)} ppm).`,
+        ),
+      );
+    }
+  }
+  if (run.raw?.kind === 'clock') {
+    const t0 = run.raw.pulses[0] ?? 0;
+    const log = run.raw.transport;
+    out.push(
+      log.length
+        ? kvTable(log.map((e) => [TRANSPORT_NAMES[e.type], seconds(e.t - t0)]), 'Start, Stop and Continue (time since the first pulse)')
+        : h('p', { class: 'dim small transport-none' }, 'No Start, Stop or Continue came in during the run.'),
+    );
+  }
+  return out;
+}
+
 export interface ReportActions {
   runAgain?(): void;
   /** Open compare with this run picked. */
@@ -254,6 +298,7 @@ export function reportCard(run: Run, actions: ReportActions): { el: HTMLElement;
       h('summary', {}, 'Details'),
       spec ? chartTable(spec) : null,
       kvTable(more, 'Other numbers'),
+      ...clockDetails(run),
       parts,
     ),
     h('dl', { class: 'meta' }, ...meta.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),

@@ -9,7 +9,7 @@
   "properties": {
     "app": { "const": "miditools" },
     "kind": { "const": "vocabulary" },
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "const": 2 },
     "modes": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/id" },
@@ -56,13 +56,23 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["intervals", "ascii", "standard", "jazz"],
+        "required": ["intervals", "ascii", "standard", "jazz", "numeral"],
         "additionalProperties": false,
         "properties": {
           "intervals": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 23 }, "minItems": 3 },
           "ascii": { "type": "string", "description": "Suffix in files and fixtures (Am7, Bm7b5)." },
           "standard": { "type": "string", "description": "Suffix shown in the standard chord style." },
           "jazz": { "type": "string", "description": "Suffix shown in the jazz chord style." },
+          "numeral": {
+            "type": "object",
+            "required": ["case", "suffix"],
+            "additionalProperties": false,
+            "description": "How a Roman numeral writes this chord kind: upper or lower case, and its suffix built from numerals.suffixes (m7b5: lower, 7b5 as in vii7b5).",
+            "properties": {
+              "case": { "enum": ["upper", "lower"] },
+              "suffix": { "type": "string" }
+            }
+          },
           "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Other suffixes accepted when a chord symbol is typed or read (M7, ma7, dom7)." }
         }
       }
@@ -104,7 +114,7 @@
             "properties": {
               "name": { "type": "string" },
               "gm_note": { "type": "integer", "minimum": 35, "maximum": 81 },
-              "fallback": { "$ref": "#/$defs/id", "description": "The closest other voice, used when a device lacks this one (snare_electric: snare). Followed in a chain; it must name another drum voice and never loop." }
+              "fallback": { "type": "array", "items": { "$ref": "#/$defs/id" }, "description": "Voices that may stand in when a device lacks this one, nearest first; the first the device has wins. One hop only, never followed further, and always in the same family (a cabasa left unmapped beats a cabasa played as a tom)." }
             }
           }
         },
