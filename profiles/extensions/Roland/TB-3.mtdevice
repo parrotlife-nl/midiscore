@@ -42,7 +42,7 @@
     { "about": "engine, voices", "source": "MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10", "status": "documentation" },
     { "about": "engine.clock_sync, timing.follow_clock, slide as legato", "source": "MIDAS, checked on the unit", "status": "hardware" },
     { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "sequencer", "source": "Roland TB-3 Owner's Manual: What is a pattern, Advanced Step Functions, triplet grid", "status": "documentation" }
+    { "about": "sequencer", "source": "Roland TB-3 Owner's Manual (static.roland.com/assets/media/pdf/TB-3_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a pattern?' (64 patterns, 8 patterns x 8 banks), 'What is step?' (16 steps, changeable in the range 1-32), 'Selecting a triplet grid' (off: 16th note, on: 8th-note triplet)", "status": "documentation" }
   ],
   "notes": [
     "Monophonic (mode 4, omni off, mono). It recognizes notes 12 to 108; note_range is the True Voice range C0 to C6, the pitches that really sound.",

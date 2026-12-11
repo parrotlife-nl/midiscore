@@ -72,11 +72,11 @@
     { "about": "voices, engine (polyphony, cc_types, velocity_response)", "source": "MIDAS device profile tr8s.json, from the TR-8S MIDI Implementation Chart (eng02)", "status": "documentation" },
     { "about": "engine.clock_sync, timing", "source": "MIDAS, checked on the unit", "status": "hardware" },
     { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
-    { "about": "sequencer", "source": "Roland TR-8S Reference Manual (eng04): pp. 9, 11, 17 (128 patterns in 8 banks, last step per variation, Scale)", "status": "documentation" }
+    { "about": "sequencer", "source": "Roland TR-8S Reference Manual eng04 (static.roland.com/assets/media/pdf/TR-8S_Reference_eng04_W.pdf): p. 9 What Is a PATTERN (128 patterns, 16 x 8 banks, variations A-H), p. 11 Changing the Length of the Variation (last step with pads 1-16, per variation; selected variations play once each, A to H), p. 17 PTN SETTING Scale (8th (T), 16th (T), 16th, 32nd)", "status": "documentation" }
   ],
   "notes": [
     "Polyphony 11 = the 11 instruments; an _alt voice plays the instrument's alternate sound and shares its controls.",
     "TODO: SysEx model id and Identity Reply (TR-8S MIDI Implementation).",
-    "Pattern steps are per variation: a pattern has variations A–H of 1–16 steps each, which can play in succession (up to 128 steps)."
+    "pattern_steps is per variation, on purpose: each of the variations A–H has its own last step (1–16). Selected variations play once each in order A to H, so one pattern can run up to 8 x 16 = 128 steps; that is a chain of variations, not a longer step range. A track's own Last Step (p. 12) overrides the variation's."
   ]
 }
