@@ -3,39 +3,241 @@
   "title": "Miditools fixture expected values (<case>.expected.json)",
   "description": "Expected values for one test case. Each tool reads the keys it knows under `expect` and adds its own; a number that is measured carries a tolerance or a range.",
   "type": "object",
-  "required": ["case", "description", "source", "expect"],
+  "required": [
+    "case",
+    "description",
+    "source",
+    "expect"
+  ],
   "additionalProperties": false,
   "properties": {
-    "case": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Equals the file name without extension." },
-    "description": { "type": "string", "minLength": 1 },
-    "source": { "type": "string", "minLength": 1, "description": "Where the case comes from, e.g. \"midas#249\" or \"generated\" (tests/fixtures/build.ts)." },
+    "case": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "Equals the file name without extension."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Where the case comes from, e.g. \"midas#249\" or \"generated\" (tests/fixtures/build.ts)."
+    },
     "expect": {
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": { "$ref": "#/$defs/value" }
+      "additionalProperties": {
+        "$ref": "#/$defs/value"
+      },
+      "properties": {
+        "swing_grid": {
+          "description": "Pair size the swing applies to: one value, or one per voice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/swingGrid"
+            },
+            {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "$ref": "#/$defs/swingGrid"
+              }
+            }
+          ]
+        },
+        "meter_grouping": {
+          "description": "Intended beat grouping, e.g. [2, 2, 3] for 7/8.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "sections": {
+          "description": "Bar ranges, 1-based and inclusive; tools add their own keys per section.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to"
+            ],
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "chords": {
+          "description": "Every chord change, on any beat.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "bar",
+              "beat",
+              "symbol"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "bar": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "beat": {
+                "type": "number",
+                "minimum": 1
+              },
+              "symbol": {
+                "type": "string",
+                "pattern": "^[A-G][#b]?[A-Za-z0-9#b()+]*(/[A-G][#b]?)?$",
+                "description": "ASCII, shortest common spelling: Am7, Cmaj7, C/E, Bdim, Bm7b5."
+              },
+              "numeral": {
+                "type": "string",
+                "pattern": "^[b#]?(i|ii|iii|iv|v|vi|vii|I|II|III|IV|V|VI|VII)(maj7|maj9|o7|o|\\+|sus2|sus4|add9|6|7|9|11|13|b5|#5|b9|#9|#11|b13)*(/[b#]?(i|ii|iii|iv|v|vi|vii|I|II|III|IV|V|VI|VII))?$",
+                "description": "Case marks quality (i7 = minor seventh, no m), o = diminished, accidentals ASCII b/# (bVII)."
+              }
+            }
+          }
+        },
+        "ghost_velocity_lt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 127
+        },
+        "accent_velocity_gte": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 127
+        },
+        "ghosts": {
+          "description": "Count per voice of notes below ghost_velocity_lt.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "$ref": "#/$defs/value"
+              }
+            }
+          ]
+        },
+        "accents": {
+          "description": "Count per voice of notes at or above accent_velocity_gte.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/value"
+            },
+            {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "$ref": "#/$defs/value"
+              }
+            }
+          ]
+        }
+      }
     },
-    "notes": { "type": "string" }
+    "notes": {
+      "type": "string"
+    }
   },
   "$defs": {
     "value": {
       "anyOf": [
-        { "$ref": "#/$defs/tolerance" },
-        { "$ref": "#/$defs/range" },
-        { "type": ["string", "number", "boolean", "null", "array"] },
-        { "type": "object", "not": { "anyOf": [{ "required": ["value"] }, { "required": ["tolerance"] }, { "required": ["min"] }, { "required": ["max"] }] } }
+        {
+          "$ref": "#/$defs/tolerance"
+        },
+        {
+          "$ref": "#/$defs/range"
+        },
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null",
+            "array"
+          ]
+        },
+        {
+          "type": "object",
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "value"
+                ]
+              },
+              {
+                "required": [
+                  "tolerance"
+                ]
+              },
+              {
+                "required": [
+                  "min"
+                ]
+              },
+              {
+                "required": [
+                  "max"
+                ]
+              }
+            ]
+          }
+        }
       ]
     },
     "tolerance": {
       "type": "object",
-      "required": ["value", "tolerance"],
+      "required": [
+        "value",
+        "tolerance"
+      ],
       "additionalProperties": false,
-      "properties": { "value": { "type": "number" }, "tolerance": { "type": "number", "minimum": 0 } }
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     },
     "range": {
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "properties": { "min": { "type": "number" }, "max": { "type": "number" } }
+      "properties": {
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      }
+    },
+    "swingGrid": {
+      "type": "string",
+      "enum": [
+        "8th",
+        "16th"
+      ]
     }
   }
 }

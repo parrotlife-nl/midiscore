@@ -35,7 +35,7 @@ const schema = JSON.parse(readFileSync(join(ROOT, 'expected.schema.json'), 'utf8
 
 /** Just the JSON Schema keywords expected.schema.json uses; an unknown keyword fails so the two can't drift apart. */
 function validate(v: unknown, s: Schema, path = '$'): string[] {
-  const KNOWN = ['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'required', 'properties', 'additionalProperties', 'minProperties', 'anyOf', 'not', 'pattern', 'minLength', 'minimum'];
+  const KNOWN = ['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'required', 'properties', 'additionalProperties', 'minProperties', 'anyOf', 'not', 'pattern', 'minLength', 'minimum', 'maximum', 'items', 'enum'];
   const unknown = Object.keys(s).filter((k) => !KNOWN.includes(k));
   if (unknown.length) return [`${path}: validator does not know ${unknown.join(', ')}`];
   if (typeof s.$ref === 'string') return validate(v, (schema.$defs as Record<string, Schema>)[s.$ref.replace('#/$defs/', '')], path);
@@ -51,6 +51,9 @@ function validate(v: unknown, s: Schema, path = '$'): string[] {
     if (typeof s.pattern === 'string' && !new RegExp(s.pattern).test(v)) errs.push(`${path}: does not match ${s.pattern}`);
   }
   if (typeof v === 'number' && typeof s.minimum === 'number' && v < s.minimum) errs.push(`${path}: below ${s.minimum}`);
+  if (typeof v === 'number' && typeof s.maximum === 'number' && v > s.maximum) errs.push(`${path}: above ${s.maximum}`);
+  if (Array.isArray(s.enum) && !s.enum.includes(v)) errs.push(`${path}: not one of ${s.enum.join(', ')}`);
+  if (Array.isArray(v) && s.items) v.forEach((x, i) => errs.push(...validate(x, s.items as Schema, `${path}[${i}]`)));
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     const o = v as Record<string, unknown>;
     for (const k of (s.required as string[] | undefined) ?? []) if (!(k in o)) errs.push(`${path}: missing ${k}`);
@@ -95,6 +98,24 @@ describe('fixture convention (Core spec §5.5)', () => {
     expect(validate({ case: 'X Y', description: 'd', source: 'generated', expect: { a: 1 } }, schema)).not.toEqual([]);
     expect(validate({ case: 'x', description: 'd', source: 'generated', expect: {} }, schema)).not.toEqual([]);
     expect(validate({ case: 'x', description: 'd', source: 'generated', expect: { a: { min: 1 }, b: { tonic: 'C' }, c: [1] } }, schema)).toEqual([]);
+  });
+  test('the validator knows the shared MIDAS keys (#9)', () => {
+    const doc = (expect: Record<string, unknown>) => ({ case: 'x', description: 'd', source: 'midas#249', expect });
+    const ok = doc({
+      swing_grid: { hats: '16th', bass: '8th' },
+      meter: '7/8',
+      meter_grouping: [2, 2, 3],
+      sections: [{ from: 1, to: 8, key: { tonic: 'D', mode: 'dorian' } }],
+      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
+      ghost_velocity_lt: 40,
+      accent_velocity_gte: 100,
+      ghosts: { snare: 6 },
+      accents: { snare: { value: 4, tolerance: 0 } },
+      offset_ms: { value: -10, tolerance: 2 },
+    });
+    expect(validate(ok, schema)).toEqual([]);
+    for (const bad of [{ swing_grid: '32nd' }, { meter_grouping: [2, 0] }, { sections: [{ from: 1 }] }, { chords: [{ bar: 1, beat: 1, symbol: 'A♭m' }] }, { chords: [{ bar: 1, beat: 1, symbol: 'Am', numeral: 'im' }] }, { ghost_velocity_lt: 200 }])
+      expect(validate(doc(bad), schema), JSON.stringify(bad)).not.toEqual([]);
   });
 });
 
