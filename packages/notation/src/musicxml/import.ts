@@ -57,16 +57,21 @@ export function importMusicXml(xml: string): ScoreModel {
   const xmlParts = kids(root, 'part');
   xmlParts.forEach((xp, pi) => {
     const info = partInfo.get(xp.getAttribute('id')!)!;
-    const clefs: Part['staves'][0]['clefs'] = [];
-    const sms: StaffMeasure[] = [];
+    // One list of clefs and bars per staff; a part with <staves>2</staves> is a grand staff.
+    const clefs: Part['staves'][0]['clefs'][] = [[]];
+    const sms: StaffMeasure[][] = [[]];
+    const staffOf = (el: Element | null, attr?: string) => Math.max(0, Number((attr ? el?.getAttribute(attr) : txt(el, 'staff')) ?? 1) - 1);
+    const smAt = (k: number, mi: number) => {
+      for (let i = sms.length; i <= k; i++) (sms[i] = []), (clefs[i] = []);
+      return (sms[k][mi] ??= { voices: [{ events: [] }] });
+    };
     let drum = false;
     const slurOpen = new Map<string, string>();
-    let pendingWedge: { mi: number; at: number; form: 'cres' | 'dim' } | null = null;
+    let pendingWedge: { k: number; mi: number; at: number; form: 'cres' | 'dim' } | null = null;
     let meter = { count: 4, unit: 4 };
     kids(xp, 'measure').forEach((xm, mi) => {
       if (pi === 0) measures[mi] = { meter };
-      const sm: StaffMeasure = { voices: [{ events: [] }] };
-      sms.push(sm);
+      smAt(0, mi);
       let pos = 0;
       let last: Event | null = null;
       for (const el of Array.from(xm.children)) {
@@ -81,11 +86,14 @@ export function importMusicXml(xml: string): ScoreModel {
               meter = { count: Number(txt(time, 'beats')), unit: Number(txt(time, 'beat-type')) };
               if (pi === 0) measures[mi].meter = meter;
             }
-            const clef = kid(el, 'clef');
-            if (clef) {
+            const staves = Number(txt(el, 'staves') ?? 1);
+            for (let k = 0; k < staves; k++) smAt(k, mi);
+            for (const clef of kids(el, 'clef')) {
               const c = clefFrom(clef);
               if (c === 'perc') drum = true;
-              clefs.push({ measure: mi, at: ticksToFrac(pos), clef: c });
+              const k = staffOf(clef, 'number');
+              smAt(k, mi);
+              clefs[k].push({ measure: mi, at: ticksToFrac(pos), clef: c });
             }
             break;
           }
@@ -97,15 +105,16 @@ export function importMusicXml(xml: string): ScoreModel {
             if (snd?.getAttribute('tempo') && pi === 0) measures[mi].tempo = Number(snd.getAttribute('tempo'));
             const words = txt(dt, 'words');
             if (words && /^Swing (\d+)%$/.test(words)) swing = Number(/(\d+)/.exec(words)![1]) / 100;
+            const sm = smAt(staffOf(el), mi);
             const dyn = kid(dt, 'dynamics');
             if (dyn?.children[0]) (sm.dynamics ??= []).push({ at, mark: dyn.children[0].localName });
             const wedge = kid(dt, 'wedge');
             if (wedge) {
               const type = wedge.getAttribute('type');
               if (type === 'stop' && pendingWedge) {
-                (sms[pendingWedge.mi].hairpins ??= []).push({ at: ticksToFrac(pendingWedge.at), form: pendingWedge.form, endMeasure: mi, endAt: at });
+                (smAt(pendingWedge.k, pendingWedge.mi).hairpins ??= []).push({ at: ticksToFrac(pendingWedge.at), form: pendingWedge.form, endMeasure: mi, endAt: at });
                 pendingWedge = null;
-              } else if (type === 'crescendo' || type === 'diminuendo') pendingWedge = { mi, at: pos + off, form: type === 'crescendo' ? 'cres' : 'dim' };
+              } else if (type === 'crescendo' || type === 'diminuendo') pendingWedge = { k: staffOf(el), mi, at: pos + off, form: type === 'crescendo' ? 'cres' : 'dim' };
             }
             break;
           }
@@ -174,7 +183,7 @@ export function importMusicXml(xml: string): ScoreModel {
                 slurOpen.delete(num);
               }
             }
-            sm.voices[0].events.push(e);
+            smAt(staffOf(el), mi).voices[0].events.push(e);
             last = e;
             pos += dur;
             break;
@@ -182,43 +191,58 @@ export function importMusicXml(xml: string): ScoreModel {
         }
       }
     });
+    // A staff without a note in some bar gets a bar rest there.
+    const nBars = Math.max(...sms.map((l) => l.length));
+    for (let k = 0; k < sms.length; k++) {
+      for (let mi = 0; mi < nBars; mi++) {
+        const sm = smAt(k, mi);
+        if (!sm.voices[0].events.length) sm.voices[0].events.push({ id: newId('r'), kind: 'rest', at: frac(0), dur: { base: 1, dots: 0 }, marks: [], measureRest: true });
+      }
+    }
     // tuplet groups and beams from the reading order
-    sms.forEach((sm, mi) => {
-      let g = 0;
-      const evs = sm.voices[0].events;
-      evs.forEach((e, i) => {
-        if (e.dur.tuplet) {
-          if (!evs[i - 1]?.dur.tuplet) g++;
-          e.dur.tuplet.group = `x${mi}-${g}`;
-        }
-      });
-    });
+    sms.forEach((list, k) =>
+      list.forEach((sm, mi) => {
+        let g = 0;
+        const evs = sm.voices[0].events;
+        evs.forEach((e, i) => {
+          if (e.dur.tuplet) {
+            if (!evs[i - 1]?.dur.tuplet) g++;
+            e.dur.tuplet.group = `x${k ? `${k}-` : ''}${mi}-${g}`;
+          }
+        });
+      }),
+    );
     parts.push({
       id: xp.getAttribute('id')!,
       name: info.name,
       abbr: info.abbr,
       channel: info.channel,
       drum,
-      staves: [{ id: `${xp.getAttribute('id')}s1`, clefs: clefs.length ? clefs : [{ measure: 0, at: frac(0), clef: 'treble' }], measures: sms }],
+      staves: sms.map((measures, k) => ({
+        id: `${xp.getAttribute('id')}s${k + 1}`,
+        clefs: clefs[k].length ? clefs[k] : [{ measure: 0, at: frac(0), clef: k ? 'bass' : 'treble' }],
+        measures,
+      })),
     });
   });
   // beams: re-read beam begin/end per part
   xmlParts.forEach((xp, pi) => {
     kids(xp, 'measure').forEach((xm, mi) => {
-      const evs = parts[pi].staves[0].measures[mi].voices[0].events;
-      let ei = -1;
-      let group = 0;
-      let open = false;
+      const staves = parts[pi].staves;
+      const state = staves.map(() => ({ ei: -1, group: 0, open: false }));
       for (const el of kids(xm, 'note')) {
         if (kid(el, 'chord')) continue;
-        ei++;
+        const k = Math.min(staves.length - 1, Math.max(0, Number(txt(el, 'staff') ?? 1) - 1));
+        const st = state[k];
+        st.ei++;
         const b = kids(el, 'beam').find((x) => x.getAttribute('number') === '1')?.textContent;
         if (b === 'begin') {
-          open = true;
-          group++;
+          st.open = true;
+          st.group++;
         }
-        if (open) evs[ei].beam = `${parts[pi].staves[0].id}b${mi}g${group}`;
-        if (b === 'end') open = false;
+        const ev = staves[k].measures[mi].voices[0].events[st.ei];
+        if (st.open && ev) ev.beam = `${staves[k].id}b${mi}g${st.group}`;
+        if (b === 'end') st.open = false;
       }
     });
   });
