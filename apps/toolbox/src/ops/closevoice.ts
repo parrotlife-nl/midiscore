@@ -1,7 +1,8 @@
 /**
  * Close sounds: when a device has no sound for a drum voice, the nearest one that keeps the part's role (a snare
  * stays a backbeat, a pedal hi-hat stays a hi-hat). A local stand-in until core's vocabulary has it (#8); the ids are
- * the vocabulary's drum voice ids. Order matters: the first one the device has wins.
+ * the vocabulary's drum voice ids. Order matters: the first one the device has wins. Stand-ins stay within a family
+ * on purpose (no nearest-pitch fallback): a cabasa played as a tom is worse than a cabasa left unmapped and reported.
  */
 const CLOSE: Record<string, string[]> = {
   snare_electric: ['snare'],
@@ -11,6 +12,7 @@ const CLOSE: Record<string, string[]> = {
   tom_low: ['tom_floor', 'tom_mid'],
   tom_mid: ['tom_low', 'tom_hi'],
   tom_hi: ['tom_mid', 'tom_low'],
+  hihat_closed: ['hihat_pedal', 'hihat_open'],
   hihat_pedal: ['hihat_closed'],
   china: ['crash'],
   splash: ['crash'],

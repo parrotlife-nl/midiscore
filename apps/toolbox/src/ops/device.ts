@@ -37,6 +37,10 @@ export function nearNote(src: DeviceProfile, tgt: DeviceProfile, note: number): 
   return null;
 }
 
+/** Names every stand-in, so a closest sound never replaces one silently. */
+const closestWarning = (pairs: [number, number][], src: DeviceProfile, tgt: DeviceProfile): string =>
+  `Closest sound used for ${pairs.map(([a, b]) => `${soundLabel(src, a)} → ${soundLabel(tgt, b)}`).join(', ')}.`;
+
 /** A note for people on a device: "42 Closed hi-hat", or "note 90". */
 export const soundLabel = (p: DeviceProfile, n: number): string => (noteName(p, n) ? `${n} ${noteName(p, n)}` : `note ${n}`);
 
@@ -96,7 +100,7 @@ export const mapToDevice: Operation = {
     const left = rows.filter((x) => x.target === null);
     const warnings = left.length ? [`No sound on the ${deviceLabel(tgt)} for ${left.map((x) => soundLabel(src, x.note)).join(', ')}: left as ${left.length === 1 ? 'it was' : 'they were'}.`] : [];
     const near = rows.filter((x) => x.close && x.target === x.auto);
-    if (near.length) warnings.push(`Closest sound used for ${near.map((x) => `${soundLabel(src, x.note)} → ${soundLabel(tgt, x.auto!)}`).join(', ')}.`);
+    if (near.length) warnings.push(closestWarning(near.map((x) => [x.note, x.auto!]), src, tgt));
     return result([{ name, file: r.file }], r.moved, r.moved ? `${plural(r.moved, 'drum note')} mapped from ${deviceLabel(src)} to the ${deviceLabel(tgt)}` : `Every drum note already plays the same sound on the ${deviceLabel(tgt)}`, warnings);
   }),
 };
@@ -195,12 +199,12 @@ export function deviceFindings(file: MidiFileModel, p: DeviceProfile): Problem[]
   const silent = notes.filter((n) => inDrums.has(n.track) && noteName(p, n.pitch) === null);
   if (silent.length) {
     const pitches = [...new Set(silent.map((n) => n.pitch))].sort((a, b) => a - b);
-    const mappable = pitches.filter((n) => targetNote(generalMidi(), p, n) !== null);
+    const mappable = pitches.filter((n) => nearNote(generalMidi(), p, n) !== null);
     out.push({
       id: 'device-drum-voices',
       title: `Drum notes with no sound on the ${dev}`,
       detail: `${plural(silent.length, 'note')} (${pitches.map((n) => soundLabel(generalMidi(), n)).join(', ')}) ${silent.length === 1 ? 'plays' : 'play'} nothing on the ${dev}.${
-        mappable.length ? ` Fix maps ${mappable.length === pitches.length ? 'them' : mappable.join(', ')} from General MIDI by sound.` : ' Pick a sound for them in Map to device.'
+        mappable.length ? ` Fix maps ${mappable.length === pitches.length ? 'them' : mappable.join(', ')} from General MIDI by sound, or to the closest sound the ${dev} has.` : ' Pick a sound for them in Map to device.'
       }`,
       count: silent.length,
       ...(mappable.length ? { fix: { op: 'fitToDevice', device: id, only: 'drums' } } : {}),
@@ -321,12 +325,13 @@ export const fitToDevice: Operation = {
   name: 'Fit to device',
   group: 'device',
   description:
-    'Apply the fixes of Check for device in one step: drum sounds the device lacks mapped from General MIDI, its channels, notes folded into its range, one note at a time for a mono synth, and its step grid and pattern length when the profile has them.',
+    'Apply the fixes of Check for device in one step: drum sounds the device lacks mapped from General MIDI (or to the closest sound it has, named in the result), its channels, notes folded into its range, one note at a time for a mono synth, and its step grid and pattern length when the profile has them.',
   options: [
     { key: 'device', label: 'Device', type: 'device' },
     { key: 'only', label: 'Fit', type: 'select', choices: FIT_PARTS },
+    { key: 'close', label: 'Use the closest sound when the device lacks one', type: 'boolean' },
   ],
-  defaults: { device: GENERAL_MIDI_ID, only: 'all' },
+  defaults: { device: GENERAL_MIDI_ID, only: 'all', close: true },
   scoped: false,
   apply: perFile(({ name, file }, o, _s, ctx) => {
     const p = profileFor(ctx, str(o, 'device'));
@@ -343,13 +348,22 @@ export const fitToDevice: Operation = {
     if (does('drums') && parts.drum.length) {
       const gm = generalMidi();
       const lacking = new Set<number>();
+      const stand = new Map<number, number>();
+      const to = (n: number): number => {
+        if (o.close === false) return targetNote(gm, p, n) ?? (lacking.add(n), n);
+        const near = nearNote(gm, p, n);
+        if (!near) return lacking.add(n), n;
+        if (near.close) stand.set(n, near.note);
+        return near.note;
+      };
       for (const t of parts.drum) {
-        const r = remapPitches(cur, { tracks: [t] }, (n) => (noteName(p, n) !== null ? n : (nearNote(gm, p, n)?.note ?? (lacking.add(n), n))));
+        const r = remapPitches(cur, { tracks: [t] }, (n) => (noteName(p, n) !== null ? n : to(n)));
         cur = r.file;
         if (r.moved) say(t, `${plural(r.moved, 'drum note')} mapped`);
         changed += r.moved;
       }
       if (lacking.size) warnings.push(`No sound on the ${dev} for ${[...lacking].sort((a, b) => a - b).map((n) => soundLabel(gm, n)).join(', ')}: left as ${lacking.size === 1 ? 'it was' : 'they were'}.`);
+      if (stand.size) warnings.push(closestWarning([...stand].sort((a, b) => a[0] - b[0]), gm, p));
     }
 
     if (does('channels')) {
