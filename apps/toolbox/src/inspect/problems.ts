@@ -21,7 +21,7 @@ export function findProblems(file: MidiFileModel): Problem[] {
     out.push({
       id: 'overlapping-notes',
       title: 'Overlapping notes',
-      detail: `${plural(ov.length, 'note')} start again before the same note on the same channel has ended.`,
+      detail: `${plural(ov.length, 'note')} ${ov.length === 1 ? 'starts' : 'start'} again before the same note on the same channel has ended.`,
       count: ov.length,
       fix: { op: 'fixOverlaps' },
     });
