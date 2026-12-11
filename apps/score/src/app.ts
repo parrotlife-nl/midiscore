@@ -1218,6 +1218,7 @@ export class App {
         h('div', { class: 'row' },
           h('span', { class: 'ch' }),
           !c.drum && chk('Chords', c.useForChords, (v) => change(() => (c.useForChords = v)), 'Use this voice for chord symbols'),
+          !c.drum && chk('Grand', c.grandStaff, (v) => change(() => (c.grandStaff = v)), 'Grand staff: treble and bass, split at middle C'),
           chk('Marks', c.articulations, (v) => change(() => (c.articulations = v)), 'Accents, staccato, ghost notes, slurs'),
           chk('Dyn.', c.dynamics, (v) => change(() => (c.dynamics = v)), 'Dynamics and hairpins'),
         ),
@@ -1309,10 +1310,16 @@ export class App {
     const part = s.parts[pi];
     if (part) {
       root.append(h('h3', {}, `Staff: ${part.name}`));
-      if (!part.drum) {
+      if (!part.drum && part.staves.length === 1) {
         root.append(h('div', { class: 'kv' }, h('span', {}, 'Clef'), select(CLEFS, part.staves[0].clefs[0].clef, (v) => this.edit(C.setClef(s, part.id, v as ClefName)))));
       }
-      if (this.info?.grandStaff.includes(part.channel ?? -1)) root.append(h('p', { class: 'suggest' }, 'This part covers a wide range. A grand staff will be offered in a later version.'));
+      const ch = this.channels.find((c) => c.channel === part.channel);
+      if (ch && this.info?.grandStaff.includes(ch.channel)) {
+        root.append(
+          h('p', { class: 'suggest' }, 'This part covers a wide range. ',
+            h('button', { class: 'btn', onclick: () => this.changeTranscription(() => (ch.grandStaff = true)) }, 'Use a grand staff')),
+        );
+      }
     }
 
     // score
