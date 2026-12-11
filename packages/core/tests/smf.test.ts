@@ -50,6 +50,15 @@ function expectRoundTrip(bytes: Uint8Array, { identical = true } = {}) {
   return a;
 }
 
+const FIXTURE_ROOT = join(ROOT, 'tests/fixtures');
+/** Every .mid under tests/fixtures, at any depth, as a path relative to it. */
+const FIXTURES = (function walk(dir: string): string[] {
+  return readdirSync(join(FIXTURE_ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = dir ? `${dir}/${e.name}` : e.name;
+    return e.isDirectory() ? walk(rel) : e.name.endsWith('.mid') ? [rel] : [];
+  });
+})('');
+
 describe('round trip', () => {
   test.each([
     ['PPQ 480', 480],
@@ -122,19 +131,13 @@ describe('round trip', () => {
     expect(m.tracks[0][0]).toMatchObject({ type: 'setTempo', microsecondsPerBeat: 500000 });
   });
 
-  test('every .mid fixture in the repository comes back byte for byte', () => {
-    const root = join(ROOT, 'tests/fixtures');
-    let n = 0;
-    for (const dir of readdirSync(root, { withFileTypes: true }))
-      if (dir.isDirectory())
-        for (const e of readdirSync(join(root, dir.name)))
-          if (e.endsWith('.mid')) {
-            const { skipped } = expectRoundTrip(new Uint8Array(readFileSync(join(root, dir.name, e))));
-            expect(skipped, e).toEqual([]);
-            n++;
-          }
-    // Exact, so a fixture the walk misses (or a new one) shows up here; update it when fixtures are added.
-    expect(n).toBe(116);
+  test.each(FIXTURES)('fixture %s comes back byte for byte', (path) => {
+    const { skipped } = expectRoundTrip(new Uint8Array(readFileSync(join(FIXTURE_ROOT, path))));
+    expect(skipped).toEqual([]);
+  });
+
+  test('the fixture walk finds every fixture folder that holds MIDI files', () => {
+    for (const dir of ['midas', 'score', 'toolbox']) expect(FIXTURES.filter((f) => f.startsWith(`${dir}/`)).length, dir).toBeGreaterThan(0);
   });
 });
 
