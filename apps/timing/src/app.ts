@@ -22,6 +22,7 @@ import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/
 import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES, type PortProblem, type StateMessage } from './ui/states';
 import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
+import { workerAnalyser } from './analysis/analyser';
 import { importedSetup, newSetup, recordRun, roundTripMs } from './setup';
 
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
@@ -37,6 +38,8 @@ interface Running {
   floor: Floor;
   started: Date;
   hidden: boolean;
+  /** Collecting has ended; the statistics are being computed. */
+  analysing?: boolean;
   progress?: Progress;
   live: { time: HTMLElement; samples: HTMLElement; bar: HTMLProgressElement; state: HTMLElement; numbers: HTMLElement; hidden: HTMLElement; chart: Chart };
 }
@@ -89,6 +92,8 @@ export class App {
   /** Hardware ports (once MIDI access is granted) and the simulated rig, in one list. */
   private hub = new MidiHub();
   private deviceHints = new DeviceHints();
+  /** Large runs are analysed in a worker, so the page stays responsive (Timing §14). */
+  private analyser = workerAnalyser(() => new Worker(new URL('./analysis/worker.ts', import.meta.url), { type: 'module' }));
   /** Device hints for the chosen test and ports; `key` says which. */
   private hints: { key: string; list: DeviceHint[] } = { key: '', list: [] };
 
@@ -170,7 +175,7 @@ export class App {
 
     document.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && this.running) {
+      if (document.visibilityState === 'hidden' && this.running && !this.running.analysing) {
         this.running.hidden = true;
         this.running.live.hidden.replaceChildren(this.stateBox(HIDDEN_STATE, 'warn'));
       }
@@ -439,9 +444,9 @@ export class App {
 
   /** Imports an .mtrun file: keeps the runs (re-analysed) and opens them, the run's report or the comparison. */
   async importText(text: string): Promise<void> {
-    let parsed: ReturnType<typeof parseMtrun>;
+    let parsed: Awaited<ReturnType<typeof parseMtrun>>;
     try {
-      parsed = parseMtrun(text);
+      parsed = await parseMtrun(text, this.analyser);
     } catch (e) {
       this.flash = { text: e instanceof Error ? e.message : String(e), warn: true };
       this.renderPanel();
@@ -1047,12 +1052,14 @@ export class App {
       handle = RUNNERS[test]({
         clock,
         scheduler: this.schedulerFor(clock),
+        analyser: this.analyser,
         settings,
         input: need.input ? input : undefined,
         output: need.output ? output : undefined,
         inputB: need.inputB ? inputB : undefined,
         floor,
         onProgress: (p) => this.onProgress(p),
+        onAnalysing: () => this.onAnalysing(),
       });
     } catch (e) {
       this.fail(e);
@@ -1111,6 +1118,17 @@ export class App {
     );
     live.chart.draw({ kind: 'offset', points: [], yLabel: '' });
     return live;
+  }
+
+  private onAnalysing(): void {
+    const r = this.running;
+    if (!r) return;
+    r.analysing = true;
+    const stop = document.getElementById('stop') as HTMLButtonElement | null;
+    if (stop) {
+      stop.disabled = true;
+      stop.textContent = 'Analysing…';
+    }
   }
 
   private onProgress(p: Progress): void {

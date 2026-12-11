@@ -3,11 +3,10 @@
  * it coming back through a loopback. Both end in the same clock analysis.
  */
 import { clockJitter, jitter } from '@miditools/core';
-import { analyzeClock, classifyPulses } from '../analysis/clock';
-import { floorFor } from '../analysis';
+import { classifyPulses } from '../analysis/clock';
 import type { ClockRaw, Length } from '../types';
 import type { Progress, RunContext, Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, LEAD_MS, timedRun } from './common';
+import { analysed, byLength, decimate, endClock, fmtMs, LEAD_MS, timedRun } from './common';
 
 /** No pulse this long after the start: show 'no-clock' (or 'loopback-not-connected' for own clock). */
 const NO_CLOCK_MS = 2000;
@@ -70,14 +69,8 @@ export const clockStabilityRunner: Runner = (ctx) =>
       cleanup() {
         off?.();
       },
-      finish(stoppedEarly) {
-        const a = analyzeClock(raw, {
-          test: 'clock-stability',
-          bpm: ctx.settings.bpm,
-          floorMs: floorFor('clock-stability', ctx.floor),
-          stoppedEarly,
-        });
-        return { raw, ...a };
+      async finish(stoppedEarly) {
+        return { raw, ...(await analysed(ctx, 'clock-stability', raw, { stoppedEarly })) };
       },
     };
   });
@@ -119,14 +112,8 @@ export const ownClockRunner: Runner = (ctx) =>
       cleanup() {
         session.stop();
       },
-      finish(stoppedEarly) {
-        const a = analyzeClock(session.raw, {
-          test: 'own-clock',
-          bpm: ctx.settings.bpm ?? 120,
-          floorMs: floorFor('own-clock', ctx.floor),
-          stoppedEarly,
-        });
-        return { raw: session.raw, ...a };
+      async finish(stoppedEarly) {
+        return { raw: session.raw, ...(await analysed(ctx, 'own-clock', session.raw, { stoppedEarly })) };
       },
     };
   });

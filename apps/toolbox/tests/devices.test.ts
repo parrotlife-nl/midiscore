@@ -11,7 +11,7 @@ import { STARTERS } from '../src/recipes/starters';
 import { writeMidi } from '../src/smf/write';
 import type { MidiFileModel, NamedFile, OpContext, Recipe, Step, TEvent } from '../src/types';
 import { meter, named, note, tempo } from './helpers';
-import { byId, ctx } from './profiles';
+import { byId, ctx, noSeqCtx, withoutSequencer } from './profiles';
 
 const conductor = (): TEvent[] => [named('Tempo'), tempo(0, 120), meter(0, 4, 4)];
 function file(tracks: TEvent[][], end = 1920): NamedFile {
@@ -72,7 +72,7 @@ describe('Map to device', () => {
 describe('Check for device', () => {
   test('TR-8S: drum notes with no voice, drums on the wrong channel, no sequencer data; nothing changes', () => {
     const f = file([track('Drums', 0, [[0, 60, 36], [480, 60, 60], [960, 60, 61]])]);
-    const r = run(f, { op: 'checkDevice', device: 'tr8s' });
+    const r = run(f, { op: 'checkDevice', device: 'tr8snoseq' }, noSeqCtx);
     expect(r.changed).toBe(0);
     expect(r.outputs[0].file).toBe(f.file);
     const ids = r.findings!.map((x) => [x.id, x.count, x.fix?.op ?? null]);
@@ -87,7 +87,7 @@ describe('Check for device', () => {
 
   test('TB-3: notes outside 12–84 and chords to a mono part; legato overlaps are slides, not chords', () => {
     const f = file([track('Bass', 1, [[0, 240, 90], [480, 240, 40], [480, 240, 43], [960, 400, 36], [1200, 240, 38]])]);
-    const found = deviceFindings(f.file, byId('tb3'));
+    const found = deviceFindings(f.file, withoutSequencer('tb3'));
     expect(found.map((x) => [x.id, x.count])).toEqual([['device-range', 1], ['device-mono', 1], ['device-no-sequencer', 0]]);
     expect(found[0].fix).toEqual({ op: 'limitRange', scope: { tracks: [1] }, low: 12, high: 84, mode: 'fold', skipDrums: false });
     expect(found[0].detail).toContain('12–84 (C0–C6)');
@@ -95,7 +95,7 @@ describe('Check for device', () => {
 
   test('minilogue xd: the whole MIDI range plays and four voices are not mono, so only the sequencer note', () => {
     const f = file([track('Keys', 0, [[0, 480, 5], [0, 480, 60], [0, 480, 64], [480, 480, 127]])]);
-    expect(deviceFindings(f.file, byId('xd')).map((x) => x.id)).toEqual(['device-no-sequencer']);
+    expect(deviceFindings(f.file, withoutSequencer('xd')).map((x) => x.id)).toEqual(['device-no-sequencer']);
   });
 
   test('with sequencer data: timing finer than the step grid and length over the pattern limit', () => {
