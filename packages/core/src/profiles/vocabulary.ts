@@ -35,7 +35,7 @@ export interface SwingPreset {
 export interface Vocabulary {
   app: 'miditools';
   kind: 'vocabulary';
-  schemaVersion: 1;
+  schemaVersion: 2;
   modes: Record<ModeId, VocabularyMode>;
   numerals: {
     degrees: string[];

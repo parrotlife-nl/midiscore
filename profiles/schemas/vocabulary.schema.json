@@ -9,7 +9,7 @@
   "properties": {
     "app": { "const": "miditools" },
     "kind": { "const": "vocabulary" },
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "const": 2 },
     "modes": {
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/id" },

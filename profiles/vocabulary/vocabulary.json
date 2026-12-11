@@ -1,7 +1,7 @@
 {
   "app": "miditools",
   "kind": "vocabulary",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "modes": {
     "major": { "name": "major", "intervals": [0, 2, 4, 5, 7, 9, 11], "musicxml": "major", "same_as": "ionian" },
     "minor": { "name": "minor", "intervals": [0, 2, 3, 5, 7, 8, 10], "musicxml": "minor", "same_as": "aeolian" },
