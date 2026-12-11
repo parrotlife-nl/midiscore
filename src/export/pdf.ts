@@ -7,7 +7,7 @@ export async function exportPdf(eng: Engraving, title: string): Promise<Blob> {
   const w = eng.widthMm;
   const h = eng.heightMm;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [w, h], compress: true });
-  doc.setProperties({ title, creator: 'Midiscore' });
+  doc.setProperties({ title, creator: 'Miditools Score' });
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;visibility:hidden';
   document.body.appendChild(host);
