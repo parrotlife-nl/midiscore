@@ -42,6 +42,8 @@ view.destroy();                               // when the panel goes away
 
 // A button that puts the current file on the shelf and confirms next to it.
 putOnShelfButton(toolbarEl, () => ({ name: title, source: 'toolbox', data: writeSmf(song) }));
+// In a fixed bar, report in the tool's own status line instead of a span next to the button.
+putOnShelfButton(headerEl, make, { label: 'Put on shelf', say: (text, error) => setStatus(text, error) });
 ```
 
 - Rename and Remove work inline in the row; Remove asks "Remove from the shelf?" first (no modal dialogs).
