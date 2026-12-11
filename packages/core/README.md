@@ -122,6 +122,7 @@ ccType(p, 20);              // { type: 'offset', centre: 64 } | 'choice' with po
 programName(p, 38);         // 0-based Program Change value → name (General MIDI's 128)
 voiceNote(p, 'kick');       // 36; null for a melodic voice
 voiceForNote(p, 42);        // 'hihat_closed' (primary voices win over _alt)
+closestVoice(tr8s, 'snare_electric'); // 'snare': the nearest voice the device has (the vocabulary's fallback list, one hop)
 noteName(p, 60);            // voice name, else the MIDI Guide note row (GM drum map)
 drumVoices(p);              // [id, voice] with notes, in note order
 noteRange(p); polyphony(p); // engine facts; polyphony null when unknown (the setup's override wins)
@@ -200,6 +201,7 @@ const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 're
 - Storage in namespace `shelf`: `index` holds every entry (schema `profiles/schemas/shelf.schema.json`, kind
   `shelf-index`) so listing is one small read; `file:<id>` holds `{ schemaVersion, id, data }` with the bytes base64.
   A record of another `schemaVersion` is refused with a `ShelfError` and left untouched.
-- Changes reach other tabs over `BroadcastChannel('miditools-shelf')`. Writes from one tab are serialised; two tabs
-  writing in the same instant can still lose one index update.
+- Changes reach other tabs over `BroadcastChannel('miditools-shelf')`. Index writes take turns: in one tab through a
+  queue, across tabs through the Web Lock `miditools-shelf-index`. Listing removes file records the index doesn't
+  list (an interrupted put or remove), under the same lock.
 - The ready-made panel and button are in `@miditools/ui` (`mountShelf`, `putOnShelfButton`).

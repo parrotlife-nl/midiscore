@@ -50,46 +50,56 @@ export function mountShelf(el: HTMLElement, opts: MountShelfOptions): ShelfView 
     }
   };
 
+  // Rendering replaces the rows, so the button to focus afterwards is named here and found again after render().
+  let focusNext: { id: string; act: string } | null = null;
+  const later = (id: string, act: string) => (focusNext = { id, act });
+
   function row(e: ShelfEntry): HTMLLIElement {
     const facts = [TOOL_NAMES[e.source], date(e.added)];
     if (e.device) facts.push(e.device.alias ?? e.device.profile);
     if (e.slot) facts.push(`slot ${e.slot}`);
     facts.push(shelfSize(e.bytes));
-    const done = () => {
+    const done = (act: string) => () => {
       editing = null;
+      later(e.id, act);
       render();
     };
 
     if (editing?.id === e.id && editing.mode === 'rename') {
-      const input = h('input', { class: 'mt-shelf-input', value: e.name, 'aria-label': 'New name' });
+      const input = h('input', { class: 'mt-shelf-input', value: e.name, 'aria-label': `New name for ${e.name}` });
       const save = () => act(async () => {
         editing = null;
+        later(e.id, 'rename');
         await shelfRename(e.id, input.value);
         await refresh();
       });
       input.addEventListener('keydown', (k) => {
         if (k.key === 'Enter') void save();
-        if (k.key === 'Escape') done();
+        if (k.key === 'Escape') done('rename')();
       });
       queueMicrotask(() => input.select());
       return h('li', { class: 'mt-shelf-row', 'data-id': e.id }, input,
         h('span', { class: 'mt-shelf-actions' },
-          h('button', { class: 'mt-shelf-btn', type: 'button', onclick: () => void save() }, 'Save'),
-          h('button', { class: 'mt-shelf-btn', type: 'button', onclick: done }, 'Cancel')));
+          h('button', { class: 'mt-shelf-btn', type: 'button', 'aria-label': `Save the new name for ${e.name}`, onclick: () => void save() }, 'Save'),
+          h('button', { class: 'mt-shelf-btn', type: 'button', 'aria-label': `Keep the name ${e.name}`, onclick: done('rename') }, 'Cancel')));
     }
 
     const actions =
       editing?.id === e.id && editing.mode === 'remove'
-        ? h('span', { class: 'mt-shelf-actions', role: 'group', 'aria-label': 'Confirm removal' },
+        ? h('span', { class: 'mt-shelf-actions', role: 'group', 'aria-label': `Remove ${e.name} from the shelf?` },
             h('span', { class: 'mt-shelf-ask' }, 'Remove from the shelf?'),
-            h('button', { class: 'mt-shelf-btn', type: 'button', onclick: () => act(async () => {
+            h('button', { class: 'mt-shelf-btn', type: 'button', 'data-act': 'confirm', 'aria-label': `Remove ${e.name} now`, onclick: () => act(async () => {
               editing = null;
+              // Focus moves to the next file's Open, or the previous one's when this was the last.
+              const at = entries.findIndex((x) => x.id === e.id);
+              const neighbour = entries[at + 1] ?? entries[at - 1];
+              if (neighbour) later(neighbour.id, 'open');
               await shelfRemove(e.id);
               await refresh();
             }) }, 'Remove'),
-            h('button', { class: 'mt-shelf-btn', type: 'button', onclick: done }, 'Keep'))
+            h('button', { class: 'mt-shelf-btn', type: 'button', 'data-act': 'keep', 'aria-label': `Keep ${e.name}`, onclick: done('remove') }, 'Keep'))
         : h('span', { class: 'mt-shelf-actions' },
-            h('button', { class: 'mt-shelf-btn', type: 'button', onclick: () => act(async () => {
+            h('button', { class: 'mt-shelf-btn', type: 'button', 'data-act': 'open', 'aria-label': `Open ${e.name}`, onclick: () => act(async () => {
               const got = await shelfOpen(e.id);
               if (!got) {
                 say(`"${e.name}" is no longer on the shelf.`);
@@ -98,8 +108,8 @@ export function mountShelf(el: HTMLElement, opts: MountShelfOptions): ShelfView 
               }
               opts.onOpen(got.entry, got.data);
             }) }, 'Open'),
-            h('button', { class: 'mt-shelf-btn', type: 'button', onclick: () => ((editing = { id: e.id, mode: 'rename' }), render()) }, 'Rename'),
-            h('button', { class: 'mt-shelf-btn', type: 'button', onclick: () => ((editing = { id: e.id, mode: 'remove' }), render()) }, 'Remove'));
+            h('button', { class: 'mt-shelf-btn', type: 'button', 'data-act': 'rename', 'aria-label': `Rename ${e.name}`, onclick: () => ((editing = { id: e.id, mode: 'rename' }), render()) }, 'Rename'),
+            h('button', { class: 'mt-shelf-btn', type: 'button', 'data-act': 'remove', 'aria-label': `Remove ${e.name}`, onclick: () => ((editing = { id: e.id, mode: 'remove' }), later(e.id, 'keep'), render()) }, 'Remove'));
 
     return h('li', { class: 'mt-shelf-row', 'data-id': e.id },
       h('span', { class: 'mt-shelf-name', title: e.note ?? e.name }, e.name),
@@ -109,7 +119,17 @@ export function mountShelf(el: HTMLElement, opts: MountShelfOptions): ShelfView 
 
   function render() {
     if (editing && !entries.some((e) => e.id === editing!.id)) editing = null;
+    // A refresh from a shelf change must not drop the focus the user (or an earlier render) put on a row's button.
+    const had = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
+    const hadId = had?.closest<HTMLElement>('.mt-shelf-row')?.dataset.id;
+    if (!focusNext && hadId && had?.dataset.act) focusNext = { id: hadId, act: had.dataset.act };
     list.replaceChildren(...entries.map(row));
+    if (focusNext) {
+      const want = focusNext;
+      const target = [...list.querySelectorAll<HTMLElement>('.mt-shelf-row')].find((r) => r.dataset.id === want.id)?.querySelector<HTMLElement>(`[data-act="${want.act}"]`);
+      focusNext = null;
+      target?.focus();
+    }
     if (!entries.length) say(opts.filter ? 'No files on the shelf that this tool can open.' : 'The shelf is empty. Files you put on the shelf in any Miditools tool show up here.');
   }
 
