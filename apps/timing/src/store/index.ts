@@ -76,6 +76,51 @@ export function lastPerTest(index: readonly RunSummary[]): Partial<Record<TestId
   return out;
 }
 
+/**
+ * Removes a key. Core's storage has no delete yet; this local version opens the same database and store until it
+ * lands there (Core spec §3).
+ */
+function remove(key: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onerror = () => reject(r.error);
+    r.onsuccess = () => {
+      const conn = r.result;
+      const tx = conn.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => {
+        conn.close();
+        resolve();
+      };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+/** Deletes runs of one setup; returns the setup's new index. */
+export async function deleteRuns(setupId: string, ids: readonly string[]): Promise<RunSummary[]> {
+  const gone = new Set(ids);
+  for (const id of gone) await remove(`run:${id}`);
+  const index = (await loadRunIndex(setupId)).filter((r) => !gone.has(r.id));
+  await write(`runs:${setupId}`, index);
+  return index;
+}
+
+/** Whether a run is stored already (an import of a run that is here is skipped). */
+export const hasRun = async (id: string): Promise<boolean> => (await storeGet(DB, STORE, `run:${id}`)) !== undefined;
+
+/** Size of Timing's records in bytes (stored as JSON text): setups, indexes and runs. */
+export async function recordBytes(setupIds: readonly string[]): Promise<number> {
+  const size = async (key: string) => new Blob([(await storeGet(DB, STORE, key)) ?? '']).size;
+  let total = (await size('setups')) + (await size('current'));
+  for (const sid of setupIds) {
+    total += await size(`runs:${sid}`);
+    for (const r of await loadRunIndex(sid)) total += await size(`run:${r.id}`);
+  }
+  return total;
+}
+
 export function newId(): string {
   return crypto.randomUUID();
 }

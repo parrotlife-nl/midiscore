@@ -2,13 +2,13 @@
  * Playback (proposal §5.6): plays the score model (so edits are heard) or the raw recording, to the built-in synth or
  * a MIDI output port, with a cursor callback.
  */
-import type { Synth } from '@miditools/core';
-import { msToTick, tickToMs, type PlayNote, type Performance } from '@miditools/notation';
+import { msToTick, tickToMs, type MidiOutputPort, type Synth } from '@miditools/core';
+import type { PlayNote, Performance } from '@miditools/notation';
 
 export interface PlayOptions {
   fromTick: number;
   loop?: { from: number; to: number };
-  output: MIDIOutput | null;
+  output: MidiOutputPort | null;
   onTick: (tick: number, sounding: Set<string>) => void;
   onEnd: () => void;
 }
@@ -133,11 +133,7 @@ export class Player {
     this.synth.stopAll();
     const out = this.opts?.output;
     if (out) {
-      try {
-        (out as MIDIOutput & { clear?: () => void }).clear?.();
-      } catch {
-        /* not supported */
-      }
+      out.clear();
       for (let ch = 0; ch < 16; ch++) out.send([0xb0 | ch, 123, 0]); // all notes off
     }
     this.sentOn = [];

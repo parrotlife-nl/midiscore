@@ -1,0 +1,270 @@
+/** Engine behaviour that the fixture cases don't pin down: hysteresis, clock verdicts, ports, windows, speed. */
+import { describe, expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '../src/engine';
+import { ROOT, stream, streamFile } from './helpers';
+import { numeral } from '../src/engine/theory';
+
+const fixture = (name: string) => new Uint8Array(readFileSync(`${ROOT}/tests/fixtures/midas/${name}.mid`));
+
+/** Deterministic noise in [-1, 1). */
+function noise(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2 ** 31 - 1;
+  };
+}
+
+function clockStream(port: string, bpm: number, pulses: number, jitterMs = 0, t0 = 0, seed = 1): EngineInput[] {
+  const rnd = noise(seed);
+  const ms = 60000 / (bpm * 24);
+  const out: EngineInput[] = [{ port, t: t0, bytes: [0xfa] }];
+  for (let i = 0; i < pulses; i++) out.push({ port, t: t0 + i * ms + jitterMs * rnd(), bytes: [0xf8] });
+  return out;
+}
+
+const merge = (...lists: EngineInput[][]) => lists.flat().sort((a, b) => a.t - b.t);
+
+/** Chords as held notes, one chord per bar at 120 BPM (2000 ms bars), on port 'kb' channel 1. */
+function chordBars(chords: number[][], t0 = 0, port = 'kb'): EngineInput[] {
+  const out: EngineInput[] = [];
+  chords.forEach((c, i) => {
+    for (const p of c) {
+      out.push({ port, t: t0 + i * 2000, bytes: [0x90, p, 80] });
+      out.push({ port, t: t0 + i * 2000 + 1990, bytes: [0x80, p, 0] });
+    }
+  });
+  return out;
+}
+
+describe('hysteresis', () => {
+  const C = [36, 48, 52, 55]; // C with C in the bass
+  const F = [41, 48, 53, 57];
+  const G = [43, 47, 50, 55];
+  const Ab = [44, 48, 51, 56];
+  const Db = [37, 49, 53, 56];
+  const Eb = [39, 46, 51, 55];
+
+  test('a constant input never flickers: one key, one chord', () => {
+    const notes = chordBars(Array(16).fill(C));
+    const run = stream(merge(clockStream('kb', 120, 16 * 96 + 1), notes), { window: 'all' });
+    const keys = new Set<string>();
+    const chords = new Set<string>();
+    const engine = new AnalysisEngine({ window: '4' });
+    let i = 0;
+    for (let t = 0; t <= 32000; t += 100) {
+      const chunk: EngineInput[] = [];
+      while (i < run.events.length && run.events[i].t <= t) chunk.push(run.events[i++]);
+      engine.push(chunk);
+      const s = engine.snapshot(t);
+      if (s.key.best) keys.add(s.key.best.name);
+      if (s.chords.now) chords.add(s.chords.now.symbol);
+    }
+    expect([...keys]).toEqual(['C major']);
+    expect([...chords]).toEqual(['C']);
+    expect(run.final.chords.recent.length).toBe(1);
+  });
+
+  test('a new key takes over only after winning for 2 bars, and only once', () => {
+    const prog = [...Array(2).fill([C, F, G, C]).flat(), ...Array(2).fill([Ab, Db, Eb, Ab]).flat()];
+    const events = merge(clockStream('kb', 120, 16 * 96 + 1), chordBars(prog));
+    const engine = new AnalysisEngine({ window: '4' });
+    const changes: { t: number; name: string }[] = [];
+    let i = 0;
+    for (let t = 0; t <= 32000; t += 100) {
+      const chunk: EngineInput[] = [];
+      while (i < events.length && events[i].t <= t) chunk.push(events[i++]);
+      engine.push(chunk);
+      const name = engine.snapshot(t).key.best?.name;
+      if (name && name !== changes[changes.length - 1]?.name) changes.push({ t, name });
+    }
+    expect(changes.map((c) => c.name)).toEqual(['C major', 'A♭ major']);
+    // A♭ starts in bar 9 (16 s); it must win at the ends of two bars before the readout moves: not before bar 11.
+    expect(changes[1].t).toBeGreaterThanOrEqual(20000);
+  });
+});
+
+describe('clock stability', () => {
+  test('a steady clock is tight; jitter moves the verdict; under 240 pulses it is short', () => {
+    const steady = analyzeEvents(clockStream('seq', 120, 480, 0.2), { nominalBpm: 120 }).clock;
+    expect(steady.jitter?.verdict).toBe('tight');
+    expect(steady.tempoAccuracy?.verdict).toBe('tight');
+    expect(steady.stability?.verdict).toBe('tight');
+    expect(steady.jitterMs!).toBeLessThan(0.25);
+    expect(steady.intervalSpread!.p99).toBeGreaterThan(0);
+
+    const jittery = analyzeEvents(clockStream('seq', 120, 480, 2)).clock;
+    expect(jittery.jitter?.verdict).toBe('acceptable');
+    expect(jittery.stability?.verdict).toBe('acceptable');
+
+    const bad = analyzeEvents(clockStream('seq', 120, 480, 5)).clock;
+    expect(bad.jitter?.verdict).toBe('loose');
+
+    const short = analyzeEvents(clockStream('seq', 120, 200, 0.2), { nominalBpm: 120 }).clock;
+    expect(short.jitter?.verdict).toBe('short');
+    expect(short.tempoAccuracy?.verdict).toBe('short');
+  });
+
+  test('tempo accuracy only against the device tempo, never a guess', () => {
+    // A steady clock at 120.3 BPM: without the device tempo there is no accuracy verdict, stability is jitter alone.
+    const steady = analyzeEvents(clockStream('seq', 120.3, 960)).clock;
+    expect(steady.tempoPpm).toBeNull();
+    expect(steady.tempoAccuracy).toBeNull();
+    expect(steady.stability?.verdict).toBe(steady.jitter?.verdict);
+    // 120.06 BPM against a device set to 120: 500 ppm fast.
+    const c = analyzeEvents(clockStream('seq', 120.06, 960), { nominalBpm: 120 }).clock;
+    expect(c.tempoPpm!).toBeCloseTo(-500, -1);
+    expect(c.tempoAccuracy?.verdict).toBe('acceptable');
+    expect(c.stability?.verdict).toBe('acceptable');
+    expect(analyzeEvents(clockStream('seq', 99.5, 960), { nominalBpm: 99.5 }).clock.tempoAccuracy?.verdict).toBe('tight');
+  });
+});
+
+describe('several ports', () => {
+  test('two clock sources: the first one counts until another is chosen', () => {
+    const events = merge(clockStream('a', 120, 960), clockStream('b', 90, 720, 0, 5), chordBars(Array(8).fill([48, 52, 55]), 0, 'a'));
+    const engine = new AnalysisEngine({ window: 'all' });
+    engine.push(events);
+    const end = events[events.length - 1].t;
+    const s = engine.snapshot(end);
+    expect(s.clock.ports).toEqual(['a', 'b']);
+    expect(s.clock.port).toBe('a');
+    expect(s.tempo.bpm!).toBeCloseTo(120, 3);
+    // 20 s at 120 BPM: 40 beats, the end of bar 10.
+    expect(s.position?.bar).toBe(10);
+    engine.setOptions({ clockPort: 'b' });
+    const t = engine.snapshot(end);
+    expect(t.clock.port).toBe('b');
+    expect(t.tempo.bpm!).toBeCloseTo(90, 3);
+    // 20 s at 90 BPM: 30 beats, bar 8.
+    expect(t.position?.bar).toBe(8);
+    expect(t.voices.map((v) => v.voice)).toEqual(['a:1']);
+  });
+});
+
+describe('windows', () => {
+  test('switching the window changes the bars and the figures over them', () => {
+    const events = fileToInputs(fixture('a14-swing-sections'), { clock: true, port: 'file' });
+    const engine = new AnalysisEngine({ window: '4' });
+    engine.push(events);
+    const end = events[events.length - 1].t - 1;
+    const hats = (w: '4' | '16' | 'all') => {
+      engine.setOptions({ window: w });
+      const s = engine.snapshot(end);
+      return { bars: s.windowBars, swing: s.timing.drumNotes!.find((r) => r.name === 'hihat_closed')!.swingPct! };
+    };
+    const four = hats('4');
+    expect(four.bars).toEqual({ from: 21, to: 24 });
+    expect(four.swing).toBeCloseTo(66, 0);
+    const sixteen = hats('16');
+    expect(sixteen.bars).toEqual({ from: 9, to: 24 });
+    expect(sixteen.swing).toBeCloseTo(62, 0);
+    const all = hats('all');
+    expect(all.bars).toEqual({ from: 1, to: 24 });
+    expect(all.swing).toBeCloseTo(59.3, 0);
+  });
+
+  test('without a grid, windows are in seconds and timing waits for a tempo', () => {
+    const s = analyzeEvents([{ port: 'p', t: 0, bytes: [0x90, 60, 90] }, { port: 'p', t: 500, bytes: [0x80, 60, 0] }]);
+    expect(s.grid).toBeNull();
+    expect(s.windowBars).toBeNull();
+    expect(s.timing.voices).toEqual([]);
+    expect(s.notes.histogram[0]).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe('file streaming', () => {
+  test('Start first, clock from the tempo map, ports from the port meta event, Stop last', () => {
+    const ev = fileToInputs(fixture('a24-two-ports'), { clock: true, startMs: 1000 });
+    expect(ev[0]).toEqual({ port: 'file', t: 1000, bytes: [0xfa] });
+    expect(ev[ev.length - 1].bytes).toEqual([0xfc]);
+    const pulses = ev.filter((e) => e.bytes[0] === 0xf8);
+    expect(pulses.length).toBe(8 * 96 + 1);
+    expect(pulses[96].t - pulses[0].t).toBeCloseTo((4 * 60000) / 128, 6);
+    expect([...new Set(ev.filter((e) => (e.bytes[0] & 0xf0) === 0x90).map((e) => e.port))].sort()).toEqual(['port0', 'port1']);
+    expect(fileToInputs(fixture('a24-two-ports'), { clock: false }).some((e) => e.bytes[0] === 0xf8)).toBe(false);
+  });
+
+  test('a tempo ramp in the file is followed by the clock', () => {
+    const ev = fileToInputs(fixture('a02-tempo-ramp'), { clock: true });
+    const pulses = ev.filter((e) => e.bytes[0] === 0xf8).map((e) => e.t);
+    const bpmAt = (i: number) => 60000 / ((pulses[i + 24] - pulses[i]) * 1);
+    expect(bpmAt(0)).toBeCloseTo(120, 0);
+    expect(bpmAt(pulses.length - 25)).toBeCloseTo(128, 0);
+  });
+
+  test('the instant path gives the live results', () => {
+    const bytes = fixture('a05-c-major');
+    const live = streamFile(bytes, true, { window: 'all' }).final;
+    const instant = analyzeEvents(fileToInputs(bytes, { clock: true, port: 'file' }));
+    expect(instant.key).toEqual(live.key);
+    expect(instant.chords.recent).toEqual(live.chords.recent);
+    expect(instant.timing).toEqual(live.timing);
+    expect(instant.repeats).toEqual(live.repeats);
+  });
+
+  test('a voice left out of harmony leaves key and chords', () => {
+    const ev = fileToInputs(fixture('a05-c-major'), { clock: true, port: 'file' });
+    const s = analyzeEvents(ev, { harmonyOff: ['file:1'] });
+    expect(s.chords.recent).toEqual([]);
+    expect(Object.keys(s.notes.perVoice).sort()).toEqual(['file:1', 'file:3']);
+  });
+});
+
+describe('speed', () => {
+  test('a 60-minute dense session: snapshots stay cheap', () => {
+    const BEAT = 500;
+    const bars = 1800;
+    const rnd = noise(7);
+    const events: EngineInput[] = [{ port: 'seq', t: 0, bytes: [0xfa] }];
+    for (let i = 0; i <= bars * 96; i++) events.push({ port: 'seq', t: (i * BEAT) / 24, bytes: [0xf8] });
+    const chords = [[48, 52, 55], [53, 57, 60], [55, 59, 62], [57, 60, 64]];
+    for (let b = 0; b < bars; b++) {
+      const t0 = b * 4 * BEAT;
+      for (let s = 0; s < 16; s++) {
+        const t = t0 + (s * BEAT) / 4 + 3 * rnd();
+        events.push({ port: 'seq', t, bytes: [0x99, 42, 70 + (s % 4 === 0 ? 30 : 0)] }, { port: 'seq', t: t + 30, bytes: [0x89, 42, 0] });
+        if (s % 4 === 0) events.push({ port: 'seq', t, bytes: [0x99, 36, 110] }, { port: 'seq', t: t + 30, bytes: [0x89, 36, 0] });
+        if (s % 8 === 4) events.push({ port: 'seq', t, bytes: [0x99, 38, 100] }, { port: 'seq', t: t + 30, bytes: [0x89, 38, 0] });
+        if (s % 2 === 0) events.push({ port: 'seq', t: t + 5, bytes: [0x92, 36 + (s % 3), 90] }, { port: 'seq', t: t + 200, bytes: [0x82, 36 + (s % 3), 0] });
+      }
+      for (const p of chords[b % 4]) events.push({ port: 'seq', t: t0, bytes: [0x90, p, 80] }, { port: 'seq', t: t0 + 4 * BEAT - 10, bytes: [0x80, p, 0] });
+    }
+    events.sort((a, b) => a.t - b.t);
+    const engine = new AnalysisEngine({ window: 'all' });
+    let i = 0;
+    const times: number[] = [];
+    const end = bars * 4 * BEAT;
+    // Live: input in 100 ms chunks and a snapshot after each, as the worker does; timed over the last minutes.
+    for (let t = 0; t <= end; t += 100) {
+      const chunk: EngineInput[] = [];
+      while (i < events.length && events[i].t <= t) chunk.push(events[i++]);
+      engine.push(chunk);
+      if (t < end - 120000 && t % 10000 !== 0) continue;
+      const a = performance.now();
+      engine.snapshot(t);
+      if (t >= end - 120000) times.push(performance.now() - a);
+    }
+    const mean = times.reduce((x, y) => x + y, 0) / times.length;
+    const last = engine.snapshot(end);
+    expect(last.activity.totals.notes).toBeGreaterThan(50000);
+    expect(last.tempo.bpm!).toBeCloseTo(120, 3);
+    expect(mean).toBeLessThan(20);
+  }, 120000);
+});
+
+describe('roman numerals', () => {
+  test('raised degrees in minor-based keys and the leading tone', () => {
+    const A = 9;
+    const D = 2;
+    expect(numeral(8, 'dim', null, { tonicPc: A, mode: 'harmonic_minor' })).toBe('viio');
+    expect(numeral(8, 'dim7', null, { tonicPc: A, mode: 'harmonic_minor' })).toBe('viio7');
+    expect(numeral(4, '7', null, { tonicPc: A, mode: 'harmonic_minor' })).toBe('V7');
+    expect(numeral(11, 'dim', null, { tonicPc: D, mode: 'dorian' })).toBe('vio');
+    expect(numeral(8, 'maj', null, { tonicPc: A, mode: 'minor' })).toBe('#VII');
+    expect(numeral(5, 'maj', null, { tonicPc: 4, mode: 'phrygian' })).toBe('bII');
+    expect(numeral(5, 'maj', null, { tonicPc: 7, mode: 'mixolydian' })).toBe('bVII');
+    expect(numeral(11, 'dim', null, { tonicPc: 0, mode: 'major' })).toBe('viio');
+  });
+});

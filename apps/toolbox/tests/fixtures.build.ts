@@ -40,6 +40,10 @@ const cc = (t: number, ch: number, n: number, v: number): Ev => [t, { type: 'con
 const program = (t: number, ch: number, n: number): Ev => [t, { type: 'programChange', channel: ch, programNumber: n }];
 const bend = (t: number, ch: number, v: number): Ev => [t, { type: 'pitchBend', channel: ch, value: v }];
 const sysex = (t: number, data: number[]): Ev => [t, { type: 'sysEx', data }];
+const marker = (t: number, text: string): Ev => [t, { meta: true, type: 'marker', text }];
+const lyric = (t: number, text: string): Ev => [t, { meta: true, type: 'lyrics', text }];
+const port = (p: number): Ev => [0, { meta: true, type: 'portPrefix', port: p }];
+const pressure = (t: number, ch: number, amount: number): Ev => [t, { type: 'channelAftertouch', channel: ch, amount }];
 const conductor = (bpm = 120): Ev[] => [name('Tempo'), tempo(0, bpm), meter(0, 4, 4)];
 const notes = (list: [t: number, len: number, p: number][], ch: number): Ev[] => list.flatMap(([t, len, p]) => note(t, len, ch, p));
 
@@ -47,9 +51,14 @@ export interface ToolboxCase {
   description: string;
   step: Step;
   input: () => Uint8Array;
+  /**
+   * Further inputs for an operation that takes several files (join), named `<case>-2`, `<case>-3`… and stored as
+   * `<case>.input2.mid`, `<case>.input3.mid`…
+   */
+  more?: () => Uint8Array[];
   /** Expected outputs in order; only the first is stored as `<case>.expected.mid`. */
   expected: () => Uint8Array[];
-  /** Extra values for expected.json (`op`, `options`, `notes_total`, `notes_out`, `changed` are added). */
+  /** Extra values for expected.json (`op`, `options`, `notes_total`, `notes_out`, `changed` are added; `outputs` and `warnings` are checked). */
   expect?: Record<string, unknown>;
 }
 
@@ -154,4 +163,207 @@ export const toolboxCases: Record<string, ToolboxCase> = {
     input: () => smf({ tracks: [[name('Tempo'), tempo(0, 100), meter(0, 4, 4), tempo(1920, 140)], [name('Lead'), ...notes(melody(0), 0)]] }),
     expected: () => [smf({ tracks: [[name('Tempo'), tempo(0, 120), meter(0, 4, 4)], [name('Lead'), ...notes(melody(0), 0)]], ends: [1920] })],
   },
+
+  'fold-to-scale': {
+    description: 'Fold into C major: notes outside the scale go to the nearest scale note, ties go down; drums stay.',
+    step: { op: 'foldToScale', tonic: 'C', scale: 'major' },
+    input: () => smf({ tracks: [conductor(), notes([[0, 240, 61], [240, 240, 63], [480, 240, 64], [720, 240, 66], [960, 240, 70]], 0), [name('Drums'), ...notes(drums, 9)]] }),
+    expected: () => [smf({ tracks: [conductor(), notes([[0, 240, 60], [240, 240, 62], [480, 240, 64], [720, 240, 65], [960, 240, 69]], 0), [name('Drums'), ...notes(drums, 9)]] })],
+  },
+  'limit-range': {
+    description: 'Limit to notes 48–72, folding by octaves: 30 → 54, 85 → 61; 60 stays.',
+    step: { op: 'limitRange', low: 48, high: 72, mode: 'fold' },
+    input: () => smf({ tracks: [conductor(), notes([[0, 240, 30], [480, 240, 60], [960, 240, 85]], 0)] }),
+    expected: () => [smf({ tracks: [conductor(), notes([[0, 240, 54], [480, 240, 60], [960, 240, 61]], 0)] })],
+  },
+  'fix-lengths-legato': {
+    description: 'Legato: each note lasts until the next note starts; the last keeps its length.',
+    step: { op: 'fixLengths', mode: 'legato' },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes(melody(0), 0)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 480, 60], [480, 480, 62], [960, 480, 64]], 0)]] })],
+  },
+  'map-drums': {
+    description: 'Remap drum notes by a table (36 → 35, 38 → 40); the unmapped hi-hat stays and is listed.',
+    step: { op: 'mapDrums', map: '36=35, 38=40' },
+    input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 42], [480, 60, 38]], 9)], [name('Bass'), ...notes([[0, 240, 36]], 0)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 35], [240, 60, 42], [480, 60, 40]], 9)], [name('Bass'), ...notes([[0, 240, 36]], 0)]] })],
+    expect: { warnings: ['Not in the table, left as they were: 42 Closed Hi-Hat.'] },
+  },
+  'split-every-bars': {
+    description: 'Split a two-bar file every bar; the second part starts with the tempo, meter and track names.',
+    step: { op: 'splitEveryBars', bars: 1 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 240, 60], [480, 240, 62], [1920, 240, 64], [2400, 240, 65]], 0)]], ends: [0, 3840] }),
+    expected: () => [
+      smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 240, 60], [480, 240, 62]], 0)]], ends: [0, 1920] }),
+      smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 240, 64], [480, 240, 65]], 0)]], ends: [0, 1920] }),
+    ],
+    expect: { outputs: [{ name: 'split-every-bars-bar1', notes: 2 }, { name: 'split-every-bars-bar2', notes: 2 }] },
+  },
+  join: {
+    description: 'Join two files: the second starts on the bar line after the first ends, with its own tempo; its track names are dropped.',
+    step: { op: 'join' },
+    input: () => smf({ tracks: [conductor(), [name('A'), ...notes([[0, 240, 60], [480, 240, 62]], 0)]], ends: [0, 1500] }),
+    more: () => [smf({ tracks: [conductor(100), [name('B'), ...notes([[0, 240, 64], [960, 240, 65]], 0)]], ends: [0, 1920] })],
+    expected: () => [
+      smf({ tracks: [[...conductor(), tempo(1920, 100), meter(1920, 4, 4)], [name('A'), ...notes([[0, 240, 60], [480, 240, 62], [1920, 240, 64], [2880, 240, 65]], 0)]], ends: [1920, 3840] }),
+    ],
+    expect: { outputs: [{ name: 'join-joined', notes: 4 }] },
+  },
+  'extract-range': {
+    description: 'Extract bar 2 with notes cut at the edges: a note sounding into bar 2 starts at 0, one running past it ends at the bar line.',
+    step: { op: 'extractRange', from: 2, to: 2, edges: 'cut' },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 240, 60], [1800, 240, 62], [2400, 240, 64], [3600, 480, 65], [3840, 240, 67]], 0)]], ends: [0, 5760] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 120, 62], [480, 240, 64], [1680, 240, 65]], 0)]], ends: [0, 1920] })],
+  },
+  'flatten-tempo': {
+    description: 'Flatten 120 → 60 BPM to a constant 120 BPM: notes after the change move so they play at the same moment.',
+    step: { op: 'flattenTempo', bpm: 120 },
+    input: () => smf({ tracks: [[...conductor(), tempo(1920, 60)], notes([[0, 480, 60], [1920, 480, 62], [2880, 240, 64]], 0)] }),
+    expected: () => [smf({ tracks: [conductor(), notes([[0, 480, 60], [1920, 960, 62], [3840, 480, 64]], 0)], ends: [1920, 4320] })],
+  },
+  'change-ppq': {
+    description: 'Change the resolution from 480 to 960 PPQ: every tick doubles.',
+    step: { op: 'changePpq', ppq: 960 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), cc(120, 0, 1, 64), ...notes(melody(0), 0)]], ends: [0, 1920] }),
+    expected: () => [smf({ ppq: 960, tracks: [conductor(), [name('Lead'), cc(240, 0, 1, 64), ...notes([[0, 480, 60], [960, 480, 62], [1920, 960, 64]], 0)]], ends: [0, 3840] })],
+  },
+  'thin-cc': {
+    description: 'Thin a mod-wheel sweep to one event per 40 ticks, keeping the first, the last and the top of the sweep.',
+    step: { op: 'thinCc', ticks: 40 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...sweep(() => true), ...notes([[0, 1920, 60]], 0)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), ...sweep((i) => [0, 4, 8, 12, 15, 19, 23, 27, 30].includes(i)), ...notes([[0, 1920, 60]], 0)]] })],
+  },
+  'split-per-port': {
+    description: 'One file per MIDI port: a track without a port event plays on port 1, one after a port 2 event on port 2.',
+    step: { op: 'splitPerPort' },
+    input: () => smf({ tracks: [conductor(), [name('Synth A'), ...notes([[0, 240, 60], [480, 240, 62]], 0)], [name('Synth B'), port(1), ...notes([[0, 480, 48]], 0)]], ends: [1920, 1920, 1920] }),
+    expected: () => [
+      smf({ tracks: [conductor(), [name('Synth A'), ...notes([[0, 240, 60], [480, 240, 62]], 0)]], ends: [1920, 1920] }),
+      smf({ tracks: [conductor(), [name('Synth B'), port(1), ...notes([[0, 480, 48]], 0)]], ends: [1920, 1920] }),
+    ],
+    expect: { outputs: [{ name: 'split-per-port-port1', notes: 2 }, { name: 'split-per-port-port2', notes: 1 }] },
+  },
+  'split-per-drum-voice': {
+    description: 'One file per drum sound, named after its GM name; the bass track is left out.',
+    step: { op: 'splitPerDrumVoice' },
+    input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [480, 60, 42], [960, 60, 36], [1440, 60, 42]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]], ends: [1920, 1920, 1920] }),
+    expected: () => [
+      smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [960, 60, 36]], 9)]], ends: [1920, 1920] }),
+      smf({ tracks: [conductor(), [name('Drums'), ...notes([[480, 60, 42], [1440, 60, 42]], 9)]], ends: [1920, 1920] }),
+    ],
+    expect: { outputs: [{ name: 'split-per-drum-voice-Bass Drum 1', notes: 2 }, { name: 'split-per-drum-voice-Closed Hi-Hat', notes: 2 }] },
+  },
+  'split-at-markers': {
+    description: 'One file per marked section; the chorus starts with the names, tempo, meter, volume and last channel pressure in effect there.',
+    step: { op: 'splitAtMarkers' },
+    input: () =>
+      smf({
+        tracks: [
+          [...conductor(), marker(0, 'Verse'), marker(1920, 'Chorus')],
+          [name('Lead'), cc(0, 0, 7, 100), pressure(240, 0, 50), pressure(720, 0, 30), ...notes([[0, 240, 60], [480, 240, 62], [1920, 240, 64]], 0)],
+        ],
+        ends: [3840, 3840],
+      }),
+    expected: () => [
+      smf({ tracks: [[...conductor(), marker(0, 'Verse')], [name('Lead'), cc(0, 0, 7, 100), pressure(240, 0, 50), pressure(720, 0, 30), ...notes([[0, 240, 60], [480, 240, 62]], 0)]], ends: [1920, 1920] }),
+      smf({ tracks: [[...conductor(), marker(0, 'Chorus')], [name('Lead'), cc(0, 0, 7, 100), pressure(0, 0, 30), ...notes([[0, 240, 64]], 0)]], ends: [1920, 1920] }),
+    ],
+    expect: { outputs: [{ name: 'split-at-markers-Verse', notes: 2 }, { name: 'split-at-markers-Chorus', notes: 1 }] },
+  },
+  'split-at-silence': {
+    description: 'A silence of 4 beats or more starts a new file, cut on the bar line before the next note.',
+    step: { op: 'splitAtSilence', beats: 4 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 480, 60], [480, 480, 62], [3840, 480, 64]], 0)]], ends: [5760, 5760] }),
+    expected: () => [
+      smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 480, 60], [480, 480, 62]], 0)]], ends: [3840, 3840] }),
+      smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 480, 64]], 0)]], ends: [1920, 1920] }),
+    ],
+    expect: { outputs: [{ name: 'split-at-silence-part1', notes: 2 }, { name: 'split-at-silence-part2', notes: 1 }] },
+  },
+  repeat: {
+    description: 'Play a one-bar file twice: tempo, meter, program and notes repeat from bar 2; track names do not.',
+    step: { op: 'repeat', times: 2 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), program(0, 0, 5), ...notes([[0, 240, 60], [960, 240, 62]], 0)]], ends: [1920, 1920] }),
+    expected: () => [
+      smf({
+        tracks: [[...conductor(), tempo(1920, 120), meter(1920, 4, 4)], [name('Lead'), program(0, 0, 5), program(1920, 0, 5), ...notes([[0, 240, 60], [960, 240, 62], [1920, 240, 60], [2880, 240, 62]], 0)]],
+        ends: [3840, 3840],
+      }),
+    ],
+  },
+  humanize: {
+    description: 'Humanize by up to ±20 ticks with the default seed 1: each note moves by a fixed amount and keeps its length.',
+    step: { op: 'humanize', amount: 20, unit: 'ticks' },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes([[480, 240, 60], [960, 240, 62], [1440, 240, 64], [1920, 240, 65]], 0)]], ends: [0, 3840] }),
+    // Shifts +5, -20, +1, +19: round((r * 2 - 1) * 20) for the first four values of the seeded generator rng(1) in ops/util.ts.
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), ...notes([[485, 240, 60], [940, 240, 62], [1441, 240, 64], [1939, 240, 65]], 0)]], ends: [0, 3840] })],
+  },
+  shift: {
+    description: 'Shift one beat later: notes and controllers move, names, tempo and meter stay; tracks get one beat longer.',
+    step: { op: 'shift', amount: 1, unit: 'beats' },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), cc(0, 0, 7, 100), ...notes(melody(0), 0)]], ends: [1920, 1920] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), cc(480, 0, 7, 100), ...notes([[480, 240, 60], [960, 240, 62], [1440, 480, 64]], 0)]], ends: [2400, 2400] })],
+  },
+  trim: {
+    description: 'Trim to the first note: names, tempo, meter, program, volume and channel pressure move to 0; the marker and lyric before it are left out and counted.',
+    step: { op: 'trim', to: 'note' },
+    input: () =>
+      smf({
+        tracks: [
+          [...conductor(), marker(0, 'Intro')],
+          [name('Lead'), program(0, 0, 5), cc(240, 0, 7, 100), pressure(300, 0, 40), lyric(480, 'la'), ...notes([[960, 240, 60], [1440, 240, 62]], 0)],
+        ],
+        ends: [2880, 2880],
+      }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), program(0, 0, 5), cc(0, 0, 7, 100), pressure(0, 0, 40), ...notes([[0, 240, 60], [480, 240, 62]], 0)]], ends: [1920, 1920] })],
+    expect: { warnings: ['1 marker and 1 lyric before the cut were left out.'] },
+  },
+  'insert-silence': {
+    description: 'Insert one empty bar at bar 2: later notes move a bar later, a note sounding across the bar line ends where it did.',
+    step: { op: 'insertSilence', bar: 2, bars: 1 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 240, 60], [1800, 240, 62], [1920, 240, 64]], 0)]], ends: [3840, 3840] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), ...notes([[0, 240, 60], [1800, 240, 62], [3840, 240, 64]], 0)]], ends: [5760, 5760] })],
+  },
+  'remove-silence': {
+    description: 'Remove bar 2: a note starting inside is removed and listed, a controller inside lands on the cut, later notes move a bar earlier.',
+    step: { op: 'removeSilence', bar: 2, bars: 1 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), cc(2000, 0, 1, 64), ...notes([[0, 240, 60], [2400, 240, 62], [3840, 240, 64], [4320, 240, 65]], 0)]], ends: [5760, 5760] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), cc(1920, 0, 1, 64), ...notes([[0, 240, 60], [1920, 240, 64], [2400, 240, 65]], 0)]], ends: [3840, 3840] })],
+    expect: { warnings: ['1 note started inside the removed bars and was removed.'] },
+  },
+  'time-scale': {
+    description: 'Half time: every tick doubles, tempo values stay.',
+    step: { op: 'timeScale', factor: '2' },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), cc(120, 0, 1, 64), ...notes(melody(0), 0)]], ends: [1920, 1920] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Lead'), cc(240, 0, 1, 64), ...notes([[0, 480, 60], [960, 480, 62], [1920, 960, 64]], 0)]], ends: [3840, 3840] })],
+  },
+  'set-meter': {
+    description: 'Set 3/4 from bar 2: the 4/4 of bar 1 stays, notes keep their ticks.',
+    step: { op: 'setMeter', num: 3, den: '4', bar: 2 },
+    input: () => smf({ tracks: [conductor(), [name('Lead'), ...notes(melody(0), 0)]] }),
+    expected: () => [smf({ tracks: [[...conductor(), meter(1920, 3, 4)], [name('Lead'), ...notes(melody(0), 0)]] })],
+  },
+  'rename-tracks': {
+    description: 'Rename by track number: track 2 gets a new name, the unnamed track 3 gets one.',
+    step: { op: 'renameTracks', mode: 'list', names: '2=Bass; 3=Keys' },
+    input: () => smf({ tracks: [conductor(), [name('Track 2'), ...notes([[0, 480, 40]], 0)], notes([[0, 960, 64]], 1)] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Bass'), ...notes([[0, 480, 40]], 0)], [name('Keys'), ...notes([[0, 960, 64]], 1)]] })],
+  },
+  'reorder-tracks': {
+    description: 'Reorder to 1, 3, 2: drums before bass; the tempo track stays first.',
+    step: { op: 'reorderTracks', order: '1, 3, 2' },
+    input: () => smf({ tracks: [conductor(), [name('Bass'), ...notes([[0, 480, 40]], 0)], [name('Drums'), ...notes(drums, 9)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes(drums, 9)], [name('Bass'), ...notes([[0, 480, 40]], 0)]] })],
+  },
+  'remap-note': {
+    description: 'Remap note 36 to 35: both kicks change, the snare and the bass note 40 stay.',
+    step: { op: 'remapNote', from: 36, to: 35 },
+    input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes(drums, 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 35], [480, 60, 38], [960, 60, 35]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] })],
+  },
 };
+
+/** A mod-wheel sweep every 10 ticks: up to 120 at step 15, back down to 0 at step 30. */
+function sweep(keep: (i: number) => boolean): Ev[] {
+  return Array.from({ length: 31 }, (_, i) => i).filter(keep).map((i) => cc(i * 10, 0, 1, i <= 15 ? i * 8 : 120 - (i - 15) * 8));
+}
