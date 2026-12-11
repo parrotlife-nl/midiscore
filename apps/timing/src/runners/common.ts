@@ -102,12 +102,12 @@ export function byLength(length: Length, quick: number, normal: number, long: nu
 }
 
 /**
- * Core's scheduler on the run's clock: the default worker ticks on real time, otherwise ticks on the run clock itself
+ * A scheduler on a run clock, made once per page (and per test in the tests): the default worker ticks on real time, otherwise ticks on the run clock itself
  * (virtual in tests, accelerated for simulated ports in the UI). On an accelerated clock the look-ahead and refill
  * interval are scaled by its speed, so they stay 200 ms and 25 ms of real time: a browser timer that fires a few ms
  * late is then still well inside the look-ahead, and simulated messages keep their scheduled times.
  */
-export function runScheduler(clock: TimerClock): Scheduler {
+export function createScheduler(clock: TimerClock): Scheduler {
   if (clock === performanceClock) return new Scheduler();
   const k = clock instanceof AcceleratedClock ? clock.speed : 1;
   return new Scheduler({ clock, ticks: clockTicks(clock), lookAheadMs: 200 * k, intervalMs: 25 * k });
