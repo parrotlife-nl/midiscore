@@ -1,7 +1,40 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "allow": [],
-    "deny": []
+    "allow": [
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(node *)",
+      "Bash(git *)",
+      "Bash(gh *)",
+      "Bash(npx playwright *)",
+      "PowerShell(npm *)",
+      "PowerShell(npx *)",
+      "PowerShell(node *)",
+      "PowerShell(git *)",
+      "PowerShell(gh *)"
+    ],
+    "deny": [
+      "Bash(wrangler deploy*)",
+      "Bash(npx wrangler deploy*)",
+      "Bash(npm exec wrangler deploy*)",
+      "Bash(git push * main)",
+      "Bash(git push * main:*)",
+      "Bash(git push * HEAD:main)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f *)",
+      "Bash(git push * -f)",
+      "Bash(git push * --force-with-lease*)",
+      "PowerShell(wrangler deploy*)",
+      "PowerShell(npx wrangler deploy*)",
+      "PowerShell(npm exec wrangler deploy*)",
+      "PowerShell(git push * main)",
+      "PowerShell(git push * main:*)",
+      "PowerShell(git push * HEAD:main)",
+      "PowerShell(git push * --force*)",
+      "PowerShell(git push * -f *)",
+      "PowerShell(git push * -f)",
+      "PowerShell(git push * --force-with-lease*)"
+    ]
   }
 }
