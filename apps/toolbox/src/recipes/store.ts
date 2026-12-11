@@ -3,8 +3,6 @@ import { storeGet, storePut } from '@miditools/core';
 import type { Recipe } from '../types';
 import { checkRecipe } from './recipe';
 
-const DB = 'miditools-toolbox';
-const STORE = 'toolbox';
 const KEY = 'recipes';
 const VERSION = 1;
 
@@ -17,7 +15,7 @@ export interface Loaded {
 export async function loadRecipes(): Promise<Loaded> {
   let json: string | undefined;
   try {
-    json = await storeGet(DB, STORE, KEY);
+    json = await storeGet('toolbox', KEY);
   } catch {
     return { recipes: [], notice: 'Browser storage is unavailable (private window?): recipes are kept until you close the page. Export them to keep them.' };
   }
@@ -43,5 +41,5 @@ export async function loadRecipes(): Promise<Loaded> {
 }
 
 export async function saveRecipes(recipes: Recipe[]): Promise<void> {
-  await storePut(DB, STORE, KEY, JSON.stringify({ schemaVersion: VERSION, recipes }));
+  await storePut('toolbox', KEY, JSON.stringify({ schemaVersion: VERSION, recipes }));
 }

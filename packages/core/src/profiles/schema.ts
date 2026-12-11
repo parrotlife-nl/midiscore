@@ -9,6 +9,7 @@ import extensionSchema from '../../../../profiles/schemas/device-extension.schem
 import profileSchema from '../../../../profiles/schemas/device-profile.schema.json';
 import indexSchema from '../../../../profiles/schemas/device-profile-index.schema.json';
 import vocabularySchema from '../../../../profiles/schemas/vocabulary.schema.json';
+import mtprojSchema from '../../../../profiles/schemas/mtproj.schema.json';
 import mtrunSchema from '../../../../profiles/schemas/mtrun.schema.json';
 
 type Schema = Record<string, unknown>;
@@ -19,6 +20,7 @@ const SCHEMAS: Record<string, Schema> = {
   'device-profile.schema.json': profileSchema,
   'vocabulary.schema.json': vocabularySchema,
   'device-profile-index.schema.json': indexSchema,
+  'mtproj.schema.json': mtprojSchema,
   'mtrun.schema.json': mtrunSchema,
 };
 
