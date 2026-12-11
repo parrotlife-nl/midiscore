@@ -5,6 +5,7 @@
 import { h } from '@miditools/ui';
 import { eventValue, type Edit } from '../edit';
 import type { EventData, MidiFileModel } from '../types';
+import { deviceCcName } from './names';
 import { bbt, type Bar } from './roll/model';
 
 const CC_NAMES: Record<number, string> = {
@@ -49,7 +50,10 @@ function kindOf(e: EventData): string {
 function typeLabel(e: EventData): string {
   switch (e.type) {
     case 'controller':
-      return `CC ${e.controllerType}${CC_NAMES[e.controllerType] ? ` ${CC_NAMES[e.controllerType]}` : ''}`;
+    {
+      const name = deviceCcName(e.controllerType) ?? CC_NAMES[e.controllerType];
+      return `CC ${e.controllerType}${name ? ` ${name}` : ''}`;
+    }
     case 'pitchBend':
       return 'Pitch bend';
     case 'programChange':

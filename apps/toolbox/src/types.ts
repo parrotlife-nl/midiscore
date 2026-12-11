@@ -2,6 +2,7 @@
  * Shared contracts of the Toolbox: the lossless file model, operations, recipes and history.
  * Operations are pure (file in, file out, no browser APIs), so they run the same in the page, a worker and tests.
  */
+import type { DeviceProfile } from '@miditools/core';
 import type { MidiEvent } from 'midi-file';
 
 /** A MIDI event without its delta: `midi-file`'s event shape, positioned by `tick` instead. */
@@ -65,7 +66,9 @@ export type OptionSpec =
   | { key: string; label: string; type: 'boolean' }
   | { key: string; label: string; type: 'text' }
   | { key: string; label: string; type: 'channels' }
-  | { key: string; label: string; type: 'eventTypes' };
+  | { key: string; label: string; type: 'eventTypes' }
+  /** A device profile id (`tr8s`, `gm` for General MIDI); `none` adds a "no device" choice (stored as ""). */
+  | { key: string; label: string; type: 'device'; none?: string };
 
 export type OpGroup = 'structure' | 'notes' | 'timing' | 'channels' | 'mapping' | 'device';
 
@@ -80,6 +83,16 @@ export interface OpResult {
   /** Number of things changed; 0 means the operation had nothing to do. */
   changed: number;
   warnings: string[];
+  /** Report-only operations (Check for device): what was found, each with the step that fixes it. */
+  findings?: Problem[];
+}
+
+/**
+ * What a step may read besides its files: device profiles by id, loaded by the page or worker beforehand, so
+ * operations stay pure. General MIDI (`gm`) is always available without it.
+ */
+export interface OpContext {
+  profile(id: string): DeviceProfile | undefined;
 }
 
 export interface Operation {
@@ -93,7 +106,7 @@ export interface Operation {
   /** Whether the operation honours a Scope (tracks, channels, range). */
   scoped: boolean;
   /** Pure: never mutates its input. Multi-input operations (merge, join) receive every input at once. */
-  apply(inputs: NamedFile[], options: Options, scope?: Scope): OpResult;
+  apply(inputs: NamedFile[], options: Options, scope?: Scope, ctx?: OpContext): OpResult;
   /** True for operations that combine several inputs into one (merge, join). */
   multiInput?: boolean;
 }

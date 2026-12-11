@@ -3,7 +3,7 @@
  * steps, note and drum names. No DOM here, so it can be tested and lifted into `packages/ui` as is.
  */
 import type { MeterPoint, Note } from '../../notes';
-import { gmDrumName } from '../../ops/gmdrums';
+import { deviceDrumName } from '../names';
 
 export const HEADER_H = 18;
 export const ROW_H = 8;
@@ -33,7 +33,7 @@ const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const noteName = (p: number): string => `${NAMES[p % 12]}${Math.floor(p / 12) - 1}`;
 export const isBlackKey = (p: number): boolean => [1, 3, 6, 8, 10].includes(p % 12);
 
-export const drumName = (p: number): string => gmDrumName(p) ?? noteName(p);
+export const drumName = (p: number): string => deviceDrumName(p) ?? noteName(p);
 
 /** One lane per track and channel that holds notes; channel 10 lanes list only the drum sounds they use. */
 export function buildLanes(notes: Note[], trackNames: string[], vzoom = 1): Lane[] {
