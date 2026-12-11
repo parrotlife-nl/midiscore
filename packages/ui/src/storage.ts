@@ -27,6 +27,7 @@ export const STORAGE_LABELS: Record<StorageNamespace, { tool: string; data: stri
   toolbox: { tool: 'Toolbox', data: 'Your Toolbox recipes', object: 'your Toolbox recipes' },
   profiles: { tool: 'Profiles', data: 'Your device profiles', object: 'your device profiles' },
   shelf: { tool: 'Shared shelf', data: 'The files on the shared shelf', object: 'the files on the shared shelf' },
+  setups: { tool: 'Setups', data: 'Your setups and their measured latencies', object: 'your setups and their measured latencies' },
 };
 
 /** 0 bytes, 512 bytes, 1.5 KB, 12 MB, 2.1 GB. */
