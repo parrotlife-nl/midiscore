@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '../src/engine';
 import { ROOT, stream, streamFile } from './helpers';
+import { numeral } from '../src/engine/theory';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`${ROOT}/tests/fixtures/midas/${name}.mid`));
 
@@ -86,7 +87,7 @@ describe('hysteresis', () => {
 
 describe('clock stability', () => {
   test('a steady clock is tight; jitter moves the verdict; under 240 pulses it is short', () => {
-    const steady = analyzeEvents(clockStream('seq', 120, 480, 0.2)).clock;
+    const steady = analyzeEvents(clockStream('seq', 120, 480, 0.2), { nominalBpm: 120 }).clock;
     expect(steady.jitter?.verdict).toBe('tight');
     expect(steady.tempoAccuracy?.verdict).toBe('tight');
     expect(steady.stability?.verdict).toBe('tight');
@@ -100,18 +101,23 @@ describe('clock stability', () => {
     const bad = analyzeEvents(clockStream('seq', 120, 480, 5)).clock;
     expect(bad.jitter?.verdict).toBe('loose');
 
-    const short = analyzeEvents(clockStream('seq', 120, 200, 0.2)).clock;
+    const short = analyzeEvents(clockStream('seq', 120, 200, 0.2), { nominalBpm: 120 }).clock;
     expect(short.jitter?.verdict).toBe('short');
     expect(short.tempoAccuracy?.verdict).toBe('short');
   });
 
-  test('tempo accuracy against the nearest whole or half BPM', () => {
-    // 120.06 BPM: 500 ppm fast against 120.
-    const c = analyzeEvents(clockStream('seq', 120.06, 960)).clock;
+  test('tempo accuracy only against the device tempo, never a guess', () => {
+    // A steady clock at 120.3 BPM: without the device tempo there is no accuracy verdict, stability is jitter alone.
+    const steady = analyzeEvents(clockStream('seq', 120.3, 960)).clock;
+    expect(steady.tempoPpm).toBeNull();
+    expect(steady.tempoAccuracy).toBeNull();
+    expect(steady.stability?.verdict).toBe(steady.jitter?.verdict);
+    // 120.06 BPM against a device set to 120: 500 ppm fast.
+    const c = analyzeEvents(clockStream('seq', 120.06, 960), { nominalBpm: 120 }).clock;
     expect(c.tempoPpm!).toBeCloseTo(-500, -1);
     expect(c.tempoAccuracy?.verdict).toBe('acceptable');
     expect(c.stability?.verdict).toBe('acceptable');
-    expect(analyzeEvents(clockStream('seq', 99.5, 960)).clock.tempoAccuracy?.verdict).toBe('tight');
+    expect(analyzeEvents(clockStream('seq', 99.5, 960), { nominalBpm: 99.5 }).clock.tempoAccuracy?.verdict).toBe('tight');
   });
 });
 
@@ -246,4 +252,19 @@ describe('speed', () => {
     expect(last.tempo.bpm!).toBeCloseTo(120, 3);
     expect(mean).toBeLessThan(20);
   }, 120000);
+});
+
+describe('roman numerals', () => {
+  test('raised degrees in minor-based keys and the leading tone', () => {
+    const A = 9;
+    const D = 2;
+    expect(numeral(8, 'dim', null, { tonicPc: A, mode: 'harmonic_minor' })).toBe('viio');
+    expect(numeral(8, 'dim7', null, { tonicPc: A, mode: 'harmonic_minor' })).toBe('viio7');
+    expect(numeral(4, '7', null, { tonicPc: A, mode: 'harmonic_minor' })).toBe('V7');
+    expect(numeral(11, 'dim', null, { tonicPc: D, mode: 'dorian' })).toBe('vio');
+    expect(numeral(8, 'maj', null, { tonicPc: A, mode: 'minor' })).toBe('#VII');
+    expect(numeral(5, 'maj', null, { tonicPc: 4, mode: 'phrygian' })).toBe('bII');
+    expect(numeral(5, 'maj', null, { tonicPc: 7, mode: 'mixolydian' })).toBe('bVII');
+    expect(numeral(11, 'dim', null, { tonicPc: 0, mode: 'major' })).toBe('viio');
+  });
 });

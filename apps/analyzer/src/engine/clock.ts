@@ -26,22 +26,21 @@ export function lastRun(times: number[]): number[] {
   return times;
 }
 
-export function clockFigures(pulses: number[], precisionFloorMs: number): ClockFigures {
+export function clockFigures(pulses: number[], precisionFloorMs: number, nominalBpm: number | null): ClockFigures {
   const times = lastRun(pulses);
   if (times.length < 3) return NO_CLOCK;
   const cj = clockJitter(times);
-  const nominal = Math.round(cj.bpm * 2) / 2;
-  const acc = tempoAccuracy(times, nominal);
   const opts = { samples: times.length, precisionFloorMs };
   const jitter = verdict('clock-jitter-live', cj.p99, opts);
-  const accuracy = verdict('tempo-accuracy-live', acc.ppm, opts);
+  const ppm = nominalBpm ? tempoAccuracy(times, nominalBpm).ppm : null;
+  const accuracy = ppm === null ? null : verdict('tempo-accuracy-live', ppm, opts);
   const ij = intervalJitter(times);
   return {
     jitterMs: cj.p99,
     jitter,
-    tempoPpm: acc.ppm,
+    tempoPpm: ppm,
     tempoAccuracy: accuracy,
-    stability: worstVerdict([jitter, accuracy]),
+    stability: accuracy ? worstVerdict([jitter, accuracy]) : jitter,
     intervalSpread: { p50: ij.p50, p99: ij.p99 },
     bpm: cj.bpm,
   };

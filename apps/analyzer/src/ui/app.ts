@@ -51,7 +51,7 @@ export class App {
   analysis: Analysis = createAnalysis();
   transport: Transport = 'idle';
   snap: Snapshot = emptySnapshot();
-  options: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [] };
+  options: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null };
   floorMs = 0.1;
   dashboard = new Dashboard(defaultLayout());
   markers: Marker[] = [];
@@ -255,7 +255,8 @@ export class App {
     // Clock status and source.
     // A file brings its own clock port; the live inputs' clock only counts for live sessions.
     const clockPorts = this.source === 'file' ? [...s.clock.ports] : [...new Set([...s.clock.ports, ...this.lastClock.keys()])];
-    const source = this.options.clockPort ?? s.clock.port ?? clockPorts[0] ?? null;
+    const chosen = this.options.clockPort && clockPorts.includes(this.options.clockPort) ? this.options.clockPort : null;
+    const source = chosen ?? s.clock.port ?? clockPorts[0] ?? null;
     const lost = this.clockLost(source);
     let clockText = 'No clock';
     let clockCls = 'clock';
@@ -303,7 +304,7 @@ export class App {
     const now = performance.now();
     const parts: { key: string; node: () => HTMLElement }[] = [];
     const unplugged = this.inputs.unplugged();
-    const source = this.options.clockPort ?? this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
+    const source = this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
     const action = (label: string, fn: () => void) => {
       const b = h('button', { class: 'btn small' }, label);
       b.addEventListener('click', fn);
@@ -571,6 +572,8 @@ export class App {
     this.file = { name: f.name, events };
     this.clearSession();
     this.source = 'file';
+    // A live clock choice means nothing for the file's own clock.
+    if (this.options.clockPort) this.setOptions({ clockPort: null });
     for (const e of events) {
       this.session.push(e);
       this.noteEvent(e);

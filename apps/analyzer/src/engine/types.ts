@@ -28,9 +28,14 @@ export interface EngineOptions {
   precisionFloorMs: number;
   /** Voices left out of key and chord detection ("use for harmony" off). Drums (channel 10) are always left out. */
   harmonyOff: VoiceId[];
+  /**
+   * Tempo set on the device sending clock. Tempo accuracy is judged only against it: rounding the measured tempo
+   * would call a steady 120.3 BPM clock loose. null = unknown, so clock stability rests on jitter alone.
+   */
+  nominalBpm: number | null;
 }
 
-export const DEFAULT_OPTIONS: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [] };
+export const DEFAULT_OPTIONS: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null };
 
 /** Beat grid on the ms timeline: beat n (0-based from bar 1 beat 1) falls at origin + n × beatMs. */
 export interface Grid {
@@ -58,7 +63,7 @@ export interface ClockResult {
   /** Clock jitter, live row `clock-jitter-live` (Core spec §4.4): P99 of absolute phase residuals after a line fit. */
   jitterMs: number | null;
   jitter: VerdictResult | null;
-  /** Tempo accuracy, live row, in ppm against the nearest whole or half BPM. */
+  /** Tempo accuracy, live row, in ppm against `nominalBpm`; null while that is unknown. */
   tempoPpm: number | null;
   tempoAccuracy: VerdictResult | null;
   /** The worse of the two (clock stability). */

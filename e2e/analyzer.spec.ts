@@ -49,7 +49,7 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   await expect(page.locator('#status')).toContainText('Opened progression.mid');
   // Instant whole-session result, no playback needed.
   await expect(readout(page, 'tempo')).toHaveText(/^(99\.\d|100\.\d) BPM$/);
-  await expect(readout(page, 'key')).toHaveText(/C major|A minor|C ionian/);
+  await expect(readout(page, 'key')).toHaveText(/C major/);
   await expect(readout(page, 'chord')).not.toHaveText('–');
   // Play replays it at playback speed through the same engine; the position advances.
   await page.getByRole('button', { name: 'Play' }).click();

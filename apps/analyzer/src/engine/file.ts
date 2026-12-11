@@ -21,7 +21,8 @@ interface Timed extends EngineInput {
 
 export function fileToInputs(data: Uint8Array, options: FileStreamOptions): EngineInput[] {
   const midi = parseMidi(data);
-  const ppq = midi.header.ticksPerBeat ?? 480;
+  const ppq = midi.header.ticksPerBeat;
+  if (!ppq) throw new Error('SMPTE-timed MIDI files are not supported; save it with ticks per quarter note');
   const defaultPort = options.port ?? 'file';
   const start = options.startMs ?? 0;
   const tempos: { tick: number; usPerBeat: number }[] = [];

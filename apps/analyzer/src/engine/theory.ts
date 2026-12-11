@@ -58,13 +58,20 @@ const QUALITY: Record<string, string> = { maj: '', min: '', dim: 'o', aug: '+', 
  * Inversions as figures: 6, 64; 65, 43, 42.
  */
 export function numeral(rootPc: number, kind: string, bassPc: number | null, key: Key): string {
-  const steps = MODE_STEPS[MODE_STEPS[key.mode].includes(4) ? 'major' : 'minor'];
+  const own = MODE_STEPS[key.mode];
+  const minorBased = !own.includes(4);
+  const steps = MODE_STEPS[minorBased ? 'minor' : 'major'];
   const rel = (rootPc - key.tonicPc + 12) % 12;
   let deg = steps.indexOf(rel);
   let acc = '';
+  // Minor-based keys name their own raised 6th and 7th plainly (viio in harmonic minor, vio in dorian), as in
+  // common practice; lowered degrees keep their flat (bII in phrygian).
+  const d = own.indexOf(rel);
+  if (deg < 0 && minorBased && d >= 0 && own[d] > steps[d]) deg = d;
   if (deg < 0) {
     const up = steps.indexOf((rel + 1) % 12);
-    if (up >= 0) {
+    // Never a flattened tonic: a root a semitone below it is a raised 7th.
+    if (up > 0) {
       deg = up;
       acc = 'b';
     } else {

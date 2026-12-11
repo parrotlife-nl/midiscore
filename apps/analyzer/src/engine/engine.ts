@@ -227,7 +227,8 @@ export class AnalysisEngine {
 
   private clockPort(): string | null {
     const want = this.options.clockPort;
-    if (want) return this.clockPorts.includes(want) ? want : null;
+    // A chosen port that sends no clock (unplugged, unticked, or a file opened since) falls back to the default.
+    if (want && this.clockPorts.includes(want)) return want;
     return this.clockPorts[0] ?? null;
   }
 
@@ -292,7 +293,7 @@ export class AnalysisEngine {
       this.tempoHistory.push({ t: pulses[n - 1], bpm: 60000 / (ms * 24) });
     }
     if (n >= 96 && n % 96 === 0) {
-      const f = clockFigures(pulses.slice(n - 96, n), this.options.precisionFloorMs);
+      const f = clockFigures(pulses.slice(n - 96, n), this.options.precisionFloorMs, this.options.nominalBpm);
       if (f.jitterMs !== null) this.jitterHistory.push({ t: pulses[n - 1], ms: f.jitterMs });
     }
   }
@@ -678,8 +679,8 @@ export class AnalysisEngine {
     snap.clock.pulses = pulses.length;
     const n = this.options.window === '4' ? 4 * 96 : this.options.window === '16' ? 16 * 96 : CLOCK_ALL_PULSES;
     // Recomputed once per beat of new pulses (per bar over the whole session): they barely move in between.
-    const key = `${port}:${this.options.window}:${Math.floor(pulses.length / (this.options.window === 'all' ? 96 : 24))}`;
-    if (this.clockCache?.key !== key) this.clockCache = { key, figures: pulses.length >= 3 ? clockFigures(pulses.slice(-n), this.options.precisionFloorMs) : NO_CLOCK };
+    const key = `${port}:${this.options.window}:${this.options.nominalBpm}:${Math.floor(pulses.length / (this.options.window === 'all' ? 96 : 24))}`;
+    if (this.clockCache?.key !== key) this.clockCache = { key, figures: pulses.length >= 3 ? clockFigures(pulses.slice(-n), this.options.precisionFloorMs, this.options.nominalBpm) : NO_CLOCK };
     const f = this.clockCache.figures;
     Object.assign(snap.clock, { jitterMs: f.jitterMs, jitter: f.jitter, tempoPpm: f.tempoPpm, tempoAccuracy: f.tempoAccuracy, stability: f.stability, intervalSpread: f.intervalSpread });
     const from = pulses.length ? pulses[Math.max(0, pulses.length - n)] : now;
