@@ -1,5 +1,5 @@
 import { currentAccess, getAccess, listen, requireLoopback, selectedPair, settle } from '../midi';
-import { analyzeIntervals, diffs, jitter, matchToSchedule, round, summarize } from '../stats';
+import { analyzeIntervals, diffs, jitter, lineFit, matchToSchedule, percentile, round, summarize } from '../stats';
 import { fmtMs, type Check, type RunCtx } from '../types';
 import { clearOutput } from './scheduling';
 
@@ -121,6 +121,12 @@ function makeClockCheck(mode: 'worker' | 'main'): Check {
       const m = matchToSchedule(scheduled, recv);
       const dev = { visible: [] as number[], hidden: [] as number[] };
       m.matchedIndex.forEach((k, i) => dev[stateAt(scheduled[k])].push(m.deltas[i]));
+      // Core spec §4.4 clock jitter: P99 of |phase residuals| after a line fit through the received pulses
+      // (pulse number → arrival time), so a steady tempo error does not count as jitter.
+      const fit = lineFit(m.matchedIndex, m.matchedIndex.map((k, i) => scheduled[k] + m.deltas[i]));
+      const absRes = { visible: [] as number[], hidden: [] as number[] };
+      fit.residuals.forEach((r, i) => absRes[stateAt(scheduled[m.matchedIndex[i]])].push(Math.abs(r)));
+      const clockJitterP99 = (s: State) => round(percentile(absRes[s], 99));
       let hiddenMs = 0;
       for (let i = 0; i + 1 < visibility.length; i++) {
         if (visibility[i].state === 'hidden') hiddenMs += visibility[i + 1].t - visibility[i].t;
@@ -130,6 +136,7 @@ function makeClockCheck(mode: 'worker' | 'main'): Check {
         intervals: analyzeIntervals(split[s], PULSE_MS),
         deviation: jitter(dev[s]),
         refillTickMs: summarize(tickIv[s]),
+        clockJitterP99Ms: clockJitterP99(s),
       });
       const data = {
         refill: isWorker ? 'worker setInterval' : 'main-thread setInterval',
@@ -146,6 +153,7 @@ function makeClockCheck(mode: 'worker' | 'main'): Check {
         duplicates: m.duplicates,
         sentLate: late,
         latencyMs: summarize(m.deltas),
+        fittedPulseMs: round(fit.slope),
         visible: per('visible'),
         hidden: per('hidden'),
       };
@@ -170,6 +178,11 @@ function makeClockCheck(mode: 'worker' | 'main'): Check {
             explain: 'Pauses longer than two pulses: a following drum machine would audibly hiccup.',
           },
           { label: 'Jitter P99 hidden / visible', value: `${fmtMs(hid.deviation.p99)} / ${fmtMs(data.visible.deviation.p99)}`, explain: 'How far pulses land from their planned time, 99 in 100 times.' },
+          {
+            label: 'Clock jitter P99 hidden / visible',
+            value: `${fmtMs(hid.clockJitterP99Ms)} / ${fmtMs(data.visible.clockJitterP99Ms)}`,
+            explain: 'How far pulses wander from a perfectly steady clock at the measured tempo, 99 in 100 times (the Core spec definition).',
+          },
           { label: 'Sent late', value: String(late), explain: 'Pulses whose refill came after they were due; above 0 means the timer was held back.' },
         ],
       };
