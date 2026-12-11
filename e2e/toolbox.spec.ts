@@ -139,6 +139,27 @@ async function noteAt(page: import('@playwright/test').Page, i: number) {
   return c!;
 }
 
+test('the page does not move when the device list and MIDI ports arrive', async ({ page }) => {
+  // Narrowest width with three columns, where the top bar is tightest; the index is held back so the first paint
+  // happens without it.
+  await page.setViewportSize({ width: 1120, height: 720 });
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/data/profiles/**/index.json', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  const roll = page.locator('.roll');
+  const before = await roll.boundingBox();
+  release();
+  await expect(page.getByLabel('Target device').locator('option', { hasText: 'TR-8S' })).toHaveCount(1);
+  // A MIDI port that shows up after first paint, as Linux Chrome's "Midi Through Port-0" does once MIDI access resolves.
+  await page.getByLabel('Play to').evaluate((el) => el.append(new Option('Midi Through Port-0 with a long name', 'late')));
+  expect(await roll.boundingBox()).toEqual(before);
+});
+
 test('edits notes by hand in the piano roll, undoes, plays and switches A/B', async ({ page }) => {
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
@@ -353,6 +374,13 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await problems.getByRole('button', { name: 'Fix: Parts on channels the TR-8S doesn’t use' }).click();
   await expect(steps.getByRole('listitem')).toHaveCount(1);
   await expect(steps).toContainText('Fit to device');
+  await expect(problems).not.toContainText('Parts on channels');
+  // Undo brings the device problem back; Redo fixes it again.
+  await page.keyboard.press('Control+z');
+  await expect(steps.getByRole('listitem')).toHaveCount(0);
+  await expect(problems).toContainText('Parts on channels the TR-8S doesn’t use');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(steps.getByRole('listitem')).toHaveCount(1);
   await expect(problems).not.toContainText('Parts on channels');
 
   await form.getByRole('button', { name: 'Apply' }).click();
