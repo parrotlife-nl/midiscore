@@ -6,20 +6,19 @@
  * beat) and the chord roots. Each candidate mode gets a profile (tonic strongest, then fifth and third, then the
  * other scale notes, notes outside the scale lowest) and is scored by correlation with each piece of evidence.
  */
-import { detectKey } from '@miditools/core';
+import { detectKey, vocabulary } from '@miditools/core';
 import type { ModeName } from './types';
 
-export const MODE_STEPS: Record<ModeName, number[]> = {
-  major: [0, 2, 4, 5, 7, 9, 11],
-  minor: [0, 2, 3, 5, 7, 8, 10],
-  aeolian: [0, 2, 3, 5, 7, 8, 10],
-  dorian: [0, 2, 3, 5, 7, 9, 10],
-  phrygian: [0, 1, 3, 5, 7, 8, 10],
-  lydian: [0, 2, 4, 6, 7, 9, 11],
-  mixolydian: [0, 2, 4, 5, 7, 9, 10],
-  locrian: [0, 1, 3, 5, 6, 8, 10],
-  harmonic_minor: [0, 2, 3, 5, 7, 8, 11],
-};
+const MODE_IDS: ModeName[] = ['major', 'minor', 'aeolian', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian', 'harmonic_minor'];
+
+/** Scale steps per mode, from the shared vocabulary (Core spec §4.5, §5.4). */
+export const MODE_STEPS = Object.fromEntries(
+  MODE_IDS.map((id) => {
+    const mode = vocabulary().modes[id];
+    if (!mode) throw new Error(`The vocabulary has no mode "${id}"`);
+    return [id, mode.intervals];
+  }),
+) as Record<ModeName, number[]>;
 
 /** Natural minor is reported as `minor` (the MusicXML synonym of aeolian), ionian as `major`. */
 const CANDIDATE_MODES: ModeName[] = ['major', 'minor', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian', 'harmonic_minor'];
