@@ -3,6 +3,7 @@
  * (Core spec §4.1; enforced by tests/architecture.test.ts).
  */
 import type { MidiAccess, MidiInputPort, MidiMessageListener, MidiOutputPort, MidiPort, PortState } from './types';
+import { StampMapper } from './stamps';
 
 export const hasWebMidi = (): boolean => typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator;
 
@@ -18,11 +19,12 @@ class WebInput implements MidiInputPort {
   readonly kind = 'hardware' as const;
   readonly direction = 'input' as const;
   private listeners = new Set<MidiMessageListener>();
+  private stamps = new StampMapper();
   // One stable handler: re-assigning it to an open port does not reopen it or fire another statechange.
   private readonly handler = (e: Event) => {
     const data = (e as MIDIMessageEvent).data;
     if (!data) return;
-    const msg = { data, timeStamp: e.timeStamp };
+    const msg = { data, timeStamp: this.stamps.map(e.timeStamp, performance.now()) };
     for (const fn of this.listeners) fn(msg);
   };
 
@@ -46,6 +48,7 @@ class WebInput implements MidiInputPort {
   rebind(port: MIDIInput) {
     if (port !== this.port && this.port.onmidimessage === this.handler) this.port.onmidimessage = null;
     this.port = port;
+    this.stamps.reset();
     if (this.listeners.size && port.state === 'connected') port.onmidimessage = this.handler;
   }
 }
