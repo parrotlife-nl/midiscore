@@ -47,8 +47,9 @@ class WebInput implements MidiInputPort {
   /** After a replug the browser may hand out a new port object, or need the handler set again to reopen it. */
   rebind(port: MIDIInput) {
     if (port !== this.port && this.port.onmidimessage === this.handler) this.port.onmidimessage = null;
+    // Statechanges also fire when a port merely opens; only a new port object or an unplug can change the offset.
+    if (port !== this.port || port.state !== 'connected') this.stamps.reset();
     this.port = port;
-    this.stamps.reset();
     if (this.listeners.size && port.state === 'connected') port.onmidimessage = this.handler;
   }
 }

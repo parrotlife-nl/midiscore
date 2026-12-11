@@ -15,12 +15,14 @@ import * as store from './store/index';
 import type { RunSummary } from './store/index';
 import type { Floor, Length, Run, RunPorts, Setup, TestId, TestSettings } from './types';
 import { Chart } from './ui/chart';
-import { browserName, clockTime, count, durationText, floorBadge, floorText, osName, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
+import { browserName, clockTime, count, durationText, floorBadge, floorText, ms, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
 import { canCompare, compareView, LETTERS, runLabels } from './ui/compare';
 import { reportCard } from './ui/report';
 import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/runs';
 import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES, type PortProblem, type StateMessage } from './ui/states';
 import { wiringDiagram } from './ui/wiring';
+import { DeviceHints, type DeviceHint } from './hints';
+import { importedSetup, newSetup, recordRun, roundTripMs } from './setup';
 
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
 type View = 'test' | 'runs' | 'compare';
@@ -86,6 +88,9 @@ export class App {
   private rig: SimulatedRig;
   /** Hardware ports (once MIDI access is granted) and the simulated rig, in one list. */
   private hub = new MidiHub();
+  private deviceHints = new DeviceHints();
+  /** Device hints for the chosen test and ports; `key` says which. */
+  private hints: { key: string; list: DeviceHint[] } = { key: '', list: [] };
 
   /** Load-time timestamp resolution; the setup's self-test result replaces it. */
   floor?: Floor;
@@ -203,7 +208,7 @@ export class App {
       this.setups = [];
     }
     if (!this.setup) {
-      this.setup = this.newSetup('My setup');
+      this.setup = newSetup('My setup');
       this.setups.push(this.setup);
       void this.saveSetups();
     }
@@ -219,10 +224,6 @@ export class App {
     } catch (e) {
       this.notice = e instanceof Error ? e.message : String(e);
     }
-  }
-
-  private newSetup(name: string): Setup {
-    return { id: store.newId(), name, description: '', ports: {}, browser: browserName(), os: osName(), created: new Date().toISOString() };
   }
 
   private async saveSetups(): Promise<void> {
@@ -451,7 +452,7 @@ export class App {
       this.runCache.set(run.id, run);
       if (!this.setups.some((s) => s.id === run.setupId)) {
         // A run from another browser or machine brings its setup along.
-        this.setups.push({ id: run.setupId, name: run.setupName, description: 'Imported', ports: { ...run.ports }, browser: run.browser, os: '', floor: run.floor, created: new Date().toISOString() });
+        this.setups.push(importedSetup(run));
       }
       if (this.storageOff) {
         if (run.setupId === this.setup.id && !this.runIndex.some((r) => r.id === run.id)) this.runIndex = [...this.runIndex, store.summarise(run)];
@@ -722,7 +723,7 @@ export class App {
   }
 
   private async createSetup(): Promise<void> {
-    const s = this.newSetup(`Setup ${this.setups.length + 1}`);
+    const s = newSetup(`Setup ${this.setups.length + 1}`);
     s.ports = { ...this.setup.ports, ...this.chosenPorts() };
     this.setups.push(s);
     this.setup = s;
@@ -849,6 +850,7 @@ export class App {
     if (this.midiStatus === 'ready' && this.hwInputs.length === 0 && this.hwOutputs.length === 0) states.push(this.stateBox(PORT_STATES['no-devices']));
 
     const planned = plannedDuration(this.test, s);
+    const need = needs(this.test, s);
     const ports = { input: this.portName(this.sel.input, this.inputs), output: this.portName(this.sel.output, this.outputs), inputB: this.portName(this.sel.inputB, this.inputs) };
 
     this.els.panel.replaceChildren(
@@ -859,7 +861,16 @@ export class App {
       wiringDiagram(this.test, s, ports),
       h('h3', {}, 'Device hints'),
       h('p', {}, DEVICE_HINTS[this.test]),
-      h('p', { class: 'dim small' }, DEVICE_HINTS_NOTE),
+      ...this.hintsFor(need).map((d) =>
+        h(
+          'div',
+          { class: 'device-hint' },
+          h('p', {}, h('strong', {}, d.device), h('span', { class: 'dim small' }, ` (port “${d.port}”)`)),
+          h('ul', {}, ...d.lines.map((l) => h('li', {}, l))),
+        ),
+      ),
+      ...(this.hints.list.length ? [] : [h('p', { class: 'dim small' }, DEVICE_HINTS_NOTE)]),
+      this.setupDescription(),
       h('h3', {}, 'Settings'),
       this.settingsForm(),
       h(
@@ -869,6 +880,52 @@ export class App {
         h('span', { class: 'dim' }, `about ${durationText(planned)}`),
         h('span', { class: 'dim small' }, h('kbd', {}, 'Space'), ' starts and stops'),
       ),
+    );
+  }
+
+  /**
+   * Hints from the profiles of the chosen hardware ports. Loaded in the background: the panel shows the generic
+   * hint at once and is drawn again when a profile adds lines.
+   */
+  private hintsFor(need: ReturnType<typeof needs>): DeviceHint[] {
+    const chosen: { name: string }[] = [];
+    if (need.input) chosen.push(...this.hwInputs.filter((p) => p.id === this.sel.input));
+    if (need.inputB) chosen.push(...this.hwInputs.filter((p) => p.id === this.sel.inputB));
+    if (need.output) chosen.push(...this.hwOutputs.filter((p) => p.id === this.sel.output));
+    const key = [this.test, ...chosen.map((p) => p.name)].join('|');
+    if (key !== this.hints.key) {
+      this.hints = { key, list: [] };
+      if (chosen.length) {
+        void this.deviceHints.forPorts(this.test, chosen).then((list) => {
+          if (this.hints.key !== key || list.length === 0) return;
+          this.hints.list = list;
+          if (!this.running && this.view === 'test') this.keepFocus(() => this.renderPanel());
+        });
+      }
+    }
+    return this.hints.list;
+  }
+
+  /** What the setup is, in the user's words (Core spec §4.3), and what it measured that other tests use. */
+  private setupDescription(): HTMLElement {
+    const text = h('textarea', {
+      id: 'setup-description',
+      rows: 2,
+      placeholder: 'What is plugged in: interface, cables, hub, device settings',
+      disabled: !!this.running,
+    }) as HTMLTextAreaElement;
+    text.value = this.setup.description;
+    text.addEventListener('change', () => {
+      this.setup.description = text.value.trim();
+      void this.saveSetups();
+    });
+    const rt = roundTripMs(this.setup);
+    return h(
+      'div',
+      { class: 'field setup-desc' },
+      h('label', { for: 'setup-description' }, `About “${this.setup.name}”`),
+      text,
+      rt !== undefined ? h('p', { class: 'dim small' }, `MIDI round trip of this setup: ${ms(rt)} (median of its last round-trip run).`) : null,
     );
   }
 
@@ -1093,12 +1150,7 @@ export class App {
       result: outcome.result,
       judgement: outcome.judgement,
     };
-    // A valid self-test sets the setup's floor; a round trip its latency (Timing §6.3, §7).
-    if (!run.hiddenDuringRun && run.result.test === 'self-test') {
-      this.setup.floor = { inputMs: run.result.input.floorMs, ...(run.result.output ? { outputMs: run.result.output.floorMs } : {}) };
-      this.setup.browser = run.browser;
-    }
-    if (!run.hiddenDuringRun && run.result.test === 'round-trip' && run.result.sent > run.result.lost) this.setup.roundTripMs = run.result.median;
+    recordRun(this.setup, run);
     this.shown = run;
     this.runCache.set(run.id, run);
     this.runIndex = [...this.runIndex, store.summarise(run)];
