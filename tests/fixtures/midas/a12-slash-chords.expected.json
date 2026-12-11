@@ -1,0 +1,87 @@
+{
+  "case": "a12-slash-chords",
+  "description": "inversions and slash chords: C, C/E, F/A, G/B",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 90,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 4,
+    "key": {
+      "tonic": "C",
+      "mode": "ionian"
+    },
+    "chords": [
+      {
+        "bar": 1,
+        "beat": 1.0,
+        "symbol": "C",
+        "numeral": "I"
+      },
+      {
+        "bar": 2,
+        "beat": 1.0,
+        "symbol": "C/E",
+        "numeral": "I6"
+      },
+      {
+        "bar": 3,
+        "beat": 1.0,
+        "symbol": "F/A",
+        "numeral": "IV6"
+      },
+      {
+        "bar": 4,
+        "beat": 1.0,
+        "symbol": "G/B",
+        "numeral": "V6"
+      },
+      {
+        "bar": 5,
+        "beat": 1.0,
+        "symbol": "C",
+        "numeral": "I"
+      },
+      {
+        "bar": 6,
+        "beat": 1.0,
+        "symbol": "C/E",
+        "numeral": "I6"
+      },
+      {
+        "bar": 7,
+        "beat": 1.0,
+        "symbol": "F/A",
+        "numeral": "IV6"
+      },
+      {
+        "bar": 8,
+        "beat": 1.0,
+        "symbol": "G/B",
+        "numeral": "V6"
+      }
+    ],
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "xd:synth": {
+        "channel": 1,
+        "notes": 23
+      }
+    },
+    "notes_total": 23,
+    "offkey": {
+      "notes": {},
+      "share_pct": 0.0
+    },
+    "ghosts": {
+      "xd:synth": 0
+    },
+    "accents": {
+      "xd:synth": 0
+    }
+  }
+}

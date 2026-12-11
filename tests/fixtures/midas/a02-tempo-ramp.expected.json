@@ -1,0 +1,43 @@
+{
+  "case": "a02-tempo-ramp",
+  "description": "tempo ramp 120 to 128 BPM, linear over bars 1-8, then held at 128 for bar 9",
+  "source": "midas#249",
+  "expect": {
+    "meter": "4/4",
+    "bars": 9,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 36
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 144
+      },
+      "tr8s:clap": {
+        "channel": 10,
+        "notes": 18
+      }
+    },
+    "notes_total": 198,
+    "tempo_ramp": {
+      "from_bpm": 120,
+      "to_bpm": 128,
+      "from_bar": 1,
+      "to_bar": 9,
+      "shape": "linear"
+    },
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tr8s:clap": 0
+    },
+    "accents": {
+      "tr8s:kick": 36,
+      "tr8s:hihat_closed": 36,
+      "tr8s:clap": 18
+    }
+  }
+}

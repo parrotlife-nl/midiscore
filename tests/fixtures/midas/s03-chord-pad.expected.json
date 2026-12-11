@@ -1,0 +1,48 @@
+{
+  "case": "s03-chord-pad",
+  "description": "four-note chord pad, long notes tied across the bar lines",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 90,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 4,
+    "key": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "chords": [
+      {
+        "bar": 1,
+        "beat": 1.0,
+        "symbol": "Am7",
+        "numeral": "i7"
+      },
+      {
+        "bar": 3,
+        "beat": 1.0,
+        "symbol": "Fmaj7",
+        "numeral": "VImaj7"
+      }
+    ],
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "xd:synth": {
+        "channel": 1,
+        "notes": 6,
+        "notes_crossing_barlines": 6,
+        "longest_note_bars": 4.0
+      }
+    },
+    "notes_total": 6,
+    "ghosts": {
+      "xd:synth": 0
+    },
+    "accents": {
+      "xd:synth": 0
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "case": "a19-flat-dynamic",
+  "description": "8 bars of flat velocities (all 90), then 8 bars of dynamic ones (seeded gauss, mean 85, sd 28)",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 120,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 16,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 64
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 256
+      },
+      "tr8s:snare": {
+        "channel": 10,
+        "notes": 32
+      }
+    },
+    "notes_total": 352,
+    "sections": [
+      {
+        "from": 1,
+        "to": 8,
+        "label": "flat",
+        "velocity_min": 90,
+        "velocity_max": 90,
+        "velocity_mean": 90.0,
+        "velocity_sd": 0.0
+      },
+      {
+        "from": 9,
+        "to": 16,
+        "label": "dynamic",
+        "velocity_min": 20,
+        "velocity_max": 127,
+        "velocity_mean": 86.2,
+        "velocity_sd": 27.5
+      }
+    ],
+    "ghosts": {
+      "tr8s:kick": 3,
+      "tr8s:hihat_closed": 7,
+      "tr8s:snare": 2
+    },
+    "accents": {
+      "tr8s:kick": 10,
+      "tr8s:hihat_closed": 48,
+      "tr8s:snare": 3
+    }
+  }
+}
