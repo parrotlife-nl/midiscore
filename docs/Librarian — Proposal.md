@@ -78,7 +78,7 @@ Sources: **Joris's own gear**, **Reverb's 2025 best-seller lists** (synths, plus
 - **Wave 2:** the format is known only from reverse-engineering, mostly in GPL/AGPL code, or Read needs a format that still has to be studied. Licence rules for wave 2: §14.
 - **Wave 3:** only reachable through the maker's app. Enters when that changes.
 
-Anything marked *verify* is confirmed against hardware or the published MIDI implementation before its profile ships. Wave 1 is large, so it is built in two steps: **1a** own gear (checked in the spike, §15) and **1b** the rest, added definition by definition.
+Anything marked *verify* is confirmed against hardware or the published MIDI implementation before its profile ships. Wave 1 is large, so it is built in two steps: **1a** own gear (checked in the shared spike, *Core and conventions* §10) and **1b** the rest, added profile by profile.
 
 ### 7.2 Wave 1: documented, MIT-compatible, or file-based Keep
 
@@ -163,7 +163,7 @@ The Librarian reads the `identity`, `storage` and `sequencer` sections of a devi
 - **Level:** Keep or Read; for Read, a parameter map (name, offset, range, display).
 - **Sources and status** (the profile's `sources` section): where the format knowledge comes from and whether it is verified against hardware, documentation, or community-contributed (untested).
 
-Users write and test these sections in the Profiles tool, including its SysEx sandbox (send a request, see the raw answer, check the matcher), and contribute them from there.
+Users write and test these sections in the Profiles tool, including its SysEx sandbox (*Profiles — Proposal* §7), and contribute them from there.
 
 ## 9. Screens and workflow
 

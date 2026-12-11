@@ -55,19 +55,19 @@ A **device profile** is the resolved view of one device model, built from three 
 
 1. **Base: MIDI Guide CSV** (CCs, NRPNs, notes), taken unchanged from a pinned MIDI Guide version.
 2. **Extension** (`.mtdevice`, JSON): what MIDI Guide has no columns for.
-3. **Overrides** (optional): a temporary correction to the base, each with a link to the upstream MIDI Guide pull request; removed when upstream has it.
+3. **Overrides** (optional, also `.mtdevice` files): a temporary correction to the base, each with a link to the upstream MIDI Guide pull request; removed when upstream has it.
 
-The profile describes a **model**. Alias, port, channel and a polyphony override belong to the user's **setup** (*Core and conventions* §4.3), exactly as MIDAS separates its profiles from the `devices:` block in `config.yaml`.
+The profile describes a **model**. Alias, port, channel and a polyphony override belong to the **device assignments** in the user's setup (*Core and conventions* §4.3), exactly as MIDAS separates its profiles from the `devices:` block in `config.yaml`.
 
 ### 4.1 Extension sections
 
 | Section | Contents | Used by |
 | --- | --- | --- |
-| `identity` | Manufacturer and model (matching MIDI Guide's names), profile id, SysEx manufacturer/model ids, Identity Reply pattern, firmware notes | all |
+| `identity` | Manufacturer and model (matching MIDI Guide's names), profile id (short, lower case, as in MIDAS: `tr8s`, `tb3`, `minilogue_xd`), SysEx manufacturer/model ids, Identity Reply pattern, firmware notes | all |
 | `voices` | Voice ids (`kick`, `hihat_closed`, `synth`) mapped to MIDI Guide note rows; which CCs belong to which voice; display names | Analyzer, Practice, Score, Toolbox, MIDAS |
-| `engine` | Device type, pitch mode, polyphony, note range, registers, default register, clock sync, accent velocity, velocity response; CC type (level, offset with centre, named choice, on/off) where MIDI Guide's orientation isn't enough | MIDAS, Toolbox (fit to device), Analyzer |
+| `engine` | Device type, pitch mode, polyphony, note range, registers, default register, clock sync, accent velocity, velocity response; CC type (level, offset with centre, named choice, on/off) where MIDI Guide's orientation isn't enough | MIDAS, Toolbox (fit to device), Analyzer, Practice (note range) |
 | `sequencer` | Pattern length limits, step resolution, pattern count | Toolbox, Librarian |
-| `storage` | SysEx recipes (request, response matching, packing, checksum, pacing, write), file recipes (folder layout), slot naming, name location, "before you start" checklist, level (Keep or Read), parameter map for Read | Librarian |
+| `storage` | Routes (SysEx, files, receive only; several per device); item types (sound, program, kit, pattern, song, project, system) with banks, slot count and slot naming; SysEx recipes per item type (request template, response matching, expected length, messages per item, 7-bit packing, checksum, pacing, write/store message); file recipes (folder layout, file name patterns, which file holds which item); name location (offset, encoding); "before you start" checklist; level (Keep or Read) with a parameter map for Read; plugin-twin export format (later) | Librarian |
 | `timing` | Setup hints: how to make it follow clock, send its notes out, which port carries what | Timing |
 | `sources` | Where each fact comes from (MIDI Guide version, maker document, own capture, Edisyn file) and verification status (hardware, documentation, community/untested) | all |
 
@@ -75,7 +75,7 @@ All sections are optional except `identity`. A device that only needs names has 
 
 ### 4.2 General MIDI
 
-A built-in profile for any device without its own: the General MIDI drum map on channel 10 and the standard controller names. It is the default in every tool.
+A built-in profile for any device without its own: the General MIDI drum map on channel 10, the standard controller names and the 128 General MIDI program names. It is the default in every tool.
 
 ## 5. Formats owned by Profiles
 
@@ -83,11 +83,11 @@ A built-in profile for any device without its own: the General MIDI drum map on 
 | --- | --- | --- |
 | Extension schema | JSON Schema for `.mtdevice` | CC0 |
 | Resolved profile schema | The merged view every tool reads | CC0 |
-| Vocabulary file | Scale and mode names with intervals (MusicXML names plus MIDAS's extra scales such as pentatonics, yaman, bhairav; aliases like *minor* = *aeolian*), Roman-numeral convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes | CC0 |
+| Vocabulary file | Scale and mode names with intervals (MusicXML names plus MIDAS's extra scales such as pentatonics, yaman, bhairav; aliases like *minor* = *aeolian*), Roman-numeral and accidental convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes | CC0 |
 | MIDAS export | A resolved profile written as a MIDAS profile (`profile.schema.json`) | follows the data: CC BY-SA |
 | MIDNAM export (later) | Names for DAWs that read MIDNAM | follows the data |
 
-Schemas and vocabulary are CC0; device data is CC BY-SA 4.0 because it is built on MIDI Guide (*Core and conventions* §6).
+Licences per folder (*Core and conventions* §6): MIDI Guide data, extensions and overrides CC BY-SA 4.0; vocabulary, schemas and the General MIDI profile CC0; exporters (code) MIT.
 
 ## 6. Data in the repository
 
@@ -95,7 +95,7 @@ Schemas and vocabulary are CC0; device data is CC BY-SA 4.0 because it is built 
 profiles/
   midi-guide/            pinned copy of MIDI Guide (unchanged CSV), with its LICENSE
   extensions/<Manufacturer>/<Device>.mtdevice
-  overrides/<Manufacturer>/<Device>.json     temporary, each with an upstream PR link
+  overrides/<Manufacturer>/<Device>.mtdevice temporary, each with an upstream PR link
   general-midi/          the built-in default profile
   vocabulary/            vocabulary.json
   schemas/               JSON Schemas (extension, resolved, envelope, other Miditools files)
@@ -104,7 +104,7 @@ packages/core/profiles   the profile API: resolve, search, validate
 apps/profiles/           the tool
 ```
 
-- **Resolving** happens at build time: base + extension + overrides → one resolved JSON per device, published with the site at `/profiles/<version>/…` and as a release artifact. Tools load resolved profiles; user-made ones are resolved in the browser.
+- **Resolving** happens at build time: base + extension + overrides → one resolved JSON per device, published with the site at `/data/profiles/<version>/…` and as a release artifact (the tool itself lives at `/profiles`). Tools load resolved profiles; user-made ones are resolved in the browser.
 - **Updating MIDI Guide:** a script pulls a new MIDI Guide version, reports differences against extensions (a voice pointing at a note that moved, a CC that disappeared), and is reviewed like any change.
 
 ## 7. The tool
@@ -113,7 +113,8 @@ apps/profiles/           the tool
 
 - **Browse:** search by maker or model, filter by type (drum machine, synth, groovebox), what is known (notes, CCs, engine, storage, timing) and verification status.
 - **Device:** one page per device: voices and notes, CCs grouped by section and voice, engine facts, storage and timing support, sources. Each fact shows where it comes from.
-- **Test on the device:** connect, then click a note to play it or move a CC to hear it change, so a profile can be checked by ear. Request an Identity Reply. For SysEx recipes, the sandbox from the Librarian proposal: send a request, see the raw answer, check the matcher.
+- **Test on the device:** connect, then click a note to play it or move a CC to hear it change, so a profile can be checked by ear. Send an Identity Request and see the reply.
+- **SysEx sandbox:** pick an item type from the profile's `storage` recipes (or type a raw message), send the request, see the raw answer in hex with message boundaries, check it against the recipe's response matcher, expected length and checksum, and see the decoded name and slot. Write messages are disabled unless the user switches on a clearly marked write mode, which first makes a backup through the Librarian. The Librarian uses this sandbox; it doesn't have its own.
 - **My devices:** profiles and extensions the user made or changed, stored locally (*Core and conventions* §4.7). Start from MIDI Guide, from General MIDI, from a similar device, or by importing a MIDI Guide CSV.
 - **Contribute:** export CC and note data as MIDI Guide CSV (for an upstream pull request or email to MIDI Guide), and the extension as a `.mtdevice` file (for a pull request to Miditools). A checklist says what's missing.
 
@@ -125,8 +126,8 @@ apps/profiles/           the tool
 | --- | --- |
 | Score | voices and notes (drum staves), display names |
 | Analyzer | voices, CC names, polyphony, General MIDI fallback |
-| Practice | voices (drum lanes), note range |
-| Timing | timing hints, identity |
+| Practice | voices (drum lanes), note range (`engine`) |
+| Timing | timing hints |
 | Librarian | identity, storage, sequencer |
 | Toolbox | voices (drum mapping), engine (ranges, polyphony), sequencer limits, CC names |
 | MIDAS | the MIDAS export (see *Brief to MIDAS*) |

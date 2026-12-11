@@ -24,7 +24,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 **For:** seeing and keeping what you played or programmed as readable notation.
 
-- One staff per channel, drum staves, automatic key, clef and meter handling, chord symbols.
+- One staff per voice (port + channel), drum staves, automatic key, clef and meter handling, chord symbols.
 - Simple editing; PDF (A4/Letter), MIDI and MusicXML export; MIDI and MusicXML import.
 - Details: *Score — Proposal*.
 
@@ -69,7 +69,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 ## 8. Librarian
 
-**For:** backing up, browsing and restoring the sounds and sequencer patterns stored in your devices, and sending new or edited ones back via SysEx or SD card.
+**For:** backing up, browsing and restoring the sounds and sequencer patterns stored in your devices, and sending them back via SysEx or SD card.
 
 - Grooveboxes and file-based backups next to SysEx synths, in the browser, kept locally.
 - Device waves: own gear and documented devices first; reverse-engineered formats later.
@@ -90,7 +90,7 @@ Everything shared (names, packages, runtime contracts, data formats, licences, d
 
 ## 11. Desktop app (later)
 
-A Tauri desktop app for Windows, macOS and Linux, in the same repository, with native MIDI (`midir`): precise driver timestamps, no browser limits on SysEx, virtual MIDI ports on macOS and Linux. Timing and the Librarian benefit most. See *Core and conventions* §12.
+A Tauri desktop app for Windows, macOS and Linux, in the same repository, with native MIDI (`midir`): precise driver timestamps, no browser limits on SysEx, virtual MIDI ports on macOS and Linux. Timing, the Librarian and Practice benefit most. See *Core and conventions* §12.
 
 ## 12. Open points
 
