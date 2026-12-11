@@ -3,7 +3,7 @@
  * pulses, all seeded so a run is repeatable.
  */
 import { simulatedId, SimulatedInput, type SimulatedPortOptions } from './port';
-import { sampler, seededRandom, type Distribution, type Random } from './random';
+import { eventRandom, sampler, seededRandom, type Distribution, type Random } from './random';
 
 export interface ClockSourceOptions extends SimulatedPortOptions {
   bpm: number;
@@ -28,6 +28,7 @@ export class SimulatedClockSource extends SimulatedInput {
   readonly dropped: number[] = [];
   private readonly nominalMs: number;
   private readonly drawJitter: () => number;
+  private readonly dropRng: Random;
   private readonly rng: Random;
   private readonly dropSet: Set<number>;
   private gen = 0;
@@ -40,6 +41,7 @@ export class SimulatedClockSource extends SimulatedInput {
     this.nominalMs = 60000 / (options.bpm * 24);
     this.rng = seededRandom(options.seed ?? 1);
     this.drawJitter = sampler(options.jitter ?? 0, this.rng);
+    this.dropRng = eventRandom(options.seed ?? 1);
     this.dropSet = new Set(options.drop?.pulses ?? []);
   }
 
@@ -80,9 +82,10 @@ export class SimulatedClockSource extends SimulatedInput {
     this.idealTimes[k] = ideal;
     const nextIdeal = ideal + this.interval(ideal);
     const p = this.options.drop?.probability ?? 0;
-    // Draw jitter for every pulse, dropped or not, so the drop settings do not shift the jitter sequence.
+    // Draw jitter for every pulse, dropped or not, so the drop settings do not shift the jitter sequence
+    // (drops have their own random stream for the same reason).
     const jitter = this.drawJitter();
-    if (this.dropSet.has(k) || (p > 0 && this.rng.next() < p)) {
+    if (this.dropSet.has(k) || (p > 0 && this.dropRng.next() < p)) {
       this.dropped.push(k);
       // Nothing to deliver: wake at the dropped pulse's time to queue the next one.
       this.clock.at(ideal, () => this.next(gen, k + 1, nextIdeal));

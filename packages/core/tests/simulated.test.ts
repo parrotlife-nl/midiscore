@@ -84,6 +84,21 @@ describe('loopback', () => {
     expect(standardDeviation(delays)).toBeLessThan(0.55);
   });
 
+  test('switching loss on keeps the delays of the messages that arrive', () => {
+    const run = (loss: number) => {
+      const clock = new VirtualClock();
+      const lb = createLoopback({ clock, delay: { kind: 'normal', mean: 5, sd: 2 }, loss, seed: 3 });
+      const got = collect(lb.input);
+      for (let i = 0; i < 200; i++) lb.output.send([0x9f, i, 1], 100 + i * 50);
+      clock.advanceTo(100 + 200 * 50 + 100);
+      return new Map(got.map((m) => [m.data[1], m.timeStamp]));
+    };
+    const all = run(0);
+    const some = run(0.2);
+    expect(some.size).toBeLessThan(200);
+    for (const [i, t] of some) expect(t).toBe(all.get(i));
+  });
+
   test('respects send timestamps, never reorders, and clear() drops what has not left', () => {
     const clock = new VirtualClock();
     const lb = createLoopback({ clock, delay: { kind: 'list', values: [10, 1] } });

@@ -76,3 +76,8 @@ export function sampler(dist: Distribution, rng: Random): () => number {
     }
   }
 }
+
+/** A second stream for the same seed, for yes/no events (loss, drops), so switching them on leaves the main stream as it was. */
+export function eventRandom(seed: number): Random {
+  return seededRandom(seed ^ 0x5bd1e995);
+}
