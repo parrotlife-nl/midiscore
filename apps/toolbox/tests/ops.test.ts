@@ -53,11 +53,64 @@ describe('properties', () => {
   });
 });
 
+describe('properties of the later operations', () => {
+  const secondsOf = (f: MidiFileModel) => pairNotes(f).map((n) => [ticksToSeconds(f, n.start), ticksToSeconds(f, n.end)]);
+
+  test.each([120, 97.5, 200])('flatten the tempo map to %s BPM keeps every note within 1 ms of its real time', (bpm) => {
+    const f = sampleFile();
+    f.file.tracks[0].events.push(tempo(2400, 75), tempo(3000, 151));
+    const out = only(f, { op: 'flattenTempo', bpm });
+    expect(out.tracks.flatMap((t) => t.events.filter((e) => e.ev.type === 'setTempo'))).toEqual([tempo(0, bpm)]);
+    const want = secondsOf(f.file);
+    secondsOf(out).forEach(([s, e], i) => {
+      expect(Math.abs(s - want[i][0])).toBeLessThan(0.001);
+      expect(Math.abs(e - want[i][1])).toBeLessThan(0.001);
+    });
+  });
+
+  test.each([960, 1920, 3840])('change resolution to %i PPQ and back gives the original', (ppq) => {
+    const f = sampleFile();
+    const up = only(f, { op: 'changePpq', ppq });
+    expect(up.division).toEqual({ ppq });
+    expect(canon(only({ name: 'x', file: up }, { op: 'changePpq', ppq: 480 }))).toEqual(canon(f.file));
+  });
+
+  test.each([1, 2])('split every %i bars then join gives the same notes', (bars) => {
+    const f = sampleFile();
+    f.file.tracks[2].end = 3840 * 2;
+    const parts = run(f, { op: 'splitEveryBars', bars }).outputs;
+    expect(parts.length).toBe(4 / bars);
+    expect(noteSet(runStep(parts, { op: 'join' }).outputs[0].file)).toEqual(noteSet(f.file));
+  });
+
+  test('repeat once is the identity', () => {
+    const f = sampleFile();
+    const r = run(f, { op: 'repeat', times: 1 });
+    expect(r.changed).toBe(0);
+    expect(r.outputs[0].file).toEqual(f.file);
+  });
+
+  test('insert bars then remove them gives the original', () => {
+    const f = sampleFile();
+    const there = only(f, { op: 'insertSilence', bar: 2, bars: 1 });
+    expect(fileLength(there).bars).toBe(3);
+    expect(canon(only({ name: 'x', file: there }, { op: 'removeSilence', bar: 2, bars: 1 }))).toEqual(canon(f.file));
+  });
+
+  test('half time then double time gives the original', () => {
+    const f = sampleFile();
+    const half = only(f, { op: 'timeScale', factor: '2' });
+    expect(canon(only({ name: 'x', file: half }, { op: 'timeScale', factor: '0.5' }))).toEqual(canon(f.file));
+  });
+});
+
 describe('every operation', () => {
   test.each(OPERATIONS.map((o) => [o.id, o] as const))('%s does not change its input and accepts its defaults', (_, op) => {
     const inputs = [sampleFile(), { ...sampleFile(), name: 'other' }];
     const before = structuredClone(inputs);
-    const r = op.apply(op.multiInput ? inputs : [inputs[0]], { ...op.defaults, semitones: 3, percent: 90, strength: 80, from: 1, to: 1 });
+    // Values that make every operation do something, so purity is checked on real work.
+    const busy = { semitones: 3, percent: 90, strength: 80, from: 1, to: 1, amount: 1, bars: 1, map: '36=35, 38=40', order: '1, 3, 2', names: '2=Bass', mode: op.id === 'renameTracks' ? 'list' : op.defaults.mode };
+    const r = op.apply(op.multiInput ? inputs : [inputs[0]], { ...op.defaults, ...busy });
     expect(inputs).toEqual(before);
     expect(r.outputs.length).toBeGreaterThan(0);
     expect(typeof r.summary).toBe('string');
@@ -200,6 +253,87 @@ describe('operations', () => {
     expect(out.tracks.map((t) => t.events.map((e) => e.ev.type).join(','))).toEqual(['trackName,setTempo', 'trackName,noteOn,noteOn,noteOff,noteOff', 'trackName,noteOn,noteOff']);
     expect(findProblems(out)).toEqual([]);
     expect(only(f, { op: 'moveTempoMap' }).tracks[0].events.map((e) => e.ev.type)).toEqual(['trackName', 'setTempo']);
+  });
+});
+
+describe('later operations', () => {
+  const pitches = (f: MidiFileModel) => pairNotes(f).map((n) => n.pitch);
+  const lead = (evs: ReturnType<typeof note>) => file([{ events: [named('T'), tempo(0, 120)], end: 0 }, { events: evs, end: 3840 }]);
+
+  test('fold into a scale: nearest note, ties go down, blues and pentatonic', () => {
+    const f = lead([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap((p, i) => note(i * 10, 5, 0, 60 + p)));
+    expect(pitches(only(f, { op: 'foldToScale', tonic: 'A', scale: 'pentatonicMinor' }))).toEqual([60, 60, 62, 62, 64, 64, 67, 67, 67, 69, 69, 72]);
+    expect(pitches(only(f, { op: 'foldToScale', tonic: 'C', scale: 'blues' }))).toEqual([60, 60, 63, 63, 63, 65, 66, 67, 67, 70, 70, 70]);
+  });
+
+  test('limit range drops notes in drop mode, with a warning', () => {
+    const r = run(lead([...note(0, 10, 0, 20), ...note(0, 10, 0, 60)]), { op: 'limitRange', low: 36, high: 96, mode: 'drop' });
+    expect(pitches(r.outputs[0].file)).toEqual([60]);
+    expect(r.warnings[0]).toMatch(/1 note outside 36–96 was dropped/);
+  });
+
+  test('fixed and staccato lengths never run into the next note of the same pitch', () => {
+    const f = lead([...note(0, 400, 0, 60), ...note(240, 400, 0, 60), ...note(960, 400, 0, 64)]);
+    expect(pairNotes(only(f, { op: 'fixLengths', mode: 'fixed', grid: '1/4' })).map((n) => n.end - n.start)).toEqual([240, 480, 480]);
+    expect(pairNotes(only(f, { op: 'fixLengths', mode: 'staccato', percent: 25 })).map((n) => n.end - n.start)).toEqual([100, 100, 100]);
+  });
+
+  test('humanize is repeatable and stays within the amount', () => {
+    const f = sampleFile();
+    const a = only(f, { op: 'humanize', amount: 20, unit: 'ticks' });
+    expect(a).toEqual(only(f, { op: 'humanize', amount: 20, unit: 'ticks' }));
+    const before = pairNotes(f.file);
+    pairNotes(a).forEach((n, i) => expect(Math.abs(n.start - before[i].start)).toBeLessThanOrEqual(20));
+  });
+
+  test('remap a note and a bad drum table', () => {
+    expect(pitches(only(sampleFile(), { op: 'remapNote', from: 36, to: 35 })).filter((p) => p === 35)).toHaveLength(4);
+    const r = run(sampleFile(), { op: 'mapDrums', map: '36=35, kick' });
+    expect(r.changed).toBe(0);
+    expect(r.warnings[0]).toMatch(/Could not read “kick”/);
+  });
+
+  test('shift and trim', () => {
+    const f = lead(note(960, 100, 0, 60));
+    expect(pairNotes(only(f, { op: 'shift', amount: -0.5, unit: 'beats' })).map((n) => n.start)).toEqual([720]);
+    const r = run(f, { op: 'shift', amount: -3, unit: 'beats' });
+    expect(r.warnings[0]).toMatch(/dropped/);
+    const t = only(f, { op: 'trim' });
+    expect(pairNotes(t).map((n) => n.start)).toEqual([0]);
+    expect(t.tracks[0].events.map((e) => [e.tick, e.ev.type])).toEqual([[0, 'trackName'], [0, 'setTempo']]);
+  });
+
+  test('split at markers, at silences, per port and per drum voice', () => {
+    const marked = file([{ events: [named('T'), ev(0, { meta: true, type: 'marker', text: 'Intro' }), ev(1920, { meta: true, type: 'marker', text: 'Verse' })], end: 0 }, { events: [...note(0, 100, 0, 60), ...note(1920, 100, 0, 62)], end: 3840 }]);
+    expect(run(marked, { op: 'splitAtMarkers' }).outputs.map((o) => [o.name, pitches(o.file)])).toEqual([['test-Intro', [60]], ['test-Verse', [62]]]);
+    const gaps = lead([...note(0, 100, 0, 60), ...note(200, 100, 0, 62), ...note(3840 + 100, 100, 0, 64)]);
+    const parts = run(gaps, { op: 'splitAtSilence', beats: 4 }).outputs;
+    expect(parts.map((o) => [o.name, pairNotes(o.file).map((n) => n.start)])).toEqual([['test-part1', [0, 200]], ['test-part2', [100]]]);
+    const ported = file([{ events: [named('T')], end: 0 }, { events: [ev(0, { meta: true, type: 'portPrefix', port: 1 }), ...note(0, 10, 0, 60)], end: 10 }, { events: note(0, 10, 0, 62), end: 10 }]);
+    expect(run(ported, { op: 'splitPerPort' }).outputs.map((o) => [o.name, pitches(o.file)])).toEqual([['test-port1', [62]], ['test-port2', [60]]]);
+    const voices = run(sampleFile(), { op: 'splitPerDrumVoice' });
+    expect(voices.outputs.map((o) => [o.name, pitches(o.file)])).toEqual([['sample-Bass Drum 1', [36, 36, 36, 36]], ['sample-Acoustic Snare', [38, 38, 38, 38]]]);
+  });
+
+  test('repeat, set meter, rename and reorder tracks', () => {
+    const f = sampleFile();
+    const rep = only(f, { op: 'repeat', times: 3 });
+    expect(pairNotes(rep)).toHaveLength(28 * 3);
+    expect(rep.tracks[1].events.filter((e) => e.ev.type === 'trackName')).toHaveLength(1);
+    const m = only(f, { op: 'setMeter', num: 6, den: '8', bar: 2 });
+    expect(meterMap(m).map((x) => [x.tick, x.num, x.den])).toEqual([[0, 4, 4], [1920, 6, 8]]);
+    const named2 = run(f, { op: 'renameTracks', mode: 'list', names: '2=Bass; 9=Nope' });
+    expect(summarize(named2.outputs[0].file, 'x').tracks[1].name).toBe('Bass');
+    expect(named2.warnings).toHaveLength(1);
+    expect(summarize(only(f, { op: 'renameTracks', mode: 'pattern', pattern: '{file} {name} ch{ch}' }), 'x').tracks.map((t) => t.name)).toEqual(['Tempo', 'sample Lead ch1', 'sample Keys ch2', 'sample Drums ch10']);
+    const re = run(f, { op: 'reorderTracks', order: '4, 2, 3' });
+    expect(summarize(re.outputs[0].file, 'x').tracks.map((t) => t.name)).toEqual(['Tempo', 'Drums', 'Lead', 'Keys']);
+    expect(re.warnings[0]).toMatch(/stays first/);
+  });
+
+  test('extract keeps notes whole when asked', () => {
+    const f = lead([...note(1800, 240, 0, 62), ...note(3600, 480, 0, 65)]);
+    expect(pairNotes(only(f, { op: 'extractRange', from: 2, to: 2, edges: 'whole' })).map((n) => [n.start, n.end])).toEqual([[1680, 2160]]);
   });
 });
 

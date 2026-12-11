@@ -1,0 +1,17 @@
+{
+  "case": "fold-to-scale",
+  "description": "Fold into C major: notes outside the scale go to the nearest scale note, ties go down; drums stay.",
+  "source": "generated",
+  "expect": {
+    "op": "foldToScale",
+    "options": {
+      "tonic": "C",
+      "scale": "major"
+    },
+    "notes_total": 8,
+    "notes_out": 8,
+    "changed": {
+      "min": 1
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "case": "change-ppq",
+  "description": "Change the resolution from 480 to 960 PPQ: every tick doubles.",
+  "source": "generated",
+  "expect": {
+    "op": "changePpq",
+    "options": {
+      "ppq": 960
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

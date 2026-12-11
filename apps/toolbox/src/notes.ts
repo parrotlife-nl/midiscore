@@ -158,6 +158,26 @@ export function barPosition(meters: MeterPoint[], ppq: number, tick: number): nu
   return bars;
 }
 
+/** Tick where bar `bar` starts, counting from 0 (bar 0 starts at tick 0); a meter change starts a new bar. */
+export function barTick(meters: MeterPoint[], ppq: number, bar: number): number {
+  let left = bar;
+  for (let i = 0; i < meters.length; i++) {
+    const m = meters[i];
+    const len = (m.num * ppq * 4) / m.den;
+    const next = meters[i + 1]?.tick;
+    const seg = next === undefined ? Infinity : Math.ceil((next - m.tick) / len - 1e-9);
+    if (left < seg) return Math.round(m.tick + left * len);
+    left -= seg;
+  }
+  return 0;
+}
+
+/** The meter in effect at a tick. */
+export const meterAt = (meters: MeterPoint[], tick: number): MeterPoint => meters.filter((m) => m.tick <= tick).at(-1) ?? meters[0];
+
+/** Microseconds per beat in effect at a tick. */
+export const tempoAt = (tempos: TempoPoint[], tick: number): number => (tempos.filter((t) => t.tick <= tick).at(-1) ?? tempos[0]).usPerBeat;
+
 /** Bar number (1-based) of a tick. */
 export const barOf = (meters: MeterPoint[], ppq: number, tick: number): number => Math.floor(barPosition(meters, ppq, tick) + 1e-9) + 1;
 

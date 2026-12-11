@@ -1,0 +1,16 @@
+{
+  "case": "flatten-tempo",
+  "description": "Flatten 120 → 60 BPM to a constant 120 BPM: notes after the change move so they play at the same moment.",
+  "source": "generated",
+  "expect": {
+    "op": "flattenTempo",
+    "options": {
+      "bpm": 120
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

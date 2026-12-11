@@ -6,26 +6,55 @@ import { fixOverlaps, fixStuckNotes, removeDuplicates, transpose, velocity } fro
 import { convertType, merge, splitPerChannel, splitPerTrack } from './structure';
 import { quantize, scaleTempo, setTempo } from './timing';
 import { combine, plural } from './util';
+import { extractRange, join, repeat, splitAtMarkers, splitAtSilence, splitEveryBars, splitPerDrumVoice, splitPerPort } from './arrange';
+import { fixLengths, foldToScale, humanize, limitRange, mapDrums, remapNote } from './pitch';
+import { changePpq, flattenTempo, insertSilence, removeSilence, setMeter, shift, timeScale, trim } from './retime';
+import { renameTracks, reorderTracks, thinCc } from './tracks';
 
 export { EVENT_KINDS };
 
 export const OPERATIONS: Operation[] = [
   splitPerChannel,
   splitPerTrack,
+  splitPerPort,
+  splitPerDrumVoice,
+  splitAtMarkers,
+  splitEveryBars,
+  splitAtSilence,
   merge,
+  join,
+  extractRange,
+  repeat,
   convertType,
   transpose,
+  foldToScale,
+  limitRange,
   velocity,
+  fixLengths,
   removeDuplicates,
   fixStuckNotes,
   fixOverlaps,
+  humanize,
   quantize,
+  shift,
+  trim,
+  insertSilence,
+  removeSilence,
   setTempo,
   scaleTempo,
+  flattenTempo,
+  timeScale,
+  setMeter,
+  changePpq,
   changeChannel,
+  renameTracks,
   removeEmptyTracks,
   removeEvents,
+  thinCc,
+  reorderTracks,
   moveTempoMap,
+  mapDrums,
+  remapNote,
 ];
 
 const BY_ID = new Map(OPERATIONS.map((o) => [o.id, o]));
