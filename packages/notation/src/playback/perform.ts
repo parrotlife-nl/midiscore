@@ -1,5 +1,5 @@
 /** Score model → timed notes (ties merged), used by playback and "as notated" MIDI export. */
-import { barTicks, fracToTicks } from '@miditools/core';
+import { barTicks, beatsOf, fracToTicks } from '@miditools/core';
 import type { ScoreModel } from '../model/score';
 import { durTicks } from '../transcribe/beams';
 
@@ -24,12 +24,6 @@ export interface Performance {
   spans: Map<string, [number, number]>;
   /** Metronome clicks: every beat, accent on the first of each bar. */
   clicks: { at: number; accent: boolean }[];
-}
-
-/** Beats per bar and beat length in ticks: compound meters (6/8, 9/8, 12/8) count dotted quarters. */
-export function beatsOf(m: { count: number; unit: number }): { beats: number; len: number } {
-  if (m.unit === 8 && m.count % 3 === 0 && m.count > 3) return { beats: m.count / 3, len: 720 };
-  return { beats: m.count, len: 1920 / m.unit };
 }
 
 export function perform(score: ScoreModel): Performance {

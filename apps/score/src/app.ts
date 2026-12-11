@@ -1,7 +1,11 @@
 /** Score application: state, transport, recording, transcription, score view, editing, export. */
 import {
+  Metronome,
   MidiHub,
+  Scheduler,
   Synth,
+  beatMs,
+  beatsOf,
   barTicks,
   beatPhase,
   buildTimeline,
@@ -23,7 +27,6 @@ import { InputSelection } from './input';
 import {
   FALLBACK_DRUM,
   abbreviate,
-  beatsOf,
   defaultChannel,
   defaultSettings,
   exportMidiNotated,
@@ -94,8 +97,6 @@ interface Recording {
   phaseUnknown?: boolean;
   /** No note yet: a Start from the sequencer restarts the take at bar 1 (and its Stop does not end it). */
   awaitStart?: boolean;
-  /** Next metronome beat (recording without clock). */
-  metroBeat?: number;
   startT: number;
   clockTimes: number[];
   live: LiveNote[];
@@ -130,6 +131,12 @@ export class App {
   countIn = true;
   /** Metronome: clicks along while recording and playing (the count-in always clicks). */
   metronome = localStorage.getItem('miditools.score.metronome') === '1';
+  scheduler = new Scheduler();
+  /** Count-in and the metronome while recording without clock. */
+  metro = new Metronome(this.scheduler, (t, accent) => {
+    const synth = this.synth;
+    if (synth) synth.click(synth.ctx.currentTime + Math.max(0, t - performance.now()) / 1000, accent);
+  });
   recordOnStart = true;
   startBar = 0;
   loop: { from: number; to: number } | null = null;
@@ -172,7 +179,7 @@ export class App {
     this.setupDrop();
     this.el.score.addEventListener('click', (e) => this.onScoreClick(e as MouseEvent));
     setInterval(() => this.tick(), 250);
-    setInterval(() => this.metroFree(), 40);
+    this.metro.enabled = this.metronome;
     window.addEventListener('resize', () => this.transport === 'recording' && this.drawLive());
 
     const saved = await loadAutosave();
@@ -353,15 +360,13 @@ export class App {
       return;
     }
     // no clock: count-in, then bar 1
-    const synth = this.ensureAudio();
+    this.ensureAudio();
     const now = performance.now();
-    const { beats, len } = beatsOf(this.settings.meter);
-    const beatLen = (len / 480) * (60000 / this.settings.bpm);
-    const countMs = this.countIn ? beats * beatLen : 0;
-    if (this.countIn) for (let i = 0; i < beats; i++) synth.click(synth.ctx.currentTime + 0.05 + (i * beatLen) / 1000, i === 0);
+    const { beats } = beatsOf(this.settings.meter);
+    const countMs = this.countIn ? beats * beatMs(this.settings.bpm, this.settings.meter) : 0;
     this.rec = this.newRec(now, false);
     this.rec.origin = now + countMs + 50;
-    this.rec.metroBeat = 0;
+    this.metro.start({ origin: this.rec.origin, bpm: this.settings.bpm, meter: this.settings.meter, countInBars: this.countIn ? 1 : 0 });
     this.transport = this.countIn ? 'countin' : 'recording';
     this.resetForTake();
     if (this.countIn) setTimeout(() => {
@@ -390,6 +395,7 @@ export class App {
 
   private beginRecording(t: number, clock: boolean, startPulse?: number, phaseUnknown = false) {
     if ((this.raw || this.score) && this.transport === 'idle' && !confirm('Your sequencer sent Start. Record a new take and replace the current one?')) return;
+    this.metro.stop();
     this.rec = this.newRec(t, clock);
     if (startPulse !== undefined && startPulse > 0) this.rec.startPulse = startPulse;
     if (phaseUnknown) this.rec.phaseUnknown = true;
@@ -406,6 +412,7 @@ export class App {
     const stop = performance.now();
     this.transport = 'idle';
     this.rec = null;
+    this.metro.stop();
     if (this.input.isDemo && this.input.demo.running) this.input.demo.stop();
     const hasNotes = rec.events.some((e) => (e.bytes[0] & 0xf0) === 0x90 && e.bytes[2] > 0);
     if (!hasNotes) {
@@ -606,25 +613,10 @@ export class App {
     this.metronome = !this.metronome;
     localStorage.setItem('miditools.score.metronome', this.metronome ? '1' : '0');
     if (this.player) this.player.metronome = this.metronome;
+    this.metro.enabled = this.metronome;
     if (this.metronome) this.ensureAudio();
     this.flash(this.metronome ? 'Metronome on: clicks while recording and playing.' : 'Metronome off.');
     this.renderTransport();
-  }
-
-  /** Metronome while recording without clock: schedule the beats from bar 1 a little ahead. */
-  private metroFree() {
-    const rec = this.rec;
-    if (!rec || rec.clock || rec.origin === undefined || rec.metroBeat === undefined || !this.synth) return;
-    if (this.transport !== 'recording' && this.transport !== 'countin') return;
-    const { beats, len } = beatsOf(this.settings.meter);
-    const beatMs = (len / 480) * (60000 / this.settings.bpm);
-    const now = performance.now();
-    for (;;) {
-      const t = rec.origin + rec.metroBeat * beatMs;
-      if (t > now + 150) break;
-      if (this.metronome && t >= now - 15) this.synth.click(this.synth.ctx.currentTime + Math.max(0, t - now) / 1000, rec.metroBeat % beats === 0);
-      rec.metroBeat++;
-    }
   }
 
   /**

@@ -15,6 +15,7 @@ export * from './theory/spelling';
 export * from './theory/chords';
 export * from './theory/quantize';
 export * from './sound/synth';
+export * from './sound/metronome';
 export * from './storage/local';
 // Statistics, verdicts and precision (foundation F2).
 export * from './stats/index';
