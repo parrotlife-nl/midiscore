@@ -123,3 +123,12 @@ describe('MIDI input grid (messages further apart than the grid)', () => {
     expect(r.floorMs).toBeLessThan(1);
   });
 });
+
+describe('whole-ms MIDI stamps about 6 ms apart (reviewer case)', () => {
+  it('give a 1 ms floor', () => {
+    const r = measureTimestampResolution({ clock: quantizedClock(0.002, 0.005), eventTimestamps: [1000, 1006, 1012, 1019, 1025, 1031, 1037] });
+    expect(r.inputQuantumMs).toBe(1);
+    expect(r.floorMs).toBe(1);
+  });
+});
+

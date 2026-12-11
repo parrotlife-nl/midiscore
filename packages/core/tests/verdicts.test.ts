@@ -232,3 +232,17 @@ describe("can't tell only when the floor could change the word", () => {
   });
 });
 
+describe('live clock stability for Analyzer (#7)', () => {
+  it('has tempo-accuracy-live next to clock-jitter-live', () => {
+    expect(THRESHOLDS['tempo-accuracy-live']).toMatchObject({ statistic: 'tempo-accuracy', unit: 'ppm', tightUpper: 100, acceptableUpper: 1000, minSamples: 240, usedBy: ['Analyzer'] });
+    expect(COMBINED_MEASUREMENTS['clock-stability-live']).toEqual(['clock-jitter-live', 'tempo-accuracy-live']);
+  });
+  it('is not short after 240 pulses', () => {
+    expect(verdict('tempo-accuracy-live', 50, { samples: 240, precisionFloorMs: 0.005 }).verdict).toBe('tight');
+    expect(verdict('tempo-accuracy-live', 50, { samples: 239, precisionFloorMs: 0.005 }).verdict).toBe('short');
+  });
+  it('reads clock jitter 0.1 ms with a 0.6 ms floor as tight (reviewer case)', () => {
+    expect(verdict('clock-jitter', 0.1, { samples: 10_000, precisionFloorMs: 0.6 }).verdict).toBe('tight');
+  });
+});
+
