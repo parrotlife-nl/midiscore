@@ -18,8 +18,9 @@ Miditools: a family of browser MIDI tools (Score, Analyzer, Practice, Timing, Li
 
 The whole project is built by Claude Code sessions, one per workstream, coordinated by a PM session. Nobody reviews or approves during development. Everything happens in GitHub.
 
-- **Your issue is your memory.** Each workstream has one GitHub issue. At the start of a session and at every wake-up, read your issue and its latest comments, then `git log --oneline -10`. Write progress, decisions and questions there, never in this file or in the specs.
-- **Messages between sessions are issue comments.** Start a comment for another workstream with `To <workstream>:` and post it in that workstream's issue.
+- **Your issue is your memory.** Each workstream has one GitHub issue. At the start of a session and whenever you are messaged, read your issue and its latest comments, then `git log --oneline -10`. Write progress, decisions and questions there, never in this file or in the specs.
+- **Two channels between sessions.** Direct session messages for quick pings (sessions are named `miditools-<workstream>`); issue comments starting with `To <workstream>:` for anything that must last. Whatever is settled in a direct message goes into your issue too, so a fresh session can continue from the issue alone.
+- **Report to the PM** with a direct message when you open a pull request, finish a milestone, need something from another workstream, or are blocked. Don't wait to be asked.
 - **Decide within the specs yourself.** Record each decision in your issue in one line with its reason. A decision that changes something shared (the Core spec, a `packages/` interface, a file format, a threshold) goes to the PM issue instead.
 - **Keep issues slim:** one per workstream. Split one only when several sessions must work on the same thing; that thing then belongs in a package and goes under the Core issue.
 
