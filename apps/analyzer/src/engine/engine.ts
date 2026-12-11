@@ -7,7 +7,8 @@
 import { FLAM_WINDOW_MS, RETRIGGER_FILTER_MS, recogniseChords, STEPS, type SoundingNote } from '@miditools/core';
 import { clockFigures, NO_CLOCK, type ClockFigures } from './clock';
 import { DRUM_CHANNEL, drumName, relatedDrums } from './drums';
-import { ClockTrack, clockMap, linearMap, type TimeMap } from './grid';
+import { ClockTrack, clockMap, lastAtOrBefore, linearMap, meterMap, type MeterMap, type TimeMap } from './grid';
+import { barQuarters, detectMeter, FOUR_FOUR, meterKey, quartersPerBeat, type MeterOnset } from './meter';
 import { detectMode, type ModeCandidate } from './mode';
 import { loopLength, similarity } from './repeats';
 import { estimateTempo, type Onset } from './tempo';
@@ -20,6 +21,7 @@ import {
   type EngineInput,
   type EngineOptions,
   type GrooveVoice,
+  type Meter,
   type Snapshot,
   type VoiceTiming,
   type WindowSize,
@@ -40,6 +42,10 @@ const CLOCK_ALL_PULSES = 50000;
 const VELOCITY_BINS = 8;
 const ESTIMATE_EVERY_MS = 1000;
 const ESTIMATE_ONSETS = 800;
+/** Meter detection looks at the last 64 quarter notes (16 bars of 4/4), once per quarter note. */
+const METER_WINDOW = 64;
+/** A new meter must win this many evaluations in a row before the readout (and the grid) changes. */
+const METER_WINS = 3;
 
 interface Voice {
   id: string;
@@ -134,7 +140,7 @@ class Derived {
   pending: Key | null = null;
   pendingWins = 0;
   lastEval: [ModeCandidate, ModeCandidate] | null = null;
-  constructor(public map: TimeMap) {}
+  constructor(public map: MeterMap) {}
 
   bar(i: number): Bar {
     while (this.bars.length <= i) {
@@ -163,6 +169,8 @@ export class AnalysisEngine {
   private voices: Voice[] = [];
   private voiceIndex = new Map<string, number>();
   private notes: Note[] = [];
+  /** Note-on times, parallel to `notes`, for binary search. */
+  private onTimes: number[] = [];
   private openNotes = new Map<number, number[]>();
   private onsets: Onset[] = [];
   private tracks = new Map<string, ClockTrack>();
@@ -179,6 +187,13 @@ export class AnalysisEngine {
   private clockCache: { key: string; figures: ClockFigures } | null = null;
   private tempoHistory: { t: number; bpm: number }[] = [];
   private jitterHistory: { t: number; ms: number }[] = [];
+  private meter: Meter = FOUR_FOUR;
+  private meterPending: { key: string; wins: number } | null = null;
+  /** Next quarter note at which the meter is evaluated. */
+  private meterNext = 1;
+  /** Quarter positions of notes on the grid `meterBase`, filled as needed. */
+  private meterBase = '';
+  private meterPos: number[] = [];
   private sectionCache: ({ key: string } & Pick<Snapshot, 'notes' | 'timing' | 'groove' | 'repeats' | 'channels'>) | null = null;
 
   constructor(options: Partial<EngineOptions> = {}) {
@@ -221,7 +236,10 @@ export class AnalysisEngine {
 
   private track(port: string): ClockTrack {
     let t = this.tracks.get(port);
-    if (!t) this.tracks.set(port, (t = new ClockTrack()));
+    if (!t) {
+      this.tracks.set(port, (t = new ClockTrack()));
+      t.barBeats = barQuarters(this.meter);
+    }
     return t;
   }
 
@@ -265,6 +283,7 @@ export class AnalysisEngine {
       this.recent.push({ t: e.t, v, kind: 0 });
       const i = this.notes.length;
       this.notes.push({ v, pitch: d1, vel: d2, on: e.t, off: null });
+      this.onTimes.push(e.t);
       const k = v * 128 + d1;
       const list = this.openNotes.get(k);
       if (list) list.push(i);
@@ -320,8 +339,8 @@ export class AnalysisEngine {
     // Keep bar 1 where the session's first estimate put it: move the new origin by whole bars.
     let origin = est.originMs;
     if (old) {
-      const bars = Math.round((origin - old.originMs) / (est.beatMs * 4));
-      origin -= bars * est.beatMs * 4;
+      const bar = est.beatMs * barQuarters(this.meter);
+      origin -= Math.round((origin - old.originMs) / bar) * bar;
     }
     const moved = !old || Math.abs(est.beatMs - old.beatMs) / old.beatMs > 0.0005 || Math.abs(origin - old.originMs) > 3;
     const version = old ? old.version + (moved ? 1 : 0) : 0;
@@ -329,17 +348,70 @@ export class AnalysisEngine {
     this.estimateHistory.push({ t: now, bpm: 60000 / this.estimate.beatMs });
   }
 
+  // ---- meter ---------------------------------------------------------------------------------------------
+
+  /** Evaluate the meter at every quarter note settled on the grid since the last call. */
+  private updateMeter(base: TimeMap, settledT: number): void {
+    if (base.key !== this.meterBase) {
+      this.meterBase = base.key;
+      this.meterPos = [];
+    }
+    const upto = Math.floor(base.beat(settledT) + 1e-6);
+    for (; this.meterNext <= upto; this.meterNext++) this.evaluateMeter(base, this.meterNext);
+  }
+
+  private evaluateMeter(base: TimeMap, k: number): void {
+    const from = k - METER_WINDOW;
+    const hi = lastAtOrBefore(this.onTimes, base.time(k) - 1e-6);
+    const lo = from > 0 ? lastAtOrBefore(this.onTimes, base.time(from) - 1e-6) + 1 : 0;
+    if (hi < lo) return;
+    const onsets: MeterOnset[] = [];
+    for (let i = lo; i <= hi; i++) {
+      const n = this.notes[i];
+      const drums = this.voices[n.v].drums;
+      const kick = drums && (n.pitch === 35 || n.pitch === 36);
+      const pos = (this.meterPos[i] ??= base.beat(n.on));
+      onsets.push({
+        pos,
+        w: (n.vel / 127) * (kick ? 2 : !drums && n.pitch < 48 ? 1.5 : 1),
+        stream: drums ? n.v * 128 + n.pitch : -1 - n.v,
+        accent: n.vel >= ACCENT_VELOCITY_GTE,
+        kick,
+      });
+    }
+    const m = detectMeter(onsets, 4 * from, 4 * k, this.meter);
+    const key = meterKey(m);
+    if (key === meterKey(this.meter)) {
+      this.meter = m;
+      this.meterPending = null;
+      return;
+    }
+    // Hysteresis (proposal §6): a new meter must win several quarter notes in a row before the grid follows.
+    const wins = this.meterPending?.key === key ? this.meterPending.wins + 1 : 1;
+    this.meterPending = { key, wins };
+    if (wins < METER_WINS) {
+      this.meter = { ...this.meter, confidence: Math.min(this.meter.confidence, 1 - m.confidence) };
+      return;
+    }
+    this.meter = m;
+    this.meterPending = null;
+    for (const tr of this.tracks.values()) tr.barBeats = barQuarters(m);
+  }
+
   // ---- derived state -------------------------------------------------------------------------------------
 
   private advance(now: number): Derived | null {
     const h = Math.max(now, this.latest);
-    const map = this.currentMap(h);
-    if (!map) return null;
+    const base = this.currentMap(h);
+    if (!base) return null;
+    const lag = this.flush ? 0 : FLAM_WINDOW_MS.upper;
+    if (base.source !== 'none') this.updateMeter(base, h - lag);
+    const m = base.source === 'none' ? FOUR_FOUR : this.meter;
+    const map = meterMap(base, m.count, quartersPerBeat(m), meterKey(m));
     let d = this.derived;
     if (!d || d.map.key !== map.key) d = this.derived = new Derived(map);
     // The clock map object is rebuilt each call (new segments), its positions are not.
     d.map = map;
-    const lag = this.flush ? 0 : FLAM_WINDOW_MS.upper;
     while (d.cursor < this.notes.length && this.notes[d.cursor].on <= h - lag) this.processNote(d, d.cursor++);
     const settled = map.beat(h - lag) + 1e-6;
     if (d.nextBeat < 0) {
@@ -369,8 +441,10 @@ export class AnalysisEngine {
     if (prev !== undefined && n.on - prev < RETRIGGER_FILTER_MS) return;
     const pos = map.beat(n.on);
     d.onPos[i] = pos;
-    const steps = map.beatsPerBar * 4;
-    const step16 = Math.round(pos * 4);
+    // 16ths per counted beat: 4 in x/4, 2 in x/8.
+    const spb = 4 * map.quarters;
+    const steps = map.beatsPerBar * spb;
+    const step16 = Math.round(pos * spb);
     const step = ((step16 % steps) + steps) % steps;
     // From the rounded step, so a downbeat played a hair early still belongs to its bar.
     const barIdx = Math.max(0, Math.floor(step16 / steps));
@@ -390,7 +464,8 @@ export class AnalysisEngine {
         break;
       }
     }
-    bar.hits.push({ note: n, pos, beatMs, grace });
+    // Timing works in quarter notes whatever the meter.
+    bar.hits.push({ note: n, pos: pos * map.quarters, beatMs: beatMs / map.quarters, grace });
     if (!grace) {
       bar.pattern.add((n.v * 128 + n.pitch) * 64 + step);
       if (voice.drums) {
@@ -398,7 +473,7 @@ export class AnalysisEngine {
         let g = bar.groove.get(gk);
         if (!g) bar.groove.set(gk, (g = new Float64Array(steps * 3)));
         g[step * 3] += n.vel;
-        g[step * 3 + 1] += ((pos * 4 - step16) / 4) * beatMs;
+        g[step * 3 + 1] += ((pos * spb - step16) / spb) * beatMs;
         g[step * 3 + 2] += 1;
       }
     }
@@ -615,6 +690,7 @@ export class AnalysisEngine {
     const beatMs = map.beatMs(now);
     if (gridKnown) {
       snap.grid = { originMs: now - map.beat(now) * beatMs, beatMs, beatsPerBar: bpb, source: map.source as 'clock' | 'estimate' };
+      snap.meter = { ...this.meter, grouping: this.meter.grouping ? [...this.meter.grouping] : null };
       snap.windowBars = { from: from + 1, to: to + 1 };
       snap.position = { bar: curBar + 1, beat: Math.floor(hBeat - curBar * bpb) + 1 };
     }
@@ -632,7 +708,7 @@ export class AnalysisEngine {
       this.notesSection(snap, d, bars, from, to);
       if (gridKnown) {
         this.timingSection(snap, bars);
-        this.grooveSection(snap, bars);
+        this.grooveSection(snap, bars, bpb * 4 * map.quarters);
         this.repeatSection(snap, d, from, to, curBar, hBeat);
       }
       this.channelSection(snap, bars, gridKnown ? Math.max(1, Math.min(to + 1, hBeat / bpb) - from) : null);
@@ -797,12 +873,10 @@ export class AnalysisEngine {
       });
   }
 
-  private grooveSection(snap: Snapshot, bars: Bar[]): void {
+  private grooveSection(snap: Snapshot, bars: Bar[], steps: number): void {
     const sum = new Map<number, Float64Array>();
-    let steps = 16;
     for (const bar of bars) {
       for (const [k, g] of bar.groove) {
-        steps = g.length / 3;
         let acc = sum.get(k);
         if (!acc) sum.set(k, (acc = new Float64Array(g.length)));
         for (let i = 0; i < g.length; i++) acc[i] += g[i];
@@ -913,6 +987,7 @@ export function emptySnapshot(t = 0, window: WindowSize = DEFAULT_OPTIONS.window
     windowBars: null,
     position: null,
     grid: null,
+    meter: null,
     playing: false,
     tempo: { bpm: null, source: 'none', confidence: 0, history: [] },
     clock: {

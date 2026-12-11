@@ -1,6 +1,7 @@
 /**
  * Where a moment falls in the music: the beat position of a timestamp, from MIDI clock or from an estimated tempo.
- * Positions are in beats (quarter notes) from bar 1 beat 1; every metric that needs a grid goes through a TimeMap.
+ * A TimeMap counts quarter notes from bar 1 beat 1; a MeterMap counts the meter's beats (eighths in 7/8) on top of
+ * it. Every metric that needs a grid goes through one.
  */
 import { PULSES_PER_QUARTER } from '@miditools/core';
 
@@ -8,14 +9,19 @@ export interface TimeMap {
   /** Changes whenever positions of earlier moments would change, so derived results must be rebuilt. */
   key: string;
   source: 'clock' | 'estimate' | 'none';
-  beatsPerBar: number;
   beat(t: number): number;
   time(beat: number): number;
   /** Local length of a beat in ms around t. */
   beatMs(t: number): number;
 }
 
-export const BEATS_PER_BAR = 4;
+/** A TimeMap in the meter's beats. */
+export interface MeterMap extends TimeMap {
+  beatsPerBar: number;
+  /** Quarter notes per counted beat (1/2 in x/8). */
+  quarters: number;
+}
+
 const DEFAULT_PULSE_MS = 60000 / (120 * PULSES_PER_QUARTER);
 /** Pulses the local fit uses: one beat, enough to smooth jitter, short enough to follow a tempo ramp. */
 const FIT_PULSES = PULSES_PER_QUARTER;
@@ -33,6 +39,8 @@ export class ClockTrack {
   /** Every pulse time from this port, running or not (tempo and jitter use these). */
   readonly allPulses: number[] = [];
   running = false;
+  /** Bar length in quarters, so a new Start begins on a bar line of the current meter. */
+  barBeats = 4;
   /** Pulse count of the latest segment at Stop, for Continue. */
   private stoppedAt: number | null = null;
   private spp: number | null = null;
@@ -76,7 +84,7 @@ export class ClockTrack {
     const end = this.stoppedAt ?? last.base + last.pulses.length / PULSES_PER_QUARTER;
     if (kind === 'continue') return this.spp !== null ? Math.max(end, this.spp / 4) : end;
     // A new Start keeps bar numbers rising: the song starts again at the next whole bar.
-    return Math.ceil(end / BEATS_PER_BAR + 1e-9) * BEATS_PER_BAR;
+    return Math.ceil(end / this.barBeats + 1e-9) * this.barBeats;
   }
 
   /** Usable as a grid once one segment has two pulses. */
@@ -129,7 +137,6 @@ export function clockMap(track: ClockTrack, port: string): TimeMap {
   return {
     key: `clock:${port}:${segs.length ? segs[0].pulses[0] : 0}`,
     source: 'clock',
-    beatsPerBar: BEATS_PER_BAR,
     beat(t) {
       const s = segFor(t);
       const { a, b } = local(s, t);
@@ -155,9 +162,21 @@ export function linearMap(originMs: number, beatMs: number, source: 'estimate' |
   return {
     key,
     source,
-    beatsPerBar: BEATS_PER_BAR,
     beat: (t) => (t - originMs) / beatMs,
     time: (beat) => originMs + beat * beatMs,
     beatMs: () => beatMs,
+  };
+}
+
+/** The quarter-note map counted in beats of `quarters` quarter notes, `beatsPerBar` to the bar. */
+export function meterMap(base: TimeMap, beatsPerBar: number, quarters: number, meterKey: string): MeterMap {
+  return {
+    key: `${base.key}|${meterKey}`,
+    source: base.source,
+    beatsPerBar,
+    quarters,
+    beat: (t) => base.beat(t) / quarters,
+    time: (beat) => base.time(beat * quarters),
+    beatMs: (t) => base.beatMs(t) * quarters,
   };
 }
