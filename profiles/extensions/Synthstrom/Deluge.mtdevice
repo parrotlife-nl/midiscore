@@ -1,0 +1,30 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "deluge",
+    "manufacturer": "Synthstrom",
+    "model": "Deluge"
+  },
+  "engine": {
+    "device_type": "groovebox"
+  },
+  "storage": {
+    "routes": [
+      { "type": "files", "items": ["song", "sound", "kit"], "level": "read", "notes": ["Songs, synth presets and kit presets are XML files on the SD card, with sample references; the firmware is open source, so the format is visible."] }
+    ]
+  },
+  "timing": {
+    "follow_clock": "Often the master clock of the setup; it can also follow MIDI clock (Timing proposal compares both).",
+    "hints": ["TODO: menu path for clock in and out, and for sending notes out."]
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "TODO: voices (its kits are user-defined, so likely per setup rather than per model), polyphony, SysEx manufacturer id and Identity Reply, sequencer limits."
+  ]
+}

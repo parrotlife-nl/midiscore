@@ -1,8 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runnerImport } from 'vite';
 import type { Connect, Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+
+/** Topic worktrees live in .worktrees/ inside the repository: whole checkouts no tool may scan or watch. */
+export const WORKTREES = '**/.worktrees/**';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -82,14 +86,45 @@ const spikeIsolation: Plugin = {
   },
 };
 
+// Resolved device profiles at /data/profiles/<version>/ (Core spec §5.3), resolved from profiles/ on every build and,
+// in dev, on every request, so an edited .mtdevice shows up on reload and a broken one fails the build. The resolver is
+// TypeScript in packages/core, so it is loaded through Vite rather than imported into this config.
+type ProfilesScript = typeof import('./scripts/profiles');
+const profiles: Plugin = {
+  name: 'miditools-profiles',
+  configureServer(server) {
+    server.middlewares.use(async (req, res, next) => {
+      try {
+        const { PROFILES_PATH, publishedFiles } = (await server.ssrLoadModule('/scripts/profiles.ts')) as ProfilesScript;
+        const path = (req.url ?? '').split('?')[0];
+        const body = path.startsWith(PROFILES_PATH) ? publishedFiles(here('./profiles')).get(path.slice(PROFILES_PATH.length)) : undefined;
+        if (body === undefined) return next();
+        res.setHeader('Content-Type', path.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/json');
+        res.end(body);
+      } catch (e) {
+        next(e);
+      }
+    });
+  },
+  async generateBundle() {
+    const { PROFILES_PATH, publishedFiles } = (await runnerImport<ProfilesScript>(here('./scripts/profiles.ts'), { configFile: false })).module;
+    for (const [file, source] of publishedFiles(here('./profiles'))) {
+      this.emitFile({ type: 'asset', fileName: PROFILES_PATH.slice(1) + file, source });
+    }
+  },
+};
+
 const alias = (name: string) => ({ find: new RegExp(`^@miditools/${name}$`), replacement: here(`./packages/${name}/src/index.ts`) });
 
 export default defineConfig({
   // Absolute base: pages sit at different depths (/ and /score/) and share one assets folder.
   base: '/',
   appType: 'mpa',
-  plugins: [pages, spikeIsolation],
+  plugins: [pages, spikeIsolation, profiles],
   resolve: { alias: dirs('./packages').map(alias) },
+  server: { watch: { ignored: [WORKTREES] } },
+  // Vite crawls every .html under the root for dependencies by default; the pages are the only entries.
+  optimizeDeps: { entries: Object.keys(PAGES) },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
@@ -99,6 +134,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts', 'apps/*/tests/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, WORKTREES],
     environment: 'node',
     testTimeout: 30000,
   },

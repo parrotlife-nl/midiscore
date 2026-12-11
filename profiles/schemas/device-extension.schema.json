@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "device-extension.schema.json",
+  "title": "Miditools device extension or override (.mtdevice)",
+  "description": "What MIDI Guide has no columns for (Profiles proposal §4.1), or a temporary correction of MIDI Guide rows (kind device-override, with the upstream pull request). Control and trigger references name a MIDI Guide row by parameter_name or sound_name, prefixed with its section and a slash when the name alone is ambiguous.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "identity"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "enum": ["device-extension", "device-override"] },
+    "schemaVersion": { "const": 1 },
+    "created": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}" },
+    "upstream": { "type": "string", "pattern": "^https://", "description": "Override only: the MIDI Guide pull request that carries this correction upstream." },
+    "identity": { "$ref": "#/$defs/identity" },
+    "voices": { "$ref": "#/$defs/voices" },
+    "engine": { "$ref": "#/$defs/engine" },
+    "sequencer": { "$ref": "#/$defs/sequencer" },
+    "storage": { "$ref": "#/$defs/storage" },
+    "timing": { "$ref": "#/$defs/timing" },
+    "sources": { "type": "array", "items": { "$ref": "#/$defs/source" } },
+    "notes": { "$ref": "#/$defs/notes" },
+    "controls": { "type": "array", "description": "Override only: MIDI Guide CC/NRPN rows that replace (same section and parameter_name) or add to the base.", "items": { "$ref": "#/$defs/control" } },
+    "triggers": { "type": "array", "description": "Override only: MIDI Guide note rows that replace (same section and sound_name) or add to the base.", "items": { "$ref": "#/$defs/trigger" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$", "description": "Profile id: short, lower case (Core spec §5.3)." },
+    "voiceId": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "note": { "type": "integer", "minimum": 0, "maximum": 127 },
+    "byte": { "type": "integer", "minimum": 0, "maximum": 127 },
+    "range": { "type": "array", "items": { "$ref": "#/$defs/note" }, "minItems": 2, "maxItems": 2 },
+    "notes": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Free text. Lines starting with TODO name data still to be sourced." },
+    "status": { "enum": ["hardware", "documentation", "community", "untested"] },
+    "identity": {
+      "type": "object",
+      "required": ["id", "manufacturer", "model"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "manufacturer": { "type": "string", "minLength": 1, "description": "As in MIDI Guide." },
+        "model": { "type": "string", "minLength": 1, "description": "As in MIDI Guide (its device column)." },
+        "sysex_manufacturer_id": { "type": "array", "items": { "$ref": "#/$defs/byte" }, "minItems": 1, "maxItems": 3 },
+        "sysex_model_id": { "type": "array", "items": { "$ref": "#/$defs/byte" }, "minItems": 1 },
+        "identity_reply": { "type": "string", "pattern": "^(F0|f0)( ([0-9A-Fa-f]{2}|xx|\\.\\.))* (F7|f7)$", "description": "Hex bytes of the Identity Reply; xx matches any byte, .. any run of bytes." },
+        "firmware": { "type": "string" }
+      }
+    },
+    "voices": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/voiceId" },
+      "additionalProperties": { "$ref": "#/$defs/voice" }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Display name; defaults to the trigger's sound_name or the voice id." },
+        "trigger": { "type": "string", "minLength": 1, "description": "The MIDI Guide note row this voice plays." },
+        "note": { "$ref": "#/$defs/note", "description": "Only where MIDI Guide has no note rows for the device yet; send them upstream." },
+        "controls": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "MIDI Guide control rows that belong to this voice." }
+      }
+    },
+    "ccType": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["level", "offset", "choice", "switch"] },
+        "centre": { "$ref": "#/$defs/byte" },
+        "positions": {
+          "type": "object",
+          "minProperties": 2,
+          "additionalProperties": { "$ref": "#/$defs/range" }
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "device_type": { "enum": ["drum_machine", "synth", "groovebox", "sampler", "other"] },
+        "pitch_mode": { "enum": ["fixed", "melodic"] },
+        "polyphony": { "type": "integer", "minimum": 1 },
+        "multitimbral_parts": { "type": "integer", "minimum": 1 },
+        "note_range": { "$ref": "#/$defs/range" },
+        "registers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "low": { "$ref": "#/$defs/range" },
+            "mid": { "$ref": "#/$defs/range" },
+            "high": { "$ref": "#/$defs/range" }
+          }
+        },
+        "default_register": { "enum": ["low", "mid", "high"] },
+        "clock_sync": { "type": "boolean", "description": "Needs a streamed MIDI clock to keep time, or benefits from it (tempo-synced LFO, delay)." },
+        "accent_velocity": { "type": "integer", "minimum": 1, "maximum": 127 },
+        "velocity_response": { "enum": ["loudness", "accent", "program", "none"] },
+        "cc_types": {
+          "type": "object",
+          "description": "Per MIDI Guide control row, where MIDI Guide's orientation is not enough.",
+          "additionalProperties": { "$ref": "#/$defs/ccType" }
+        }
+      }
+    },
+    "sequencer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern_steps": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 2, "maxItems": 2, "description": "Shortest and longest pattern, in steps." },
+        "step_resolutions": { "type": "array", "items": { "enum": ["4th", "8th", "8th_triplet", "16th", "16th_triplet", "32nd"] } },
+        "patterns": { "type": "integer", "minimum": 1, "description": "Pattern slots on the device." },
+        "tracks": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "items", "level"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["sysex", "files", "receive_only"] },
+              "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/itemType" } },
+              "level": { "enum": ["keep", "read"] },
+              "notes": { "$ref": "#/$defs/notes" }
+            }
+          }
+        },
+        "item_types": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "$ref": "#/$defs/itemType" },
+              "banks": { "type": "array", "items": { "type": "string" } },
+              "slots": { "type": "integer", "minimum": 1 },
+              "slot_naming": { "type": "string" }
+            }
+          }
+        },
+        "checklist": { "$ref": "#/$defs/notes", "description": "Before you start: device settings for a dump or restore." }
+      }
+    },
+    "itemType": { "enum": ["sound", "program", "kit", "pattern", "song", "project", "system"] },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "follow_clock": { "type": "string", "description": "How to make it follow MIDI clock." },
+        "send_notes": { "type": "string", "description": "How to make it send its notes out." },
+        "ports": { "type": "string", "description": "Which port carries what." },
+        "hints": { "$ref": "#/$defs/notes" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["about", "source", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "about": { "type": "string", "minLength": 1, "description": "Which facts: section names or a short description." },
+        "source": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/$defs/status" }
+      }
+    },
+    "control": {
+      "type": "object",
+      "required": ["parameter_name"],
+      "additionalProperties": false,
+      "properties": {
+        "section": { "type": "string" },
+        "parameter_name": { "type": "string", "minLength": 1 },
+        "parameter_description": { "type": "string" },
+        "cc_msb": { "$ref": "#/$defs/byte" },
+        "cc_lsb": { "$ref": "#/$defs/byte" },
+        "cc_min_value": { "type": "integer" },
+        "cc_max_value": { "type": "integer" },
+        "cc_default_value": { "type": "integer" },
+        "nrpn_msb": { "$ref": "#/$defs/byte" },
+        "nrpn_lsb": { "$ref": "#/$defs/byte" },
+        "nrpn_min_value": { "type": "integer" },
+        "nrpn_max_value": { "type": "integer" },
+        "nrpn_default_value": { "type": "integer" },
+        "orientation": { "type": "string" },
+        "notes": { "type": "string" },
+        "usage": { "type": "string" }
+      }
+    },
+    "trigger": {
+      "type": "object",
+      "required": ["sound_name"],
+      "additionalProperties": false,
+      "properties": {
+        "section": { "type": "string" },
+        "sound_name": { "type": "string", "minLength": 1 },
+        "sound_description": { "type": "string" },
+        "midi_channel": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "note_number_min_value": { "$ref": "#/$defs/note" },
+        "note_number_max_value": { "$ref": "#/$defs/note" },
+        "note_number_default_value": { "$ref": "#/$defs/note" },
+        "comments": { "type": "string" },
+        "velocity_usage": { "type": "string" }
+      }
+    }
+  }
+}

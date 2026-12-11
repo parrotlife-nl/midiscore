@@ -86,10 +86,7 @@ export function serializeRecipe(r: Recipe): string {
   return `${JSON.stringify({ app, kind, schemaVersion, created, name, description, naming, steps }, null, 2)}\n`;
 }
 
-/**
- * Which history steps go into a recipe. Every step is an operation today; hand edits (proposal §10) belong to one
- * file and will be filtered out here once they are steps.
- */
+/** Which history steps go into a recipe: operations only. Hand edits (`op: 'edit'`, proposal §10) belong to one file. */
 export const isRecipeStep = (s: Step): boolean => !!getOp(s.op);
 
 export function recipeFromHistory(steps: Step[], name: string, description?: string, now = new Date()): Recipe {
