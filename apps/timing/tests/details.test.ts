@@ -106,14 +106,14 @@ const run = (result: TestResult, raw: Run['raw'] = null): Run => ({
 
 describe('clock details', () => {
   test('tempo per window, the drift between the first and last window, and the transport log', () => {
-    const raw = { kind: 'clock' as const, pulses: [1000, 1020.8], transport: [{ t: 990, type: 'start' as const }, { t: 21_000, type: 'stop' as const }, { t: 22_500.4, type: 'continue' as const }] };
+    const raw = { kind: 'clock' as const, pulses: [1000, 1020.8], transport: [{ t: 990, type: 'start' as const }, { t: 999.9996, type: 'start' as const }, { t: 21_000, type: 'stop' as const }, { t: 22_500.4, type: 'continue' as const }] };
     const el = reportCard(run(clockResult([[0, 120], [10_000, 120.006], [20_000, 120.012]]), raw), {}).el;
     const text = el.querySelector('details')!.textContent!;
     expect(text).toContain('Tempo per 10 s window');
     expect(text).toContain('from 0:10120.006 BPM');
     expect(el.querySelector('.drift-line')!.textContent).toBe('Drift: from 120.000 to 120.012 BPM between the first and the last window (+100 ppm).');
     const rows = [...el.querySelectorAll('caption')].find((c) => c.textContent!.startsWith('Start, Stop'))!.closest('table')!.querySelectorAll('tr');
-    expect([...rows].map((r) => r.textContent)).toEqual(['Start-0.010 s', 'Stop20.000 s', 'Continue21.500 s']);
+    expect([...rows].map((r) => r.textContent)).toEqual(['Start-0.010 s', 'Start0.000 s', 'Stop20.000 s', 'Continue21.500 s']);
   });
 
   test('one window has no drift line; a run without transport says so; other tests add nothing', () => {
