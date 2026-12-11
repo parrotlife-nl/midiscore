@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "shelf.schema.json",
+  "title": "Miditools shared shelf index",
+  "description": "The shelf's index record in browser storage (namespace shelf, key index): one entry per MIDI file on the shelf, oldest first. The file bytes live in their own records (key file:<id>), so listing never loads them.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "shelf-index" },
+    "schemaVersion": { "const": 1 },
+    "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "required": ["id", "name", "source", "added", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "source": { "enum": ["analyzer", "score", "practice", "toolbox", "librarian"], "description": "The tool that put the file on the shelf." },
+        "added": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T", "description": "ISO 8601 time the file was put on the shelf." },
+        "bytes": { "type": "integer", "minimum": 0, "description": "File size." },
+        "tracks": { "type": "integer", "minimum": 0, "description": "Track count from the MThd header." },
+        "device": {
+          "type": "object",
+          "required": ["profile"],
+          "additionalProperties": false,
+          "description": "The device a Librarian file came from or belongs to.",
+          "properties": {
+            "profile": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$", "description": "Device profile id." },
+            "alias": { "type": "string", "minLength": 1, "description": "The user's name for this unit." }
+          }
+        },
+        "slot": { "type": "string", "minLength": 1, "description": "Slot on the device (pattern, song, kit), as the device names it. Only with device." },
+        "note": { "type": "string" }
+      }
+    }
+  }
+}

@@ -16,3 +16,15 @@ export function byId(id: string): DeviceProfile {
 
 /** Every published profile, as a page has them once loaded. */
 export const ctx: OpContext = { profile: (id) => PROFILES.find((p) => p.id === id) };
+
+/**
+ * A real profile without its sequencer section, for tests of the "no sequencer data" path that must not depend on
+ * which devices have sequencer data in profiles/.
+ */
+export function withoutSequencer(id: string): DeviceProfile {
+  const { sequencer: _s, ...rest } = byId(id);
+  return { ...rest, id: `${id}noseq` } as DeviceProfile;
+}
+
+/** Like `ctx`, plus `<id>noseq` for each profile without its sequencer section. */
+export const noSeqCtx: OpContext = { profile: (id) => (id.endsWith('noseq') ? withoutSequencer(id.slice(0, -5)) : ctx.profile(id)) };

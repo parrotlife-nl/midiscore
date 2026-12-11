@@ -4,12 +4,12 @@
  * clock through the loopback for 30 s, which gives the output scheduling jitter and the own-clock result.
  */
 import { clockJitter, seededRandom } from '@miditools/core';
-import { analyzeClock, classifyPulses } from '../analysis/clock';
+import { classifyPulses } from '../analysis/clock';
 import { inputPrecision, outputScheduling } from '../analysis/selftest';
 import type { SelfTestResult } from '../types';
 import type { Runner, RunState } from './api';
 import { ownClockSession } from './clock';
-import { decimate, fmtMs, LEAD_MS, timedRun } from './common';
+import { analysed, decimate, fmtMs, LEAD_MS, timedRun } from './common';
 
 const BURST = 64;
 /** Burst messages ~3 ms apart with a random fraction, so their stamps can show any grid the input has. */
@@ -81,15 +81,16 @@ export const selfTestRunner: Runner = (ctx) =>
         scheduler?.stop();
         (session as ReturnType<typeof ownClockSession> | null)?.stop();
       },
-      finish(stoppedEarly) {
+      async finish(stoppedEarly) {
         const input = inputPrecision(stamps);
         const result: SelfTestResult = { test: 'self-test', input };
         const s = session as ReturnType<typeof ownClockSession> | null;
         if (!s) return { raw: null, result, judgement: null };
         const output = outputScheduling(s.raw.pulses);
         if (output) result.output = output;
-        const own = analyzeClock(s.raw, { test: 'own-clock', bpm: ctx.settings.bpm ?? 120, floorMs: input.floorMs, stoppedEarly });
-        result.ownClock = own.result;
+        // Timing's own clock is judged against the input floor this self-test just measured.
+        const own = await analysed(ctx, 'own-clock', s.raw, { stoppedEarly, floor: { inputMs: input.floorMs } });
+        if (own.result.test === 'own-clock') result.ownClock = own.result;
         return { raw: s.raw, result, judgement: own.judgement };
       },
     };

@@ -21,7 +21,8 @@ hub.output(id)?.send([0x90, 60, 100], performance.now() + 50);
 
 `timeStamp` is always on the `performance.now()` timeline. Web MIDI's own event stamps can be off by a constant
 (about 20 ms early in Chromium on Windows); the input corrects that per port from the smallest delay between a stamp
-and its handler (`midi/stamps.ts`), so tools never see raw event stamps.
+and its handler (`midi/stamps.ts`), so tools never see raw event stamps. The offset applies from the first message; times
+from one input never step back while it settles.
 
 Use several inputs and outputs at once; a voice is a port plus a channel. Recognise devices by `port.name`.
 
@@ -81,6 +82,30 @@ Pass one `VirtualClock` to the scheduler (`clock`, `ticks: clock.ticks()`) and t
 then `clock.advanceTo(t)`: minutes of MIDI run instantly and the same way every time. Measure with core's statistics
 (`clockJitter`, `latencySpread`, `tempoAccuracy`, …). See `tests/clock-loopback.test.ts`.
 
+## Lossless MIDI files (`src/files/smf/`)
+
+For tools that open a Standard MIDI File and save it again (Toolbox §14): what a tool doesn't change comes back as
+it was. `importMidiFile` and `writeSmf` (`files/midifile.ts`, `files/midiwrite.ts`) stay the lossy recording
+import and simple export.
+
+```ts
+const { file, skipped } = readMidiFile(bytes);   // throws only when there is no MIDI header at all
+// file.format: 0 | 1 | 2; file.division: { ppq } or SMPTE { fps, ticksPerFrame }, as found
+// file.tracks[i]: { events: { tick, ev }[], end }   ev in midi-file's shapes, without deltaTime
+// file.chunks: { id, data, afterTrack }[]           e.g. Yamaha XF blocks; afterTrack 0 = right after the header
+const out = writeMidiFile(file);                 // Uint8Array
+```
+
+- Kept: every event (unknown meta, SysEx including divided and escape `F7` packets, sequencer-specific), track
+  order, the order of events at equal ticks, each track's end tick, note-offs written as note-on velocity 0
+  (`byte9`), running status (`running`, midi-file's flags), and unknown chunks at their place among the tracks.
+- Read → write → read gives the same model; for a file written the standard way the bytes are identical too.
+  Not kept: running status across meta or SysEx (written with a status byte), longer-than-needed lengths, extra
+  header bytes, a RIFF wrapper (written as a plain `.mid`).
+- Damaged files are read as far as they go; `skipped` lists in plain words what was left out or repaired (a track
+  cut short, a broken event, a missing end marker, garbage between chunks).
+- Events without `running` get their own status byte, so events a tool creates never depend on what precedes them.
+
 ## Device profiles and vocabulary (`src/profiles/`)
 
 Every tool reads device data only through these functions (Core spec §3, §5.3); the data lives in `profiles/`
@@ -135,4 +160,46 @@ await storeKeys('timing');                  // this namespace's keys, sorted
 - Each caller puts a `schemaVersion` in its records and refuses another version with a notice. Nothing is migrated,
   and databases from before the shared one are not read.
 - `download(data, name, type)` and `safeName(title)` save a file from the browser.
+
+Space, deleting and export reminders (the storage view in `@miditools/ui` is built on these):
+
+```ts
+await namespaceUsage();          // [{ ns, records, bytes }] for every namespace in STORAGE_NAMESPACES; bytes are UTF-8
+await clearNamespace('timing');  // one key-range delete; other namespaces stay
+await storageEstimate();         // { usage, quota, persisted } for the whole site, or null where the browser won't say
+await requestPersistence();      // ask the browser not to clear the site's data; true when granted, never rejects
+await noteExport('timing');      // call on every export or download of the tool's data
+await exportReminder('timing');  // { due, lastExport, changedSince }; { after: days } defaults to 7
+```
+
+- `due`: the namespace has records changed since the last export (or never exported) and that export is older than
+  `after` days or never happened. `storePut` and `storeDelete` mark the namespace changed in the same transaction;
+  `noteExport` records the time and clears the mark, so no clock comparison is involved.
+- The mark and the export time live under keys `['_meta', ns, …]`, outside every namespace's range: they never show
+  up in `storeKeys`, records or bytes. `clearNamespace` removes them with the records.
 - Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
+
+## Shared shelf (`src/shelf/`)
+
+MIDI files any tool can put on and any tool can open (Core spec §4.7), with name, source tool, date, size, track
+count and, for Librarian files, device and slot.
+
+```ts
+const entry = await shelfPut({ name: 'Groove 3', source: 'toolbox', data: smfBytes });   // ShelfEntry
+await shelfPut({ name: 'A01', source: 'librarian', data, device: { profile: 'tr8s', alias: 'Studio TR' }, slot: 'A01' });
+await shelfList();                 // ShelfEntry[], newest first, without file bytes
+await shelfOpen(entry.id);         // { entry, data: Uint8Array } | null
+await shelfRename(entry.id, 'Groove 4');
+await shelfRemove(entry.id);       // absent ids are fine
+const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 'remove', id }, this tab and others
+```
+
+- `shelfPut` refuses data that is not a Standard MIDI File (MThd header) and bad metadata with a `ShelfError` whose
+  message can be shown as is; `slot` goes only with `device`. `source` is a `ShelfSource`: analyzer, score,
+  practice, toolbox, librarian.
+- Storage in namespace `shelf`: `index` holds every entry (schema `profiles/schemas/shelf.schema.json`, kind
+  `shelf-index`) so listing is one small read; `file:<id>` holds `{ schemaVersion, id, data }` with the bytes base64.
+  A record of another `schemaVersion` is refused with a `ShelfError` and left untouched.
+- Changes reach other tabs over `BroadcastChannel('miditools-shelf')`. Writes from one tab are serialised; two tabs
+  writing in the same instant can still lose one index update.
+- The ready-made panel and button are in `@miditools/ui` (`mountShelf`, `putOnShelfButton`).

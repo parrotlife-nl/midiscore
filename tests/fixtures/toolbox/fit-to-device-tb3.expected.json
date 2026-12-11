@@ -1,6 +1,6 @@
 {
   "case": "fit-to-device-tb3",
-  "description": "Fit a bass line to the TB-3: 100 folds down to 76 and 5 up to 17 (range 12–84), the chord at beat 2 keeps its top note 55; the drum track is not sent to the TB-3; no sequencer data, so timing stays.",
+  "description": "Fit a bass line to the TB-3: 100 folds down to 76 and 5 up to 17 (range 12–84), the chord at beat 2 keeps its top note 55; the drum track is not sent to the TB-3; every note starts on a 16th and the part is one bar, so timing stays with or without sequencer data.",
   "source": "generated",
   "expect": {
     "op": "fitToDevice",
@@ -12,9 +12,6 @@
     "notes_out": 7,
     "changed": {
       "min": 1
-    },
-    "warnings": [
-      "No sequencer data for this device: step grid and pattern length were left as they are."
-    ]
+    }
   }
 }

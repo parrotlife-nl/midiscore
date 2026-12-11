@@ -85,7 +85,7 @@ export const HIDDEN_STATE: StateMessage = {
   checks: ['Background tabs are throttled, so the timing of this run is not valid. Run again and keep this tab visible.'],
 };
 
-/** Shown until device profiles provide per-device hints. */
+/** The generic hint per test; a device profile adds lines for that device (hints.ts). */
 export const DEVICE_HINTS: Readonly<Record<TestId, string>> = {
   'self-test': 'Needs a loopback: a MIDI cable from your interface’s MIDI out to its own MIDI in. Without one, choose “Simulated loopback” to see how it works.',
   'clock-stability': 'Set the device to send MIDI clock and start its transport. Enter the tempo set on the device to also measure tempo accuracy.',
@@ -95,4 +95,4 @@ export const DEVICE_HINTS: Readonly<Record<TestId, string>> = {
   'own-clock': 'Needs the same loopback as the self-test. Shows whether this browser and interface are steady enough to be the clock for clock follow and drift.',
 };
 
-export const DEVICE_HINTS_NOTE = 'Hints for your specific device will come from its device profile.';
+export const DEVICE_HINTS_NOTE = 'Choose your device’s port: when it has a device profile, hints for that device appear here.';
