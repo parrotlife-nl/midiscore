@@ -34,6 +34,31 @@ export async function storeGet(db: string, store: string, key: string): Promise<
   return value;
 }
 
+/** Remove a key (nothing happens when it is absent); rejects when storage is unavailable. */
+export async function storeDelete(db: string, store: string, key: string): Promise<void> {
+  const conn = await open(db, store);
+  await new Promise<void>((resolve, reject) => {
+    const tx = conn.transaction(store, 'readwrite');
+    tx.objectStore(store).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  conn.close();
+}
+
+/** Every key in the store, in key order; rejects when storage is unavailable. */
+export async function storeKeys(db: string, store: string): Promise<string[]> {
+  const conn = await open(db, store);
+  const keys = await new Promise<string[]>((resolve, reject) => {
+    const tx = conn.transaction(store, 'readonly');
+    const r = tx.objectStore(store).getAllKeys();
+    r.onsuccess = () => resolve(r.result.map(String));
+    r.onerror = () => reject(r.error);
+  });
+  conn.close();
+  return keys;
+}
+
 export function download(data: Blob | Uint8Array | string, name: string, type: string) {
   const blob = data instanceof Blob ? data : new Blob([data as BlobPart], { type });
   const url = URL.createObjectURL(blob);

@@ -6,10 +6,9 @@ import { followSpread } from '@miditools/core';
 import { floorFor } from '../analysis';
 import { analyzeFollow, expectedPositions } from '../analysis/follow';
 import { nearestIndex } from '../analysis/follow';
-import { Scheduler } from '../sim/scheduler';
 import type { FollowRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 const TEMPO_STEP_BPM = 5;
@@ -28,8 +27,13 @@ export const clockFollowRunner: Runner = (ctx) =>
     const off = input?.addListener((m) => {
       if (isNoteOn(m.data)) notes.push(m.timeStamp);
     });
-    const scheduler = output ? new Scheduler({ clock }) : null;
+    const scheduler = output ? runScheduler(clock) : null;
     const midiClock = scheduler && output ? scheduler.midiClock(output, { bpm }) : null;
+    // The reference: every pulse's scheduled time, as handed to the port.
+    const pulses: number[] = [];
+    scheduler?.onSent((e) => {
+      if (e.data?.[0] === 0xf8) pulses.push(e.t);
+    });
     midiClock?.start(startSent);
     let tempoStepAt: number | undefined;
     if (ctx.settings.tempoStep && midiClock) {
@@ -42,7 +46,7 @@ export const clockFollowRunner: Runner = (ctx) =>
       const r: FollowRaw = {
         kind: 'follow',
         // Pulses handed to the port after the run ended were cleared from it, never sent.
-        clockSent: (midiClock?.pulses ?? []).filter((t) => t <= endedAt),
+        clockSent: pulses.filter((t) => t <= endedAt),
         startSent,
         notes: [...notes],
         noteEvery,
@@ -71,9 +75,7 @@ export const clockFollowRunner: Runner = (ctx) =>
       cleanup() {
         endedAt = clock.now();
         off?.();
-        output?.clear();
-        midiClock?.stop(endedAt);
-        scheduler?.dispose();
+        endClock(scheduler, midiClock, endedAt);
       },
       finish(stoppedEarly) {
         const r = raw();

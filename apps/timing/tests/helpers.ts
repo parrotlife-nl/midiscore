@@ -1,6 +1,6 @@
 /** Running a runner on a VirtualClock: virtual time is advanced in steps until the run is done. */
 import type { Progress, RunContext, Runner, RunOutcome } from '../src/runners/api';
-import { VirtualClock } from '../src/sim/clock';
+import type { VirtualClock } from '@miditools/core';
 
 export interface VirtualRunOptions {
   /** Virtual ms per step. Default 500. */

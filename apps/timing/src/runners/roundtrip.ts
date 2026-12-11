@@ -2,14 +2,12 @@
  * Round-trip latency (Timing §6.3): Note On pings at random 40–80 ms intervals (so they never line up with USB
  * polling), each with its own note/velocity pair, optionally under a CC stream on the same output.
  */
-import { latencySpread } from '@miditools/core';
+import { latencySpread, seededRandom } from '@miditools/core';
 import { floorFor } from '../analysis';
 import { analyzePings, matchPings, type Ping, type ReturnedNote } from '../analysis/roundtrip';
-import { seededRandom } from '../sim/random';
-import { Scheduler } from '../sim/scheduler';
 import type { Length, PingRaw } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
+import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
 
 /** Wait this long after the last ping for late returns. */
 const GRACE_MS = 1000;
@@ -55,7 +53,7 @@ export const roundTripRunner: Runner = (ctx) =>
         returns.push({ t: m.timeStamp, note: m.data[1]!, velocity: m.data[2]! });
       }
     });
-    const scheduler = output ? new Scheduler({ clock }) : null;
+    const scheduler = output ? runScheduler(clock) : null;
     if (scheduler && output) {
       for (const p of pings) {
         scheduler.send(output, [PING_STATUS, p.note, p.velocity], p.sent);
@@ -108,8 +106,7 @@ export const roundTripRunner: Runner = (ctx) =>
       },
       cleanup() {
         off?.();
-        output?.clear();
-        scheduler?.dispose();
+        scheduler?.stop();
       },
       finish(stoppedEarly) {
         const r = raw();
