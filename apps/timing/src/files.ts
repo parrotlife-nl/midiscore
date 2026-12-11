@@ -92,8 +92,9 @@ export function reanalyse(run: Run): Run {
   let again: ReturnType<typeof analyse>;
   try {
     again = analyse(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly, deviceName: run.ports.input?.name });
-  } catch {
-    // Well-formed but impossible data (e.g. too few samples for any statistic) is still a damaged file to the user.
+  } catch (err) {
+    // Well-formed but impossible data is a damaged file to the user; the console keeps the cause, which may be a bug in the analysis.
+    console.error('Timing: re-analysing an imported run failed', err);
     throw new MtrunError(DAMAGED_RAW);
   }
   return again ? { ...run, result: again.result, judgement: again.judgement } : run;
@@ -164,11 +165,11 @@ const COLUMN_MEANING: Readonly<Record<string, string>> = {
   run: 'run letter and setup label',
   setup: 'setup name',
   pulse: 'clock pulse number',
-  time_ms: 'time since the first sample',
+  time_ms: 'time since the first pulse',
   interval_ms: 'gap since the previous pulse',
   ping: 'ping number',
-  sent_ms: 'when the ping was sent',
-  returned_ms: 'when it came back (empty: lost)',
+  sent_ms: 'when the ping was sent, since the first ping',
+  returned_ms: 'when it came back, since the first ping (empty: lost)',
   round_trip_ms: 'out and back (empty: lost)',
   note: 'note number',
   velocity: 'velocity of the ping (with the note, it tells pings apart)',
@@ -183,7 +184,9 @@ export function csvColumns(runs: readonly { label: string; run: Run }[]): string
   const table = runs.map((x) => sampleTable(x.run)).find((t) => t);
   if (!table) return null;
   const header = runs.length > 1 ? ['run', 'setup', ...table.header] : table.header;
-  return header.map((c) => `${c}: ${COLUMN_MEANING[c] ?? c}`);
+  // Follow and drift count time from Start (their offsets are kept that way); clock rows from the first pulse.
+  const fromStart = table.header.includes('offset_ms') || table.header.includes('offset_b_vs_a_ms');
+  return header.map((c) => `${c}: ${c === 'time_ms' && fromStart ? 'time since the run started' : (COLUMN_MEANING[c] ?? c)}`);
 }
 
 /** CSV of one run, or of several with a run and setup column in front. Null when there are no samples. */

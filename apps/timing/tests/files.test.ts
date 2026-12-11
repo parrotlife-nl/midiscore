@@ -112,6 +112,13 @@ describe('CSV columns for the export menu', () => {
     expect(cols.every((c) => !c.endsWith(`: ${c.split(':')[0]}`))).toBe(true);
   });
 
+  test('follow times count from Start, clock times from the first pulse', async () => {
+    const follow = csvColumns([{ label: 'A', run: await caseRun('follower-6ms-late') }])!;
+    expect(follow.find((c) => c.startsWith('time_ms'))).toBe('time_ms: time since the run started');
+    const clock = csvColumns([{ label: 'A', run: await caseRun('perfect-clock') }])!;
+    expect(clock.find((c) => c.startsWith('time_ms'))).toBe('time_ms: time since the first pulse');
+  });
+
   test('a comparison adds run and setup', async () => {
     const run = await caseRun('perfect-clock');
     const cols = csvColumns([{ label: 'A', run }, { label: 'B', run }])!;
