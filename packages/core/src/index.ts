@@ -9,6 +9,7 @@ export * from './model/music';
 export * from './files/midifile';
 export * from './files/midiwrite';
 export * from './files/smf/index';
+export * from './files/midicsv';
 export * from './timeline/timing';
 export * from './timeline/bars';
 export * from './timeline/tempo';

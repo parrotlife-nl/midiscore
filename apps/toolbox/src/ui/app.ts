@@ -2,8 +2,8 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download, readMidiFile, Scheduler, shelfPut, writeMidiFile, type ShelfDevice } from '@miditools/core';
-import { h, mountShelf, mountStorageView } from '@miditools/ui';
+import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
+import { h, mountShelf, mountStorageView, putOnShelfButton } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -108,7 +108,10 @@ export class App {
     shelf: h('div', { 'aria-label': 'Shared shelf' }),
     storage: h('div'),
     storageBox: h('details', { class: 'storage' }) as HTMLDetailsElement,
+    shelfSlot: h('span', { class: 'shelf-put' }),
   };
+  /** Core's shelf button, made once; it reports in the status line, so the header never changes width. */
+  private shelfButton = putOnShelfButton(this.el.shelfSlot, () => this.shelfInput(), { say: (text, err) => this.flash(text, err) });
 
   init(root: HTMLElement) {
     const { app, top, panes, files, main, side, status, input } = this.el;
@@ -305,18 +308,13 @@ export class App {
     this.flash(`Exported ${list.length === 1 ? `${list[0].name}${edited ? '-edited' : ''}.mid` : `${list.length} files`}`);
   }
 
-  /** Puts the shown result on the shared shelf, with the device and slot of a Librarian file so it can go back. */
-  async putOnShelf() {
+  /** The shown result for the shared shelf, with the device and slot of a Librarian file so it can go back. */
+  private shelfInput(): ShelfPut | null {
     const shown = this.view?.shown;
-    if (!this.cur || !shown) return;
+    if (!this.cur || !shown) return null;
     const name = `${shown.name}${this.cur.history.steps.some((s) => !s.off) ? '-edited' : ''}`;
-    try {
-      const home = this.cur.home;
-      await shelfPut({ name, source: 'toolbox', data: writeMidiFile(shown.file), ...(home?.device ? { device: home.device, ...(home.slot ? { slot: home.slot } : {}) } : {}) });
-      this.flash(`${name} is on the shelf`);
-    } catch (e) {
-      this.flash((e as Error).message, true);
-    }
+    const home = this.cur.home;
+    return { name, source: 'toolbox', data: writeMidiFile(shown.file), ...(home?.device ? { device: home.device, ...(home.slot ? { slot: home.slot } : {}) } : {}) };
   }
 
   private changed() {
@@ -405,9 +403,17 @@ export class App {
       h('span', { class: 'spacer' }),
       devices.pickerEl(),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
-      h('button', { class: 'btn', disabled: !shown, title: 'Put the shown file on the shared shelf, for the other tools', onclick: () => void this.putOnShelf() }, 'Put on shelf'),
+      this.shelfSlotFor(!!shown),
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
     );
+  }
+
+  private shelfSlotFor(enabled: boolean): HTMLElement {
+    const b = this.shelfButton;
+    b.classList.replace('mt-shelf-btn', 'btn'); // Toolbox's own button style, like Export next to it
+    b.title = 'Put the shown file on the shared shelf, for the other tools';
+    b.disabled = !enabled;
+    return this.el.shelfSlot;
   }
 
   private renderFiles() {
