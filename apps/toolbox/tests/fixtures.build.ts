@@ -48,8 +48,8 @@ export interface ToolboxCase {
   step: Step;
   input: () => Uint8Array;
   /**
-   * Further inputs for an operation that takes several files (join), named `<case>-2`, `<case>-3`…; built here, not
-   * stored, because the fixture convention (Core spec §5.5) has one input `.mid` per case.
+   * Further inputs for an operation that takes several files (join), named `<case>-2`, `<case>-3`… and stored as
+   * `<case>.input2.mid`, `<case>.input3.mid`…
    */
   more?: () => Uint8Array[];
   /** Expected outputs in order; only the first is stored as `<case>.expected.mid`. */

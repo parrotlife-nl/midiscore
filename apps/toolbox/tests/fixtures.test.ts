@@ -41,7 +41,9 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
       writeFileSync(`${DIR}/${name}.mid`, input);
       writeFileSync(`${DIR}/${name}.expected.mid`, expected[0]);
       writeFileSync(`${DIR}/${name}.expected.json`, json(doc));
+      more.forEach((b, k) => writeFileSync(`${DIR}/${name}.input${k + 2}.mid`, b));
     }
+    more.forEach((b, k) => expect(read(`${name}.input${k + 2}.mid`)).toEqual(b));
     expect(read(`${name}.mid`)).toEqual(input);
     expect(read(`${name}.expected.mid`)).toEqual(expected[0]);
     expect(JSON.parse(readFileSync(`${DIR}/${name}.expected.json`, 'utf8'))).toEqual(doc);
@@ -57,7 +59,8 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
   test('the operation gives the expected values', () => {
     const want = JSON.parse(readFileSync(`${DIR}/${name}.expected.json`, 'utf8')).expect as Record<string, unknown>;
     const r = readMidi(read(`${name}.mid`)).file;
-    expect(runStep([{ name, file: r }, ...others(more)], { op: want.op as string, ...(want.options as object) }).changed).toBeGreaterThanOrEqual((want.changed as { min: number }).min);
+    const disk = more.map((_, k) => read(`${name}.input${k + 2}.mid`));
+    expect(runStep([{ name, file: r }, ...others(disk)], { op: want.op as string, ...(want.options as object) }).changed).toBeGreaterThanOrEqual((want.changed as { min: number }).min);
     expect(pairNotes(r).length).toBe(want.notes_total);
     expect(pairNotes(result.outputs[0].file).length).toBe(want.notes_out);
     if (want.warnings) expect(result.warnings).toEqual(want.warnings);
