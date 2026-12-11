@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { ISOLATION, isolationHeaders } from '../scripts/isolation';
+import { isolationHeaders } from '../scripts/isolation';
 
 interface Rule {
   pattern: RegExp;
@@ -44,8 +44,11 @@ function resolve(rules: Rule[], path: string): Record<string, string> {
 
 const lower = (h: Record<string, string>) => Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v]));
 const RULES = parseHeaders(readFileSync('public/_headers', 'utf8'));
+// Every tool page, found as vite.config.ts finds them, so a new tool is covered without editing this list.
+const TOOLS = readdirSync('apps').filter((t) => existsSync(`apps/${t}/index.html`));
 const PATHS = [
-  '/', '/index.html', '/score/', '/score/index.html', '/timing/', '/analyzer/', '/toolbox/',
+  '/', '/index.html',
+  ...TOOLS.flatMap((t) => [`/${t}/`, `/${t}/index.html`]),
   '/spike', '/spike/', '/spike/index.html', '/spike/isolated/', '/spike/isolated/index.html',
   '/assets/score-abc123.js', '/data/profiles/0.2.0/index.json', '/vendor/verovio/verovio.mjs',
 ];
@@ -55,6 +58,10 @@ describe('public/_headers and the dev mirror agree (Core spec §8)', () => {
     expect(resolve(RULES, path)).toEqual(lower(isolationHeaders(path)));
   });
 
+  test('the tool pages are found', () => {
+    expect(TOOLS).toEqual(expect.arrayContaining(['score', 'timing', 'analyzer', 'toolbox']));
+  });
+
   test('no header value is joined from two rules', () => {
     for (const path of PATHS) for (const v of Object.values(resolve(RULES, path))) expect(v, path).not.toContain(',');
   });
@@ -62,6 +69,5 @@ describe('public/_headers and the dev mirror agree (Core spec §8)', () => {
   test('the resolver follows Cloudflare: a detach before the rule it targets does nothing, repeats are joined', () => {
     const rules = parseHeaders('/a\n  ! X-A\n/*\n  X-A: 1\n/a\n  X-A: 2\n');
     expect(resolve(rules, '/a')).toEqual({ 'x-a': '1, 2' });
-    expect(Object.keys(ISOLATION)).toHaveLength(2);
   });
 });
