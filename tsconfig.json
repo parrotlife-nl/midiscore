@@ -17,5 +17,5 @@
       "@miditools/core": ["./packages/core/src/index.ts"]
     }
   },
-  "include": ["src", "tests", "packages"]
+  "include": ["src", "spike", "tests", "packages"]
 }
