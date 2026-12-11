@@ -158,7 +158,7 @@ A device without a profile gets one in Profiles (starting from General MIDI, MID
 
 ## 11. Working with the other tools
 
-All Miditools tools run on one origin (`miditools.parrotlife.nl`), so they can share browser storage. the **shared shelf** from `core` (*Core and conventions* §4.7) is a list of MIDI files that any tool can put on it and any tool can open, with name, source tool and date.
+All Miditools tools run on one origin (`miditools.parrotlife.nl`), so they can share browser storage. The **shared shelf** from `core` (*Core and conventions* §4.7) is a list of MIDI files that any tool can put on it and any tool can open, with name, source tool and date.
 
 | From | What comes to the Toolbox | What goes back |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ All Miditools tools run on one origin (`miditools.parrotlife.nl`), so they can s
 | **Librarian** | Patterns and songs from device backups, converted to MIDI by the Librarian; device files that already are MIDI files | Edited MIDI that the Librarian converts into the device's format and restores |
 
 - **The boundary with the Librarian:** the Librarian converts between device formats and MIDI, and the Toolbox works on the MIDI. This needs a *pattern as MIDI* export and a *MIDI as pattern* import in the Librarian, per device, as part of Read. Pattern as MIDI is part of the Librarian's Read level; MIDI as pattern is a later Librarian step.
-- Each file on the shelf keeps where it came from, so a pattern can travel *Librarian → toolbox → Librarian* and go back to the right device and slot.
+- Each file on the shelf keeps where it came from, so a pattern can travel *Librarian → Toolbox → Librarian* and go back to the right device and slot.
 - Plain download and upload always work too, for files from or to anywhere else.
 
 ## 12. Playback
