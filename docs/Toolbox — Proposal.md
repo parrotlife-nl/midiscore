@@ -1,6 +1,6 @@
 # Toolbox — Proposal
 
-Dec 11, 2026 · @Joris · Draft
+Dec 11, 2026 · Draft
 
 *A browser tool to inspect, fix, edit and convert MIDI files, one at a time or in batches, without opening a DAW. The Toolbox of Miditools. Shared conventions: see* Miditools — Core and conventions.
 

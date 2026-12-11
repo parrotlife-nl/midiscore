@@ -1,6 +1,6 @@
 # Analyzer — Proposal
 
-Dec 11, 2026 · @Joris · Draft
+Dec 11, 2026 · Draft
 
 *A browser tool that listens to MIDI and shows, live and at a glance, what is being played: tempo, key, chords, timing and groove. The Analyzer tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 
