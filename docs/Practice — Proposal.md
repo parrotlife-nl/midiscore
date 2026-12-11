@@ -1,16 +1,16 @@
-# Midipractice — Proposal
+# Practice — Proposal
 
 Dec 11, 2026 · @Joris · Draft
 
-*A browser tool for practising with your own MIDI gear: learn keyboard parts and tighten your timing on keys, pads or drum machines, with falling notes or real notation and a clear score per take. The Practice tool of Miditools, built on the same core as Score and Analyzer.*
+*A browser tool for practising with your own MIDI gear: learn keyboard parts and tighten your timing on keys, pads or drum machines, with falling notes or real notation and a clear score per take. The Practice tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 
 ## 1. Summary
 
-Midipractice (the Practice tool of Miditools) plays a part you want to learn, from your own MIDI file or a bundled exercise pack, and listens to what you play on any MIDI keyboard, pad controller or drum machine. It shows the part as **falling notes** or as **notation**, judges every note you play against the part, and gives a **score per take** with feedback on which notes you missed, where you were early or late, and how tight you were per voice.
+Practice plays a part you want to learn, from your own MIDI file or a bundled exercise pack, and listens to what you play on any MIDI keyboard, pad controller or drum machine. It shows the part as **falling notes** or as **notation**, judges every note you play against the part, and gives a **score per take** with feedback on which notes you missed, where you were early or late, and how tight you were per voice.
 
 It has two modes: **timing** (play along with a pattern and see how tight you are) and **notes + timing** (learn a part: the right notes at the right time). Keyboard players and players working on timing are equal audiences. Practice aids: wait mode, loop a section, slow down, metronome and count-in. Progress is kept per piece, in the browser.
 
-It reuses Score's engraving for the notation view and the Analyzer's timing metrics for feedback, and adds note matching, scoring, the practice views and progress tracking. Everything ships in **one release**.
+It uses the shared notation package for the notation view and the shared timing statistics and visuals for feedback, and adds note matching, scoring, the practice views and progress tracking. Everything ships in **one release**.
 
 ## 2. Goals and non-goals
 
@@ -19,7 +19,7 @@ It reuses Score's engraving for the notation view and the Analyzer's timing metr
 - Make practising with your own files and gear as easy as opening a file and pressing play.
 - Give honest, specific feedback: which notes, which bars, how early or late, how tight; not only one number.
 - Treat keys and pads/drums equally, in both modes.
-- Make "what good looks like" explicit: fixed, explained timing tiers, the same verdict wording as the rest of Miditools.
+- Make "what good looks like" explicit: fixed, explained timing grades, the same verdict wording as the rest of Miditools.
 - Show progress over takes so improvement is visible.
 - Run entirely in the browser: no backend, no account.
 
@@ -42,26 +42,13 @@ It reuses Score's engraving for the notation view and the Analyzer's timing metr
 
 Typical sessions: 10–45 minutes, short loops repeated many times, often slowed down first. Gear: a MIDI keyboard or synth, a pad controller or drum machine, the player usually hearing their own instrument.
 
-## 4. Place in Miditools: shared core
+## 4. Uses from core
 
-Midipractice is a third app in the Miditools repository (`parrotlife-nl/miditools`):
-
-```
-packages/core/     capture, raw recording, timing & tempo, MIDI file import/export,
-                   channel settings & naming, drum maps, piano roll, playback,
-                   project storage, design tokens
-                   + moved here for Practice: timing statistics (offset, push/pull,
-                     spread), groove per step, verdict scale (tight/acceptable/loose)
-apps/score/        engraving (used by Practice's notation view)
-apps/analyzer/     analysis engine, dashboard
-apps/practice/     note matching, scoring, falling-notes view, practice transport,
-                   take feedback, progress, packs
-site/              start page, packs as static files
-```
-
-- **Reused:** capture (several inputs), MIDI file import, channel naming and drum maps, playback, piano roll (take replay), storage, Score's engraving (notation view), the Analyzer's timing statistics and the "In time?" and groove visuals (feedback).
-- **New:** note matching and scoring (§9), falling notes and drum lanes (§7), wait mode and loop logic (§8), latency calibration (§9.6), take feedback and progress (§10), packs (§11).
-- Same rule as before: code moves into `core` only when two apps use it; nothing in `core` imports from an app. The timing statistics move from the Analyzer into `core` as part of this build.
+- **`core`:** MIDI (several inputs), timeline and scheduled output (backing, click, clock), MIDI file import, timing statistics and the verdict scale, precision and setups (calibration lives there, §9.6), built-in sound, metronome and count-in, storage and the shared shelf.
+- **`notation`:** transcription and engraving for the notation view (§7.2).
+- **`ui`:** piano roll (replay mode) and falling notes, "In time?" and groove-strip visuals, channel panel, device picker.
+- **Profiles:** drum lanes and names, note ranges.
+- **Own (`apps/practice`):** note matching and grading (§9), wait mode and loop logic (§8), take feedback and progress (§10), packs (§11).
 
 ## 5. Screen layout
 
@@ -79,7 +66,7 @@ For tightening timing, on pads, drums or keys.
 
 - **With a pattern:** a groove or part from a file or pack. Each played note is matched to an expected hit on the same voice (drums) or pitch (keys); the score is about timing, and misses and extra hits count.
 - **Against the grid:** no pattern, just a click. You choose a subdivision (8ths, 16ths, triplets) and play anything; every note is judged against the nearest grid line. No misses, only timing. Good for steady 16ths on a hi-hat pad or a single key.
-- Feedback per beat position and per voice: the Analyzer's groove strip (timing offset per step) and push/pull per voice.
+- Feedback per beat position and per voice: the groove strip (from `ui`) (timing offset per step) and push/pull per voice.
 
 ### 6.2 Notes + timing
 
@@ -94,14 +81,14 @@ For learning a part.
 ### 7.1 Falling notes
 
 - Notes fall towards a hit line above a keyboard (keys) or a row of lanes, one per drum voice (drums). The keyboard range fits the part's range; lanes follow the drum map and presets.
-- Note colour per track; after you play, each note shows its tier (§9.1) and a small mark for early or late.
+- Note colour per track; after you play, each note shows its grade (§9.1) and a small mark for early or late.
 - Look-ahead (how many seconds are visible) adjustable.
 - Keys you press light up on the keyboard, right or wrong.
 
 ### 7.2 Notation
 
-- Score's engraving: one staff for the part you play (grand staff when the part spans both clefs), drum staff for drums; backing tracks not shown.
-- A cursor moves along; played notes are coloured by tier, early/late shown as small ticks above the note, wrong notes as small grey noteheads.
+- Engraving from `notation`: one staff for the part you play (grand staff when the part spans both clefs), drum staff for drums; backing tracks not shown.
+- A cursor moves along; played notes are coloured by grade, early/late shown as small ticks above the note, wrong notes as small grey noteheads.
 - Page turns: continuous horizontal scroll, the current bar kept at one third from the left.
 
 ## 8. Practice aids and transport
@@ -112,23 +99,25 @@ For learning a part.
 - **Metronome and count-in:** count-in of 1 or 2 bars, accent on beat 1, click on or off during the take; volume separate from the backing.
 - **Backing:** the tracks you don't play play along, through the browser's sound or sent to a MIDI output so your own gear plays them. Practice can also send MIDI clock and Start/Stop on that output, so a drum machine or sequencer can follow along.
 - **Your own part:** usually silent (you hear your instrument); optional guide sound that plays the expected part quietly.
-- **Keyboard shortcuts:** Space play/stop, L loop, W wait mode, V switch view, ↑/↓ tempo, R restart take.
+- **Keyboard shortcuts:** Space play/stop, L loop, W wait mode, V switch view, ↑/↓ tempo, Enter restart take (R stays record, *Core and conventions* §7).
 
 ## 9. Scoring: what good looks like
 
-### 9.1 Timing tiers
+### 9.1 Timing grades
 
-Tiers are fixed in milliseconds, not in fractions of a beat, because how early or late a hit sounds depends on absolute time. For reference: top-tier windows in rhythm games sit around ±15–25 ms; drummers push or lay back on purpose on the order of 10–40 ms; Synthesia only checks whether a note lands within about ±200 ms; Melodics gives full credit for perfect notes, part credit for early or late ones and takes points off for misses.
+Grades are fixed in milliseconds, not in fractions of a beat, because how early or late a hit sounds depends on absolute time. For reference: top-tier windows in rhythm games sit around ±15–25 ms; drummers push or lay back on purpose on the order of 10–40 ms; Synthesia only checks whether a note lands within about ±200 ms; Melodics gives full credit for perfect notes, part credit for early or late ones and takes points off for misses.
 
-| Tier (Normal) | Offset from the expected time | Credit |
+| Grade (Normal) | Offset from the expected time | Credit |
 | --- | --- | --- |
-| Tight | ≤ 20 ms | 1.0 |
-| Good | ≤ 45 ms | 0.7 |
-| Loose | ≤ 90 ms | 0.4 |
-| Miss | further off, or not played | 0 |
+| On | ≤ 20 ms | 1.0 |
+| Close | ≤ 45 ms | 0.7 |
+| Off | ≤ 90 ms | 0.4 |
+| Missed | further off, or not played | 0 |
 | Extra | a played note that matches no expected note | 0, and counts against the score |
 
-**Strictness:** Relaxed (windows × 1.5), Normal, Strict (× 0.6, so Tight is 12 ms).
+Grades use their own words, so *tight / acceptable / loose* keep one meaning across Miditools (*Core and conventions* §4.4).
+
+**Strictness:** Relaxed (windows × 1.5), Normal, Strict (× 0.6, so On is 12 ms).
 
 ### 9.2 Score per take
 
@@ -137,16 +126,16 @@ Tiers are fixed in milliseconds, not in fractions of a beat, because how early o
 Two readouts next to it:
 
 - **Notes:** % of expected notes played, whatever their timing.
-- **Timing:** a verdict, *tight / acceptable / loose* (same wording as the Clock & latency lab), from the spread of the offsets of matched notes: tight when the spread is ≤ 15 ms, loose above 30 ms. Plus **push/pull**: on average ahead or behind, in ms.
+- **Timing:** a verdict, *tight / acceptable / loose* (the shared verdict scale, *Core and conventions* §4.4; thresholds in its performance-spread row), from the spread of the offsets of matched notes: tight when the spread is ≤ 15 ms, loose above 30 ms. Plus **push/pull**: on average ahead or behind, in ms.
 
 Against-the-grid takes (§6.1) have no misses or extras; their score is 100 × average credit.
 
 ### 9.3 Matching
 
-- Each expected note pairs with the closest played note of the same pitch (notes + timing) or the same voice (timing mode, drums), within the Loose window.
+- Each expected note pairs with the closest played note of the same pitch (notes + timing) or the same voice (timing mode, drums), within the Off window.
 - The window never reaches beyond half the distance to the neighbouring expected note on that pitch or voice, so pairing stays unambiguous in fast passages.
 - One played note pairs with at most one expected note.
-- **Retrigger filter** for pads: a second hit on the same voice within 8 ms is ignored (pad crosstalk and double triggers), adjustable; real flams sit further apart.
+- **Retrigger filter** for pads: a second hit on the same voice within 8 ms is ignored (pad crosstalk and double triggers), adjustable; it always stays below the flam window (*Core and conventions* §4.4).
 
 ### 9.4 Slowed-down and looped takes
 
@@ -159,13 +148,14 @@ Velocity (shown per voice in the feedback) and note length.
 
 ### 9.6 Latency calibration
 
-- A one-off tap test: tap along with 16 clicks on any pad or key; the median offset is saved per setup (input port + sound route) and subtracted from every offset.
+- A one-off tap test: tap along with 16 clicks on any pad or key; the median offset is saved in the shared setup (*Core and conventions* §4.3) and subtracted from every offset.
+- When Timing has already measured the setup, its numbers are used and the tap test is optional.
 - Needed because the browser's audio output delay differs per machine and per audio device (Bluetooth headphones are much worse). Not needed when the player only hears their own hardware and the backing comes from MIDI gear; then the test measures close to zero.
 - Shown in the top bar ("calibrated: 23 ms"); a warning when no calibration exists for the current setup.
 
 ### 9.7 Tuning
 
-All thresholds are starting values. They are tuned in the structured test with real gear after the build (§16) and kept in one config file.
+All thresholds are starting values. They are tuned in the structured test with real gear after the build and kept in `core`'s threshold config (*Core and conventions* §4.4).
 
 ## 10. Feedback and progress
 
@@ -173,7 +163,7 @@ All thresholds are starting values. They are tuned in the structured test with r
 
 - Big score, Notes %, Timing verdict, push/pull.
 - Per bar: a colour in the overview strip; the three worst bars named ("bars 9–12: 6 misses, late") with a **loop these bars** button.
-- Per voice (drums) or per track: tightness and push/pull, using the Analyzer's "In time?" visual; for drums also the groove strip (timing per step).
+- Per voice (drums) or per track: tightness and push/pull, using the "In time?" visual from `ui`; for drums also the groove strip (timing per step).
 - **Replay:** the take in the piano roll, your notes over the expected ones, with offsets.
 
 **Progress per piece:**
@@ -187,7 +177,7 @@ All thresholds are starting values. They are tuned in the structured test with r
 
 - Open any MIDI file (type 0 or 1); pick the tracks or channels you play, the rest becomes backing or is muted.
 - Tempo map and meter from the file; files without a tempo play at 120 BPM, adjustable.
-- Channel names and drum maps from `core` (General MIDI by default, user presets).
+- Names and drum lanes from the device's profile (General MIDI by default).
 
 ### 11.2 Packs
 
@@ -199,34 +189,31 @@ Rendered up front by a MIDI generator that knows what it intended, shipped as st
 - **Drums:** grooves per style and difficulty (four-on-the-floor, breakbeat, half-time, shuffle, Afro/Latin basics) and fills.
 - **Timing drills:** 8ths, 16ths, triplets, off-beats and accents against a click, for pads or keys.
 
-Packs are MIT like the code (or CC0); more can be added by dropping files in.
+Packs are CC0 (*Core and conventions* §6); more can be added by dropping files in.
 
 ## 12. Storage and export
 
 - **Local only,** through `core`'s storage interface (browser storage now, an app data folder in the desktop app); no account.
 - **Per piece,** keyed by file content plus chosen tracks: a summary of every take (date, mode, strictness, tempo %, score, notes %, push/pull, spread, per bar) and the last 20 takes in full for replay.
-- **Settings:** calibration per setup, part choices per piece, view and strictness.
-- **Export:** a take as a MIDI file; take results as CSV/JSON; all progress as JSON (import on another machine).
+- **Settings:** part choices per piece, view and strictness (calibration lives in the shared setup).
+- **Export:** a take as a MIDI file; take results as CSV/JSON; all progress as `.mtprogress` (import on another machine).
 
 ## 13. UI and design principles
 
-Same rules as `DESIGN.md`, dark studio variant:
+Per *Core and conventions* §7 (dark studio variant), plus:
 
 - **One glance:** during a take, only the part and the hit feedback; numbers come after the take.
-- **Musician language:** takes, bars, beats, voices, early/late, tight/loose; no "events", "accuracy %" or game jargon.
-- **Colour discipline:** tiers differ in lightness of the one data colour (blue: Tight darkest… Loose lightest), misses in the amber accent; never colour alone (tier also shown by mark or symbol).
-- **Honest feedback:** a low score always comes with *where* and *why*; no confetti, no praise copy.
-- **Anti-references:** no gradients, glow, emoji, game-style explosions or marketing copy.
-- **Designed states:** no MIDI device, permission denied, Safari not supported, not calibrated, input unplugged mid-take, file without notes on the chosen track, part out of the keyboard's range.
-- **Accessibility:** real buttons, visible focus, everything reachable by keyboard, contrast 4.5:1 for text.
+- **Grades in lightness** of the one data colour (On darkest… Off lightest), misses in the amber accent; grade also shown by mark or symbol.
+- **Honest feedback:** a low score always comes with *where* and *why*; no confetti, no praise copy, no game-style explosions.
+- **Practice states:** not calibrated, input unplugged mid-take, file without notes on the chosen track, part out of the keyboard's range.
 
-## 14. Technology and hosting
+## 14. Technology
 
-- TypeScript, Vite; MIT licence; third-party notices and a CI licence check.
-- One static site on Cloudflare at `miditools.parrotlife.nl`, Practice at `/practice`; packs served as static files from the same site.
-- Web MIDI API (Chrome, Edge, Firefox on desktop; not Safari/iOS).
-- Web Audio for click and backing, scheduled ahead on the audio clock; MIDI input timestamps mapped onto the same timeline (`AudioContext.getOutputTimestamp`). All judging runs on that one timeline, never on animation frames.
-- Falling notes on `<canvas>`; notation from Score's engraving (SVG); scoring in the main thread (cheap) or a worker if the spike shows jank.
+Per *Core and conventions* §3–§8. Practice specifics:
+
+- Click and backing through Web Audio, scheduled ahead and mapped onto `core`'s timeline (`performance.now()` is the master, *Core and conventions* §4.2). All judging runs on that timeline, never on animation frames.
+- Falling notes on `<canvas>`; notation from `notation` (SVG); grading in the main thread, or a worker if the spike shows jank.
+- Packs served as static files under `/practice`.
 
 ## 15. Prior art
 
@@ -244,32 +231,30 @@ Miditools' edge: your own files and gear, keys and pads equally, real timing ana
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| MIDI timestamps less precise in some browsers (Firefox) | Tier judgments blurred | Spike: measure per browser; show the precision with the result; widen Tight automatically when precision is too low, and say so |
-| MIDI input and audio clock not aligned | Every offset shifted or drifting | One timeline (§14); calibration (§9.6); spike checks drift over a 10-minute take |
+| MIDI timestamps less precise in some browsers (Firefox) | Grades blurred | Precision floor from `core` (*Core and conventions* §4.3), shown with the result; widen On automatically when precision is too low, and say so |
+| MIDI input and audio clock not aligned | Every offset shifted or drifting | One timeline (*Core and conventions* §4.2); calibration (§9.6); the shared spike checks drift over 10 minutes |
 | Audio output latency (Bluetooth, some interfaces) | Players hit late to the sound, scores look late | Calibration per setup; warning when uncalibrated; MIDI-out backing as alternative |
-| Ambiguous matching in fast passages or trills | Wrong tiers, false misses | Half-distance window rule (§9.3); fixtures with fast passages |
+| Ambiguous matching in fast passages or trills | Wrong grades, false misses | Half-distance window rule (§9.3); fixtures with fast passages |
 | Pad crosstalk and double triggers | Extras that the player didn't mean | Retrigger filter (§9.3), adjustable |
 | Notation following complex files (tempo changes, odd meters, dense parts) | Cursor out of step, cluttered staff | Reuse Score's handling; fall back to falling notes when engraving fails, with a message |
-| Late feedback (everything ships at once) | Thresholds and views that feel wrong only show in real use | Build straight to production; right after the build, a structured test with real gear: keys and pads, both modes, both views, every practice aid; tune thresholds; fixes in a follow-up session |
 
-**Before building: a short spike, the first step of the build session, with throwaway code.** Measure MIDI timestamp precision in Chrome, Edge and Firefox; align MIDI input with the Web Audio clock and check drift over 10 minutes; prototype the calibration tap test; render falling notes at 60 fps with 500 visible notes.
+**Additions to the shared spike** (*Core and conventions* §10): prototype the calibration tap test; render falling notes at 60 fps with 500 visible notes.
 
 ## 17. Testing and acceptance
 
-**Test material.** Rendered up front, like the Analyzer's fixtures: for each case an expected part (`<case>.mid`), one or more **performances** of it with known offsets, misses, extras and double triggers (`<case>.take.mid`), and the expected judgments and scores (`<case>.expected.json`, with tolerances). During the build, Claude Code plays the performances through the built-in demo sequencer as live input, so the live path is tested without hardware.
+**Test material** (*Core and conventions* §5.5, §9). Rendered up front: for each case an expected part (`<case>.mid`), one or more **performances** of it with known offsets, misses, extras and double triggers (`<case>.take.mid`), and the expected judgments and scores (`<case>.expected.json`, with tolerances). During the build, Claude Code plays the performances through the built-in demo sequencer as live input, so the live path is tested without hardware.
 
 - Cases: a scale played perfectly, played late by a known amount, with a known spread; chords with spread; a fast trill (matching); a drum groove with flams and crosstalk; an against-the-grid 16ths take; a looped section with speed trainer; a wait-mode take.
-- Unit tests for matching, tiers, score, verdict and retrigger filter; tests that calibration offsets are applied once and only once.
+- Unit tests for matching, grades, score, verdict and retrigger filter; tests that calibration offsets are applied once and only once.
 - Views rendered with and without a take, keys and drums, all strictness levels.
 - After the build: the structured test with real gear (§16).
 - **Usability test:** two or three musicians who haven't seen the tool, without help: open a MIDI file, pick their part, calibrate, play a take, find their worst bars, loop them slowed down, see their progress. Target: under five minutes and no questions.
 
 ## 18. Desktop app (later)
 
-The Tauri desktop app (see *Miditools — Overview proposal*) benefits Practice directly: native MIDI (`midir`) gives driver-level timestamps, so tiers can be trusted at the tight end, and virtual MIDI ports let a DAW send a part straight in. Because MIDI, files and storage sit behind `core`'s interfaces, Practice needs no changes for it.
+See *Core and conventions* §12. Native MIDI timestamps let the On grade be trusted at the tight end, and virtual ports let a DAW send a part straight in; no changes to Practice itself.
 
 ## 19. Open points
 
 - Following an external MIDI clock (so a sequencer runs the timeline) after v1.
 - Velocity scoring (dynamics) as an optional readout after v1.
-- Which browser sound to use for backing and click: reuse whatever Score's playback uses, or a small General MIDI sound set; decide in the build.

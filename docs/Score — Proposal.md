@@ -1,8 +1,8 @@
-# Midiscore — MIDI to Notation — Proposal
+# Score — MIDI to Notation — Proposal
 
 Dec 10, 2026 · v2 (build baseline)
 
-*A browser tool that listens to MIDI input and turns what it hears into editable sheet music. "Midiscore" is the product name (was: working title).*
+*A browser tool that listens to MIDI input and turns what it hears into editable sheet music. The Score tool of Miditools (formerly Midiscore). Shared conventions: see* Miditools — Core and conventions.
 
 ### Changes in v2
 
@@ -19,9 +19,19 @@ v1 was reviewed before building. These changes make it consistent and buildable 
 9. **Deploy**: GitHub Actions deploys to Cloudflare Workers static assets on push to `main` when a `CLOUDFLARE_API_TOKEN` secret is present (§8.1).
 10. **Open questions** given proposed answers so they don't block the build (§12).
 
+### Changes in v3 (Miditools harmonization)
+
+1. **Name:** Score, a tool of Miditools, at `/score` (*Core and conventions* §2).
+2. **Several inputs:** capture comes from `core`; a voice is port + channel (§1, §4, §5.1).
+3. **Packages:** score model, transcription, engraving and MusicXML live in `packages/notation`, so Practice can use them; capture, storage and sound in `core`; piano roll and channel panel in `ui` (§8).
+4. **Device profiles:** channel and drum names come from device profiles (General MIDI by default); Score adds only the notation fields per drum voice (§5.2, §6.7).
+5. **Files:** the project file is a `.mtproj` (§5.7).
+6. **Design:** `DESIGN.md` is shared by all tools; Score keeps the light paper variant (§5.9).
+7. Still phased (phase 1–3), unlike the other tools.
+
 ## 1. Summary
 
-A static web app that listens to one MIDI input (a hardware sequencer, drum machine, keyboard or DAW), records everything it receives, and turns it into readable notation: **one staff per MIDI channel**, drum channels on a percussion staff. The user names each voice, marks which channels are drums, corrects the result in a simple editor, plays it back, and exports it as **PDF (A4 or Letter)**, **MIDI file** and **MusicXML**.
+A static web app that listens to one or more MIDI inputs (a hardware sequencer, drum machine, keyboard or DAW), records everything it receives, and turns it into readable notation: **one staff per MIDI channel**, drum channels on a percussion staff. The user names each voice, marks which channels are drums, corrects the result in a simple editor, plays it back, and exports it as **PDF (A4 or Letter)**, **MIDI file** and **MusicXML**.
 
 The hard part is not drawing notes. It is turning a stream of timestamped MIDI events into musical decisions: where the beat is, which grid a note belongs to, which key and meter to write, which clef suits a part, and how long a note "really" is. This proposal fixes those decisions so the builder does not have to invent them.
 
@@ -48,7 +58,7 @@ A musician with hardware synths and drum machines, or a keyboard player, who wan
 
 ## 4. User flow
 
-1. **Connect.** Open the page, grant MIDI permission, pick an input port (and optionally an output port for playback to hardware).
+1. **Connect.** Open the page, grant MIDI permission, pick one or more input ports (and optionally an output port for playback to hardware).
 2. **Set up timing.** The app shows whether MIDI clock is coming in. If it is, tempo and beat come from the clock. If not, the user sets BPM and time signature and uses the count-in click.
 3. **Record.** Press Record (or start the external sequencer: a MIDI Start message starts recording at bar 1). Every channel that sends notes gets a row in the channel panel automatically. A live view shows what is coming in (§5.3).
 4. **Name voices.** For each channel: name (e.g. "Bass"), drum checkbox (channel 10 checked by default), show/hide, staff order (drag).
@@ -61,6 +71,7 @@ A musician with hardware synths and drum machines, or a keyboard player, who wan
 
 ### 5.1 Capture
 
+- Capture and the raw recording come from `core` (*Core and conventions* §4.1): several inputs at once, a voice identified by port + channel.
 - Use the Web MIDI API. Use each message's own timestamp (`event.timeStamp`), never the time the handler runs.
 - Store the **raw recording** untouched: every message (note on/off, CC, pitch bend, clock, start/stop/continue, song position) with its timestamp. Everything afterwards is derived from this, so transcription can always be re-run with other settings.
 - Note-on with velocity 0 is a note-off. Pair on/off per (channel, pitch), first in first out; a note still held at Stop ends at Stop.
@@ -68,7 +79,7 @@ A musician with hardware synths and drum machines, or a keyboard player, who wan
 
 ### 5.2 Channel panel
 
-Per channel seen: name, drum checkbox, visible, order, and for drum channels an editable **drum map** (MIDI note → instrument name, staff position, notehead; default in §6.7). Settings persist with the project.
+Per channel seen (port + channel): device, name, drum checkbox, visible, order. Names and the drum voices come from the device's profile (*Profiles — Proposal*; General MIDI by default); Score adds an editable notation layer per drum voice (staff position, notehead; default in §6.7). Settings persist with the project; name changes are saved to the user's profile in Profiles.
 
 ### 5.3 Live view
 
@@ -114,7 +125,7 @@ Anything beyond this goes out through MusicXML.
 - **PDF**: A4 (210 × 297 mm) or Letter (8.5 × 11 in), portrait; margins 15 mm; header with title, optional composer, tempo; page numbers; part names on the first system, abbreviations after.
 - **MIDI file**: Standard MIDI File type 1, one track per channel with track names from the panel, tempo, time-signature and key-signature meta events. Two variants: *as notated* (quantized, edited) and *as played* (raw timing). Phase 1.
 - **MusicXML 4.0** (uncompressed `.musicxml`): generated from the score model. Phase 2.
-- **Project file** (JSON): raw recording + settings + score model + edits. Auto-save to browser storage (IndexedDB), plus download/upload. Phase 1.
+- **Project file** (`.mtproj`, *Core and conventions* §5.2): raw recording + settings + score model + edits. Auto-save to browser storage (IndexedDB), plus download/upload. Phase 1.
 
 ### 5.8 Import
 
@@ -123,6 +134,8 @@ Anything beyond this goes out through MusicXML.
 - PDF is export only: no reading of printed music.
 
 ### 5.9 UI and design principles
+
+`DESIGN.md` is now shared by all Miditools tools (*Core and conventions* §7). Score uses the light paper variant; the rules below were its origin and still hold for Score.
 
 The tool should feel like music software, not a generic web app. Before any UI code, the repo gets a one-page `DESIGN.md` with the rules below; whoever builds the UI (person or AI coding tool) follows it, and reviews are done on screenshots, not code.
 
@@ -225,6 +238,8 @@ Turn each length into notatable values, left to right, always taking the largest
 Consecutive notes with flags (8ths and shorter) inside the same beat are beamed (in compound meters: inside the same dotted-quarter beat). 16ths next to each other get a second beam; a lone 16th inside a beamed group gets a short stub. Stem direction for a group: by majority of the notes in it.
 
 ### 6.7 Drum staves
+
+Voices come from the device profile (General MIDI notes by default); the table below is Score's notation layer: staff position and notehead per voice.
 
 - One percussion staff per drum channel (all its instruments together), percussion clef, single voice in the MVP (stems up).
 - Default map (General MIDI note numbers), staff position given as steps above the bottom line (0 = bottom line, 1 = first space, …):
@@ -360,6 +375,8 @@ MusicXML import arrives in phase 3, but the architecture is built for it from th
 
 ## 8. Technology
 
+Repository layout, package rules, licences and hosting for all tools: *Core and conventions* §3, §6 and §8. For Score: the score model, transcription, engraving (Verovio) and MusicXML live in `packages/notation`; capture, storage, files and sound in `core`; the piano roll and channel panel in `ui`.
+
 | Need | Choice | Notes |
 | --- | --- | --- |
 | Language / build | TypeScript, Vite | Static output |
@@ -374,6 +391,8 @@ MusicXML import arrives in phase 3, but the architecture is built for it from th
 **Import libraries.** `@tonejs/midi` also reads MIDI files (tempo map, meters, track names). MusicXML: an own parser on the browser's DOMParser (plus JSZip for `.mxl`) that maps into the ScoreModel; Verovio can render a MusicXML file directly, which is a useful visual reference when testing the importer.
 
 ### 8.1 Repository, licence and hosting
+
+*Superseded where it differs by* Core and conventions *§2 and §8: repository `parrotlife-nl/miditools`, site `miditools.parrotlife.nl` with Score at `/score`, cross-origin isolation site-wide. The Verovio rules below still hold.*
 
 **Principle: everything runs in the browser.** No backend, no server-side code, no runtime calls to third-party services. All assets (code, Verovio's WebAssembly file, music font, sound samples) are shipped with the site, so the tool also works offline once loaded (optionally as an installable PWA with a service worker).
 
@@ -463,7 +482,7 @@ Cloudflare now points new static sites to Workers static assets rather than Page
 
 Each has a proposed answer that the build follows until decided otherwise.
 
-- ~~Product name.~~ Decided: **Midiscore**.
+- ~~Product name.~~ Decided: **Score**, a tool of Miditools.
 - Record and notate CC data too (e.g. sustain pedal as pedal marks, filter movements as text)? Proposed: store it always (the raw recording already does), notate only the sustain pedal, in phase 3.
 - More than one MIDI input at the same time? Proposed: no; one input port. Channels from one port already cover the typical setup (§3).
 - Maximum recording length? Proposed: 30 minutes; recording stops with a message after that. The capture requirement (§5.1) is tested at 15 minutes.

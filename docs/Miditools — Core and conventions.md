@@ -214,6 +214,8 @@ A Tauri app in the same repository (`apps/desktop`) with native MIDI (`midir`), 
 
 ## 14. Changes to the tool proposals
 
+Applied to all proposals on Dec 11, 2026 (step 5 of the harmonization); kept here as the record of what changed.
+
 | Proposal | Changes |
 | --- | --- |
 | All | New names; replace shared sections (design, hosting, technology, desktop, Safari, late-feedback risk) by a reference to this spec; add a short "Uses from core" list |
