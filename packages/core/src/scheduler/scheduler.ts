@@ -89,9 +89,9 @@ export class Scheduler {
   private queue = new TimeQueue<Entry>();
   private sources: { src: EventSource; handle: { cancelled: boolean } }[] = [];
   private used = new Set<MidiOutputPort>();
-  /** MIDI handed to ports with a future timestamp; stop(t) re-sends the part before t after clearing the ports. */
   /** Time of the `at()` callback running now, so stop() from it ends at the callback's time, not early. */
   private calling: number | null = null;
+  /** MIDI handed to ports with a future timestamp; stop(t) re-sends the part before t after clearing the ports. */
   private inFlight: { t: number; output: MidiOutputPort; data: Uint8Array }[] = [];
   private sentListeners = new Set<(e: SentEvent) => void>();
 
@@ -169,8 +169,9 @@ export class Scheduler {
   /**
    * End at `t` (default: now, or the callback's own time when called from an `at()` callback): nothing scheduled at or after `t` goes out, everything before it still does.
    * Safe from an `at()` callback, which runs up to the look-ahead early: ports are cleared, because Web MIDI cannot
-   * take back single messages, and what was already handed over for before `t` is sent again.
-   * Notes still sounding at `t` are the caller's to end (note-offs or All Notes Off at `t`).
+   * take back single messages, and what was already handed over for before `t` is sent again. A port that cannot
+   * clear (Chrome has no MIDIOutput.clear()) keeps what it was handed: up to the look-ahead after `t` still goes out.
+   * Notes still sounding and a running MIDI clock at `t` are the caller's to end (note-offs, All Notes Off, Stop at `t`).
    */
   stop(t = this.calling ?? this.clock.now()) {
     const before = (ev: ScheduledEvent) => ev.t < t;
@@ -183,8 +184,9 @@ export class Scheduler {
     }
     this.sources = [];
     const now = this.clock.now();
-    const resend = this.inFlight.filter((e) => e.t > now && e.t < t);
-    for (const o of this.used) o.clear();
+    const cleared = new Set([...this.used].filter((o) => o.clear()));
+    // Only ports that dropped their queue get the part before `t` again; the others still hold it.
+    const resend = this.inFlight.filter((e) => e.t > now && e.t < t && cleared.has(e.output));
     this.inFlight = [];
     for (const e of resend) this.handOver(e.output, e.data, e.t);
     if (!this.queue.size && !this.batch.size) {

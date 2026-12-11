@@ -40,6 +40,11 @@ s.stop();                                                    // nothing from now
 
 When nothing is scheduled the worker is paused, not ended, so sparse one-off events reuse it; `s.stop()` ends it.
 
+`stop(t)` drops everything scheduled at or after `t`. What was already handed to a port (up to the 200 ms
+look-ahead) can only be recalled where the port can clear its queue: `clear()` returns false where it cannot
+(Chrome has no `MIDIOutput.clear()`), and those messages still go out. Ending notes that sound at `t` and a
+running MIDI clock is the caller's job: send note-offs or All Notes Off, and MIDI Stop, at `t`.
+
 `Metronome` (count-in of 1 or 2 bars, accent on beat 1) runs on a scheduler; the caller makes the sound.
 
 ### Simulated ports (`src/simulated/`)

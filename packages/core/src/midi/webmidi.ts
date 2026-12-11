@@ -68,11 +68,14 @@ class WebOutput implements MidiOutputPort {
   }
 
   clear() {
-    // Not every browser implements MIDIOutput.clear(); without it, queued messages still go out.
+    // Not every browser implements MIDIOutput.clear() (Chrome does not); without it, queued messages still go out.
+    const clear = (this.port as MIDIOutput & { clear?: () => void }).clear;
+    if (typeof clear !== 'function') return false;
     try {
-      (this.port as MIDIOutput & { clear?: () => void }).clear?.();
+      clear.call(this.port);
+      return true;
     } catch {
-      /* not supported */
+      return false;
     }
   }
 
