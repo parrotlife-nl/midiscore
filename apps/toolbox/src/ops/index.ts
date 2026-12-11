@@ -1,6 +1,6 @@
 /** The operation library and the runner of one step (switch, condition, scope and option checks). */
 import { channelsOf, fileLength, isDrumTrack } from '../notes';
-import { stepOptions, type Condition, type NamedFile, type OpContext, type OpResult, type Operation, type Options, type Scope, type Step } from '../types';
+import { stepOptions, type Condition, type MidiFileModel, type NamedFile, type OpContext, type OpResult, type Operation, type Options, type Scope, type Step } from '../types';
 import { EVENT_KINDS, changeChannel, moveTempoMap, removeEmptyTracks, removeEvents } from './channels';
 import { fixOverlaps, fixStuckNotes, removeDuplicates, transpose, velocity } from './notes';
 import { convertType, merge, splitPerChannel, splitPerTrack } from './structure';
@@ -135,6 +135,31 @@ const skipped = (f: NamedFile, why: string): OpResult => ({ outputs: [f], change
  * Device profiles come from `ctx`; a step naming one that is not there fails with the device's id.
  */
 export function runStep(inputs: NamedFile[], step: Step, ctx?: OpContext): OpResult {
+  const original = new Map<MidiFileModel, MidiFileModel>();
+  const marked = inputs.map((f) => {
+    const m = chunksAtEnd(f.file);
+    if (m !== f.file) original.set(m, f.file);
+    return m === f.file ? f : { ...f, file: m };
+  });
+  const r = runOp(marked, step, ctx);
+  return { ...r, outputs: r.outputs.map((f) => (original.has(f.file) ? { ...f, file: original.get(f.file)! } : settleChunks(f))) };
+}
+
+/**
+ * Unknown chunks after the last track (Yamaha XF's XFKM, for instance) stay after the last track when an operation
+ * adds or removes tracks: they are marked as "at the end" for the operation and placed after its last track again.
+ */
+function chunksAtEnd(file: MidiFileModel): MidiFileModel {
+  const n = file.tracks.length;
+  return file.chunks.some((c) => c.afterTrack >= n) ? { ...file, chunks: file.chunks.map((c) => (c.afterTrack >= n ? { ...c, afterTrack: Infinity } : c)) } : file;
+}
+function settleChunks(f: NamedFile): NamedFile {
+  const n = f.file.tracks.length;
+  if (!f.file.chunks.some((c) => c.afterTrack > n)) return f;
+  return { ...f, file: { ...f.file, chunks: f.file.chunks.map((c) => (c.afterTrack > n ? { ...c, afterTrack: n } : c)) } };
+}
+
+function runOp(inputs: NamedFile[], step: Step, ctx?: OpContext): OpResult {
   const op = getOp(step.op);
   if (!op) throw new Error(`Unknown operation “${step.op}”.`);
   if (step.off) return { outputs: inputs, changed: 0, summary: 'Switched off', warnings: [] };
