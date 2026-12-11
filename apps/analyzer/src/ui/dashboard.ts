@@ -1,128 +1,361 @@
 /**
- * The dashboard (proposal §10): cards on a 12-column CSS grid. Positions, sizes and view choices live in a plain
- * layout object, so moving, resizing and saving layouts (milestone 2) only change that object.
+ * The dashboard (proposal §10): cards on a 12-column CSS grid. Drag a card's header to move it, its corner to resize
+ * it, or focus it and use the arrow keys (Shift + arrows resize). Every change goes through the layout logic in
+ * layout.ts and is announced in a live region; the card bodies stay mounted, so only their grid position changes.
  */
 import { h } from '@miditools/ui';
 import type { Snapshot } from '../engine';
 import type { CardBody, CardEnv, CardModule } from './cards/card';
 import { CARDS } from './cards';
-
-export const COLUMNS = 12;
-
-export interface CardPlacement {
-  id: string;
-  /** Column and row, 0-based. */
-  x: number;
-  y: number;
-  /** Width in columns, height in rows. */
-  w: number;
-  h: number;
-  /** Chosen option per view group. */
-  views: Record<string, string>;
-}
-
-export interface Layout {
-  version: 1;
-  cards: CardPlacement[];
-}
-
-const place = (id: string, x: number, y: number, w: number, hgt: number): CardPlacement => ({
-  id,
-  x,
-  y,
-  w,
-  h: hgt,
-  views: Object.fromEntries(CARDS[id].views.map((g) => [g.id, g.initial])),
-});
-
-/** Default layout ★: three big readouts first, then the four question cards. */
-export function defaultLayout(): Layout {
-  return {
-    version: 1,
-    cards: [
-      place('tempo', 0, 0, 4, 4),
-      place('key', 4, 0, 4, 4),
-      place('chord', 8, 0, 4, 4),
-      place('notes', 0, 4, 4, 5),
-      place('timing', 4, 4, 8, 5),
-      place('groove', 0, 9, 6, 5),
-      place('repeats', 6, 9, 6, 5),
-    ],
-  };
-}
-
-/** Keep a placement inside the card's declared size limits and the grid. */
-export function clampPlacement(p: CardPlacement, mod: CardModule): CardPlacement {
-  const w = Math.max(mod.min.w, Math.min(mod.max.w, p.w, COLUMNS));
-  const hgt = Math.max(mod.min.h, Math.min(mod.max.h, p.h));
-  return { ...p, w, h: hgt, x: Math.max(0, Math.min(COLUMNS - w, p.x)), y: Math.max(0, p.y) };
-}
+import {
+  addCard,
+  COLUMNS,
+  defaultLayout,
+  findCard,
+  missingCards,
+  moveBy,
+  moveTo,
+  removeCard,
+  resizeBy,
+  resizeTo,
+  setView,
+  startingLayout,
+  STARTING,
+  type CardPlacement,
+  type Layout,
+  type StartingId,
+} from './layout';
+import type { DashboardState, SavedLayout } from './store';
 
 interface Mounted {
-  placement: CardPlacement;
   mod: CardModule;
   frame: HTMLElement;
   body: CardBody;
   viewButtons: Map<string, HTMLButtonElement[]>;
 }
 
+/** Pointer travel before a press on a header or library item becomes a drag, so clicks stay clicks. */
+const DRAG_PX = 4;
+
+const cellText = (p: CardPlacement) => `column ${p.x + 1}, row ${p.y + 1}`;
+const sizeText = (p: CardPlacement) => `${p.w} columns by ${p.h} rows`;
+
 export class Dashboard {
+  /** The grid; its parent scrolls. */
   el = h('div', { id: 'dashboard', class: 'grid' });
-  private mounted: Mounted[] = [];
+  /** Announces moves, resizes, adds and removals for screen readers. */
+  live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite', id: 'dash-live' });
+  layout: Layout;
+  saved: SavedLayout[] = [];
+  /** Called after every committed change: persist it. */
+  onChange: (state: DashboardState) => void = () => {};
+  /** Called after every render: the library refreshes its list. */
+  onRender: () => void = () => {};
+  private mounted = new Map<string, Mounted>();
   private last: Snapshot | null = null;
   private env: CardEnv | null = null;
-  onLayoutChange: (layout: Layout) => void = () => {};
+  private hint = h('p', { id: 'card-keys', class: 'sr-only' }, 'Arrow keys move the card, Shift and arrow keys resize it.');
 
-  constructor(public layout: Layout) {
-    this.mount();
+  constructor(
+    layout: Layout = defaultLayout(),
+    private cards: Readonly<Record<string, CardModule>> = CARDS,
+  ) {
+    this.layout = layout;
+    this.render(layout, { reorder: true });
   }
 
-  private mount() {
-    this.el.replaceChildren();
-    this.mounted = [];
-    for (const raw of this.layout.cards) {
-      const mod = CARDS[raw.id];
-      if (!mod) continue;
-      const placement = clampPlacement(raw, mod);
-      const body = mod.create();
-      const titleId = `card-${mod.id}-title`;
-      const viewButtons = new Map<string, HTMLButtonElement[]>();
-      const switches = mod.views.map((g) => {
-        const btns = g.options.map(([value, label]) => {
-          const b = h('button', { class: 'seg', 'aria-pressed': String(placement.views[g.id] === value), 'data-value': value }, label);
-          b.addEventListener('click', () => this.setView(mod.id, g.id, value));
-          return b;
-        });
-        viewButtons.set(g.id, btns);
-        return h('div', { class: 'segs', role: 'group', 'aria-label': `${mod.title}: ${g.label}` }, ...btns);
-      });
-      const frame = h(
-        'section',
-        { class: 'card', id: `card-${mod.id}`, 'aria-labelledby': titleId, 'data-card': mod.id },
-        h('header', { class: 'card-head' }, h('h2', { id: titleId, title: mod.explain }, mod.title), h('div', { class: 'views' }, ...switches)),
-        body.el,
-      );
-      frame.style.gridColumn = `${placement.x + 1} / span ${placement.w}`;
-      frame.style.gridRow = `${placement.y + 1} / span ${placement.h}`;
-      this.el.append(frame);
-      this.mounted.push({ placement, mod, frame, body, viewButtons });
-    }
+  state = (): DashboardState => ({ layout: this.layout, saved: this.saved });
+
+  /** Card modules not on the dashboard, for the library. */
+  missing = (): CardModule[] => missingCards(this.layout, this.cards).map((c) => this.cards[c.id]);
+
+  /** Restore a stored dashboard without saving it again. */
+  restore(state: DashboardState) {
+    this.saved = state.saved;
+    this.layout = state.layout;
+    this.render(this.layout, { reorder: true });
+  }
+
+  private commit(layout: Layout, say?: string, focus?: string) {
+    this.layout = layout;
+    this.render(layout, { reorder: true, focus });
+    if (say) this.announce(say);
+    this.onChange(this.state());
+  }
+
+  announce(text: string) {
+    // Clear first, so the same sentence twice is read twice.
+    this.live.textContent = '';
+    setTimeout(() => (this.live.textContent = text), 30);
+  }
+
+  // ------------------------------------------------------------------ layout actions
+
+  add(id: string, at?: { x: number; y: number }) {
+    const layout = addCard(this.layout, id, at, this.cards);
+    const p = findCard(layout, id);
+    if (layout === this.layout || !p) return;
+    this.commit(layout, `${this.cards[id].title} added at ${cellText(p)}.`, id);
+  }
+
+  /** `keepFocus`: the keyboard was used, so focus moves on to a neighbouring card (a mouse click leaves the view still). */
+  remove(id: string, keepFocus = true) {
+    const mod = this.cards[id];
+    if (!mod || !findCard(this.layout, id)) return;
+    // Keep keyboard users in the grid: focus the next card, or the library when the grid is empty.
+    const order = this.layout.cards.map((c) => c.id);
+    const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1];
+    this.commit(removeCard(this.layout, id), `${mod.title} removed; it is back in the card library.`, keepFocus ? next : undefined);
+    if (keepFocus && !next) document.getElementById('library-toggle')?.focus();
+  }
+
+  applyStarting(id: StartingId) {
+    const start = STARTING.find((s) => s.id === id)!;
+    this.commit(startingLayout(id, this.layout, this.cards), `${start.label} layout.`);
+  }
+
+  saveAs(name: string): string | null {
+    const n = name.trim();
+    if (!n) return null;
+    const replaced = this.saved.some((s) => s.name === n);
+    const copy: Layout = JSON.parse(JSON.stringify(this.layout));
+    this.saved = [...this.saved.filter((s) => s.name !== n), { name: n, layout: copy }].sort((a, b) => a.name.localeCompare(b.name));
+    this.commit(this.layout, replaced ? `Layout “${n}” replaced.` : `Layout saved as “${n}”.`);
+    return n;
+  }
+
+  openSaved(name: string) {
+    const s = this.saved.find((x) => x.name === name);
+    if (s) this.commit(JSON.parse(JSON.stringify(s.layout)), `Layout “${name}”.`);
+  }
+
+  deleteSaved(name: string) {
+    if (!this.saved.some((s) => s.name === name)) return;
+    this.saved = this.saved.filter((s) => s.name !== name);
+    this.commit(this.layout, `Saved layout “${name}” deleted.`);
   }
 
   setView(cardId: string, group: string, value: string) {
-    const m = this.mounted.find((x) => x.mod.id === cardId);
-    if (!m) return;
-    m.placement.views[group] = value;
-    const raw = this.layout.cards.find((c) => c.id === cardId);
-    if (raw) raw.views[group] = value;
+    const m = this.mounted.get(cardId);
+    const layout = setView(this.layout, cardId, group, value, this.cards);
+    if (!m || layout === this.layout) return;
+    this.layout = layout;
+    const views = findCard(layout, cardId)!.views;
     for (const b of m.viewButtons.get(group) ?? []) b.setAttribute('aria-pressed', String(b.dataset.value === value));
-    if (this.last && this.env) m.body.update(this.last, m.placement.views, this.env);
-    this.onLayoutChange(this.layout);
+    if (this.last && this.env) m.body.update(this.last, views, this.env);
+    this.onChange(this.state());
   }
 
   update(snap: Snapshot, env: CardEnv) {
     this.last = snap;
     this.env = env;
-    for (const m of this.mounted) m.body.update(snap, m.placement.views, env);
+    for (const p of this.layout.cards) this.mounted.get(p.id)?.body.update(snap, p.views, env);
+  }
+
+  // ------------------------------------------------------------------ rendering
+
+  /**
+   * Show a layout: mount new cards, drop removed ones, place the rest. DOM order follows reading order (so Tab does)
+   * but only on commit; moving nodes during a drag would end the pointer capture.
+   */
+  private render(layout: Layout, opts: { reorder?: boolean; focus?: string; dragging?: string } = {}) {
+    const active = document.activeElement as HTMLElement | null;
+    const focusId = opts.focus ?? active?.closest<HTMLElement>('.card')?.dataset.card;
+    const focusWasFrame = !!opts.focus || active?.classList.contains('card');
+    for (const [id, m] of this.mounted)
+      if (!findCard(layout, id)) {
+        m.frame.remove();
+        this.mounted.delete(id);
+      }
+    for (const p of layout.cards) {
+      let m = this.mounted.get(p.id);
+      if (!m) {
+        const mod = this.cards[p.id];
+        if (!mod) continue;
+        m = this.mount(mod, p);
+        this.mounted.set(p.id, m);
+        this.el.append(m.frame);
+        if (this.last && this.env) m.body.update(this.last, p.views, this.env);
+      }
+      m.frame.style.gridColumn = `${p.x + 1} / span ${p.w}`;
+      m.frame.style.gridRow = `${p.y + 1} / span ${p.h}`;
+      m.frame.dataset.x = String(p.x);
+      m.frame.dataset.y = String(p.y);
+      m.frame.dataset.w = String(p.w);
+      m.frame.dataset.h = String(p.h);
+      m.frame.classList.toggle('dragging', opts.dragging === p.id);
+      for (const [group, btns] of m.viewButtons) for (const b of btns) b.setAttribute('aria-pressed', String(b.dataset.value === p.views[group]));
+    }
+    if (opts.reorder) {
+      const frames = layout.cards.map((p) => this.mounted.get(p.id)?.frame).filter((f): f is HTMLElement => !!f);
+      if (frames.some((f, i) => this.el.children[i + 1] !== f)) this.el.replaceChildren(this.hint, ...frames);
+      else if (this.el.firstChild !== this.hint) this.el.prepend(this.hint);
+      const target = focusId ? this.mounted.get(focusId) : undefined;
+      if (target && focusWasFrame && document.activeElement !== target.frame) {
+        // Keep the view still: scroll only as far as needed to show the focused card.
+        target.frame.focus({ preventScroll: true });
+        target.frame.scrollIntoView?.({ block: 'nearest' });
+      }
+    }
+    this.el.classList.toggle('empty', layout.cards.length === 0);
+    this.onRender();
+  }
+
+  private mount(mod: CardModule, p: CardPlacement): Mounted {
+    const body = mod.create();
+    const titleId = `card-${mod.id}-title`;
+    const viewButtons = new Map<string, HTMLButtonElement[]>();
+    const switches = mod.views.map((g) => {
+      const btns = g.options.map(([value, label]) => {
+        const b = h('button', { class: 'seg', 'aria-pressed': String(p.views[g.id] === value), 'data-value': value }, label);
+        b.addEventListener('click', () => this.setView(mod.id, g.id, value));
+        return b;
+      });
+      viewButtons.set(g.id, btns);
+      return h('div', { class: 'segs', role: 'group', 'aria-label': `${mod.title}: ${g.label}` }, ...btns);
+    });
+    const close = h('button', { class: 'card-close', 'aria-label': `Remove ${mod.title}`, title: 'Remove this card; it goes back to the card library' }, '×');
+    close.addEventListener('click', () => this.remove(mod.id, close.matches(':focus-visible')));
+    const head = h('header', { class: 'card-head', title: 'Drag to move' }, h('h2', { id: titleId, title: mod.explain }, mod.title), h('div', { class: 'views' }, ...switches), close);
+    const grip = h('div', { class: 'card-resize', 'aria-hidden': 'true', title: 'Drag to resize' });
+    const frame = h(
+      'section',
+      { class: 'card', id: `card-${mod.id}`, 'aria-labelledby': titleId, 'aria-describedby': 'card-keys', 'aria-roledescription': 'card', 'data-card': mod.id, tabindex: '0' },
+      head,
+      body.el,
+      grip,
+    );
+    head.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button, select, input, a')) return;
+      this.dragCard(e, mod.id, 'move');
+    });
+    grip.addEventListener('pointerdown', (e) => this.dragCard(e, mod.id, 'resize'));
+    frame.addEventListener('keydown', (e) => this.onCardKey(e, mod.id, frame));
+    return { mod, frame, body, viewButtons };
+  }
+
+  // ------------------------------------------------------------------ keyboard
+
+  private onCardKey(e: KeyboardEvent, id: string, frame: HTMLElement) {
+    // Arrows act only on the focused card itself; inside its buttons they keep their own meaning.
+    if (e.target !== frame || e.ctrlKey || e.metaKey || e.altKey) return;
+    const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const mod = this.cards[id];
+    if (e.shiftKey) {
+      const r = resizeBy(this.layout, id, d[0], d[1], this.cards);
+      const p = findCard(r.layout, id)!;
+      if (r.changed) this.commit(r.layout, `${mod.title} resized to ${sizeText(p)}.`, id);
+      else this.announce(`${mod.title} stays ${sizeText(p)}: that is its ${d[0] + d[1] > 0 ? 'largest' : 'smallest'} ${d[0] ? 'width' : 'height'} here.`);
+    } else {
+      const r = moveBy(this.layout, id, d[0], d[1], this.cards);
+      if (r.changed) this.commit(r.layout, `${mod.title} moved to ${cellText(findCard(r.layout, id)!)}.`, id);
+      else this.announce(`${mod.title} can't move further ${({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, string>)[e.key]}.`);
+    }
+  }
+
+  // ------------------------------------------------------------------ pointer
+
+  /** Grid geometry in pixels: cell pitch and where the grid starts on screen. */
+  private metrics() {
+    const r = this.el.getBoundingClientRect();
+    const cs = getComputedStyle(this.el);
+    const colGap = parseFloat(cs.columnGap) || 0;
+    const rowGap = parseFloat(cs.rowGap) || 0;
+    const row = parseFloat(cs.gridAutoRows) || 52;
+    const col = (r.width - colGap * (COLUMNS - 1)) / COLUMNS;
+    return { r, colStep: col + colGap, rowStep: row + rowGap };
+  }
+
+  /** The grid cell under a screen point, or null outside the grid's columns. */
+  cellAt(clientX: number, clientY: number): { x: number; y: number } | null {
+    const { r, colStep, rowStep } = this.metrics();
+    if (clientX < r.left || clientX > r.right || clientY < r.top - rowStep) return null;
+    return { x: Math.floor((clientX - r.left) / colStep), y: Math.max(0, Math.floor((clientY - r.top) / rowStep)) };
+  }
+
+  private dragCard(e: PointerEvent, id: string, kind: 'move' | 'resize') {
+    if (e.button !== 0) return;
+    const start = findCard(this.layout, id);
+    const m = this.mounted.get(id);
+    if (!start || !m) return;
+    const src = e.currentTarget as HTMLElement;
+    src.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    const base = this.layout;
+    const { colStep, rowStep } = this.metrics();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let preview: Layout = base;
+    let active = kind === 'resize';
+    if (active) m.frame.classList.add('resizing');
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0;
+      const dy = ev.clientY - y0;
+      if (!active && Math.hypot(dx, dy) < DRAG_PX) return;
+      active = true;
+      const cx = Math.round(dx / colStep);
+      const cy = Math.round(dy / rowStep);
+      preview = kind === 'move' ? moveTo(base, id, start.x + cx, start.y + cy, this.cards) : resizeTo(base, id, start.w + cx, start.h + cy, this.cards);
+      this.render(preview, { dragging: id });
+    };
+    const end = (ev: PointerEvent) => {
+      src.removeEventListener('pointermove', move);
+      src.removeEventListener('pointerup', end);
+      src.removeEventListener('pointercancel', end);
+      m.frame.classList.remove('resizing');
+      if (!active) return;
+      const p = findCard(preview, id)!;
+      const changed = p.x !== start.x || p.y !== start.y || p.w !== start.w || p.h !== start.h;
+      if (ev.type === 'pointercancel' || !changed) this.render(base, { reorder: true });
+      else this.commit(preview, kind === 'move' ? `${m.mod.title} moved to ${cellText(p)}.` : `${m.mod.title} resized to ${sizeText(p)}.`);
+    };
+    src.addEventListener('pointermove', move);
+    src.addEventListener('pointerup', end);
+    src.addEventListener('pointercancel', end);
+  }
+
+  /**
+   * Drag a card in from the library: while the pointer is over the grid the card appears where it would land and the
+   * others make room; released outside the grid nothing changes. Returns false when the press stayed a click.
+   */
+  dragFromLibrary(e: PointerEvent, id: string, src: HTMLElement, onEnd: (dragged: boolean) => void) {
+    if (e.button !== 0) return;
+    const mod = this.cards[id];
+    if (!mod) return;
+    src.setPointerCapture(e.pointerId);
+    const base = this.layout;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let active = false;
+    let preview: Layout | null = null;
+    const chip = h('div', { class: 'drag-chip', 'aria-hidden': 'true' }, mod.title);
+    const move = (ev: PointerEvent) => {
+      if (!active && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_PX) return;
+      if (!active) document.body.append(chip);
+      active = true;
+      chip.style.left = `${ev.clientX + 8}px`;
+      chip.style.top = `${ev.clientY + 8}px`;
+      const cell = this.cellAt(ev.clientX, ev.clientY);
+      const next = cell ? addCard(base, id, cell, this.cards) : null;
+      chip.hidden = !!next;
+      if (next !== preview) {
+        preview = next;
+        this.render(preview ?? base, { dragging: id });
+      }
+    };
+    const end = (ev: PointerEvent) => {
+      src.removeEventListener('pointermove', move);
+      src.removeEventListener('pointerup', end);
+      src.removeEventListener('pointercancel', end);
+      chip.remove();
+      if (active && preview && ev.type !== 'pointercancel') this.commit(preview, `${mod.title} added at ${cellText(findCard(preview, id)!)}.`, id);
+      else if (active) this.render(base, { reorder: true });
+      onEnd(active);
+    };
+    src.addEventListener('pointermove', move);
+    src.addEventListener('pointerup', end);
+    src.addEventListener('pointercancel', end);
   }
 }

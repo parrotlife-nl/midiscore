@@ -9,7 +9,9 @@ import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type
 import { DEMO, Inputs } from '../midi/inputs';
 import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
-import { Dashboard, defaultLayout } from './dashboard';
+import { Dashboard } from './dashboard';
+import { Library } from './library';
+import { loadDashboard, saveDashboard } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
 import { hasNotes, idleText, noNotesNotice } from './states';
 
@@ -54,7 +56,10 @@ export class App {
   snap: Snapshot = emptySnapshot();
   options: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null };
   floorMs = 0.1;
-  dashboard = new Dashboard(defaultLayout());
+  dashboard = new Dashboard();
+  library = new Library(this.dashboard);
+  /** Why the stored dashboard was not loaded (another storage version, unreadable, no storage). */
+  private layoutNotice: string | null = null;
   markers: Marker[] = [];
   file: OpenFile | null = null;
   /** What the shown session is: a live take, a file (opened or replayed), or nothing yet. */
@@ -107,7 +112,7 @@ export class App {
 
   init(root: HTMLElement) {
     const { app, bar, notice, main, handle, rollWrap, roll, status, file } = this.el;
-    main.append(this.dashboard.el);
+    main.append(h('div', { id: 'dash-scroll' }, this.dashboard.el), this.library.el, this.dashboard.live);
     rollWrap.append(roll);
     app.append(bar, notice, main, handle, rollWrap, status, file);
     root.append(app);
@@ -151,6 +156,22 @@ export class App {
     this.renderBar();
     this.renderStatus();
     void this.autoConnect();
+    void this.restoreDashboard();
+  }
+
+  /** Restore the stored layout, then save every change; saving starts only after loading, so it never overwrites it first. */
+  private async restoreDashboard() {
+    const { state, notice } = await loadDashboard();
+    if (state) this.dashboard.restore(state);
+    this.layoutNotice = notice ?? null;
+    let warned = false;
+    this.dashboard.onChange = (s) =>
+      void saveDashboard(s).catch(() => {
+        if (warned) return;
+        warned = true;
+        this.flash('The dashboard could not be saved in this browser; changes last until you close the page.', true);
+      });
+    this.renderBar();
   }
 
   /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
@@ -344,6 +365,21 @@ export class App {
             action('Try the demo sequencer', () => void this.tryDemo()),
             ' ',
             action('Open a MIDI file…', () => this.el.file.click()),
+          ),
+      });
+    if (this.layoutNotice)
+      parts.push({
+        key: 'layout',
+        node: () =>
+          h(
+            'p',
+            {},
+            this.layoutNotice!,
+            ' ',
+            action('Dismiss', () => {
+              this.layoutNotice = null;
+              this.renderNotice();
+            }),
           ),
       });
     const sig = parts.map((p) => p.key).join('|');

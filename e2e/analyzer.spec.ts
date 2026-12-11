@@ -57,3 +57,95 @@ test('opens a MIDI file, shows the whole-file result, and plays it through the a
   await page.keyboard.press(' ');
   await expect(page.locator('#status')).toContainText('Stopped.');
 });
+
+const card = (page: Page, id: string) => page.locator(`#card-${id}`);
+const place = (page: Page, id: string) =>
+  card(page, id).evaluate((el) => [el.dataset.x, el.dataset.y, el.dataset.w, el.dataset.h].map(Number));
+
+test.describe('dashboard', () => {
+  test('remove a card and add it back from the library', async ({ page }) => {
+    await page.goto('/analyzer/');
+    const library = page.getByRole('complementary', { name: 'Card library' });
+    await expect(library.getByText('Every card is on the dashboard')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove Which notes?' }).click();
+    await expect(card(page, 'notes')).toHaveCount(0);
+    await expect(page.locator('#dash-live')).toHaveText(/Which notes\? removed/);
+    const add = library.getByRole('button', { name: 'Add Which notes?' });
+    await expect(add).toBeVisible();
+    await add.click();
+    await expect(card(page, 'notes')).toBeVisible();
+    await expect(card(page, 'notes')).toBeFocused();
+    await expect(add).toHaveCount(0);
+  });
+
+  test('drag a card in from the library onto the grid', async ({ page }) => {
+    await page.goto('/analyzer/');
+    await page.getByRole('button', { name: 'Remove Tempo' }).click();
+    const item = page.getByRole('button', { name: 'Add Tempo' });
+    const target = await card(page, 'key').boundingBox();
+    await item.hover();
+    await page.mouse.down();
+    await page.mouse.move(target!.x + 10, target!.y + 10, { steps: 8 });
+    await page.mouse.up();
+    await expect(card(page, 'tempo')).toBeVisible();
+    expect((await place(page, 'tempo')).slice(0, 2)).toEqual([4, 0]);
+  });
+
+  test('move and resize a card with the keyboard; the layout is kept after a reload', async ({ page }) => {
+    await page.goto('/analyzer/');
+    await card(page, 'tempo').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#dash-live')).toHaveText('Tempo moved to column 2, row 1.');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect(page.locator('#dash-live')).toHaveText('Tempo resized to 3 columns by 4 rows.');
+    expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
+    await expect(card(page, 'tempo')).toBeFocused();
+    // The shared keys still work while a card has focus: R asks for an input, and the card stays put.
+    await page.keyboard.press('r');
+    await expect(page.locator('#status')).toContainText('Pick an input first');
+    expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
+    await card(page, 'chord').getByRole('button', { name: 'Numerals' }).click();
+    await page.getByRole('button', { name: 'Remove Which notes?' }).click();
+    await page.reload();
+    await expect(card(page, 'tempo')).toBeVisible();
+    expect(await place(page, 'tempo')).toEqual([1, 0, 3, 4]);
+    await expect(card(page, 'notes')).toHaveCount(0);
+    await expect(card(page, 'chord').getByRole('button', { name: 'Numerals' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('pick the Harmony layout, save it under a name and open it again', async ({ page }) => {
+    await page.goto('/analyzer/');
+    await page.getByRole('button', { name: 'Harmony' }).click();
+    await expect(page.locator('#dashboard .card')).toHaveCount(3);
+    for (const id of ['key', 'chord', 'notes']) await expect(card(page, id)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Tempo' })).toBeVisible();
+    await page.getByLabel('Layout name').fill('Keys only');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Reset ★' }).click();
+    await expect(page.locator('#dashboard .card')).toHaveCount(7);
+    await page.getByLabel('Saved layouts').selectOption('Keys only');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('#dashboard .card')).toHaveCount(3);
+  });
+
+  test('drag a header to move and the corner to resize', async ({ page }) => {
+    await page.goto('/analyzer/');
+    const head = card(page, 'tempo').locator('h2');
+    const tempo = await card(page, 'tempo').boundingBox();
+    const key = await card(page, 'key').boundingBox();
+    const hb = await head.boundingBox();
+    // Grab the header beside the title and drag it one card width to the right.
+    const [x, y] = [hb!.x + hb!.width + 6, hb!.y + hb!.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + key!.x - tempo!.x, y, { steps: 10 });
+    await page.mouse.up();
+    expect((await place(page, 'tempo')).slice(0, 2)).toEqual([4, 0]);
+    const grip = await card(page, 'tempo').locator('.card-resize').boundingBox();
+    await page.mouse.move(grip!.x + 8, grip!.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(grip!.x + 8 - 200, grip!.y + 8, { steps: 10 });
+    await page.mouse.up();
+    expect((await place(page, 'tempo'))[2]).toBe(3);
+  });
+});
