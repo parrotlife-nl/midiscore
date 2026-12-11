@@ -15,8 +15,8 @@
   },
   "additionalProperties": false,
   "anyOf": [
-    { "properties": { "kind": { "const": "timing-run" } }, "required": ["run"] },
-    { "properties": { "kind": { "const": "timing-comparison" } }, "required": ["runs"] }
+    { "properties": { "kind": { "const": "timing-run" }, "runs": { "enum": [], "description": "Not in a run file. An empty enum allows the key only when absent; the validator has no not." } }, "required": ["run"] },
+    { "properties": { "kind": { "const": "timing-comparison" }, "run": { "enum": [], "description": "Not in a comparison file (see runs above)." } }, "required": ["runs"] }
   ],
   "$defs": {
     "ms": { "type": "number", "description": "Milliseconds." },
