@@ -1,0 +1,50 @@
+/** Every .mtrun Timing writes matches profiles/schemas/mtrun.schema.json, the contract for other readers (Core spec §5.2). */
+import { describe, expect, test } from 'vitest';
+import { schemaProblems } from '@miditools/core';
+import { comparisonFile, runFile } from '../src/files';
+import type { Run } from '../src/types';
+import { CASES } from './cases/cases';
+
+const SCHEMA = 'mtrun.schema.json';
+
+async function caseRun(name: string, setupName = 'Direct'): Promise<Run> {
+  const o = await CASES.find((c) => c.name === name)!.run();
+  return {
+    id: `${name}-${setupName}`,
+    test: o.test,
+    settings: { length: 'default', bpm: 120 },
+    setupId: setupName,
+    setupName,
+    ports: { input: { id: 'in-1', name: 'Simulated loopback' }, output: { id: 'out-1', name: 'Simulated loopback' } },
+    browser: 'Chrome 140',
+    floor: { inputMs: 0.1, outputMs: 0.6 },
+    date: '2026-12-01T10:00:00.000Z',
+    durationMs: o.durationMs,
+    stoppedEarly: o.stoppedEarly,
+    hiddenDuringRun: false,
+    raw: o.raw,
+    result: o.result,
+    judgement: o.judgement,
+  };
+}
+
+describe('mtrun.schema.json', () => {
+  test('a run file of every simulated case matches', async () => {
+    for (const c of CASES) expect(schemaProblems(runFile(await caseRun(c.name)), SCHEMA), c.name).toEqual([]);
+  });
+
+  test('a comparison matches', async () => {
+    const file = comparisonFile([await caseRun('loopback-2ms'), await caseRun('loopback-7ms-heavy-tail', 'Hub')]);
+    expect(schemaProblems(file, SCHEMA)).toEqual([]);
+  });
+
+  test('damaged or foreign files do not match', async () => {
+    const run = await caseRun('loopback-2ms');
+    const ok = runFile(run);
+    expect(schemaProblems({ ...ok, schemaVersion: 2 }, SCHEMA)).not.toEqual([]);
+    expect(schemaProblems({ ...ok, kind: 'score-project' }, SCHEMA)).not.toEqual([]);
+    expect(schemaProblems({ ...ok, run: undefined }, SCHEMA)).not.toEqual([]);
+    expect(schemaProblems({ ...ok, run: { ...run, raw: { kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 } } }, SCHEMA)).not.toEqual([]);
+    expect(schemaProblems({ ...comparisonFile([run, run]), runs: [run] }, SCHEMA)).not.toEqual([]);
+  });
+});
