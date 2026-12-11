@@ -12,6 +12,8 @@ import { STARTERS } from '../recipes/starters';
 import { loadRecipes, saveRecipes } from '../recipes/store';
 import { zipFiles } from '../recipes/zip';
 import { stepOptions, type Condition, type Options, type Recipe, type Step } from '../types';
+import { stepDevices } from '../devices';
+import { devices } from './device';
 import { optionForm } from './forms';
 
 /** What the recipe UI needs from the page. */
@@ -165,11 +167,12 @@ export class RecipeUI {
   }
 
   /** Opens the recipe as history steps on the current file, so each can be checked before export. */
-  private runOnFile() {
+  private async runOnFile() {
     const c = this.host.cur;
     if (!c || !this.draft) return;
     try {
       const r = bindVariables(this.draft, this.vars);
+      await devices.cache.ensure(stepDevices(r.steps));
       for (const s of r.steps) c.history.push(s);
       this.host.centre = 'file';
       this.host.flash(`“${r.name}” added as ${r.steps.length} step(s) to ${c.name}`);
@@ -322,7 +325,8 @@ export class RecipeUI {
     const vs = variables(r);
     if (!vs.length) return null;
     const specs = vs.map((v) => ({ ...v.spec, key: varKey(v), label: v.label }));
-    for (const v of vs) if (this.vars[varKey(v)] === undefined) this.vars[varKey(v)] = getOp(r.steps[v.step].op)?.defaults[v.key];
+    for (const v of vs)
+      if (this.vars[varKey(v)] === undefined) this.vars[varKey(v)] = v.spec.type === 'device' && devices.target ? devices.target : getOp(r.steps[v.step].op)?.defaults[v.key];
     return h('section', { class: 'vars', 'aria-label': 'Asked when it runs' }, h('h3', {}, 'Asked when it runs'), optionForm(specs, this.vars, (vals) => (this.vars = vals)));
   }
 
@@ -338,7 +342,7 @@ export class RecipeUI {
         h('span', { class: 'lbl' }, starter ? 'Built-in starter: changes are saved as your own recipe.' : this.dirty ? 'Changed, not saved' : 'Saved in this browser')),
       h('input', { type: 'text', 'aria-label': 'Description', placeholder: 'Short description', value: d.description ?? '', oninput: (e: Event) => { d.description = (e.target as HTMLInputElement).value || undefined; this.dirty = true; } }),
       h('div', { class: 'row actions' },
-        h('button', { class: 'btn primary', disabled: !cur || !d.steps.length, title: cur ? `Add the steps to ${cur.name}'s history` : 'Open a file first', onclick: () => this.runOnFile() }, cur ? `Run on ${cur.name}` : 'Run on this file'),
+        h('button', { class: 'btn primary', disabled: !cur || !d.steps.length, title: cur ? `Add the steps to ${cur.name}'s history` : 'Open a file first', onclick: () => void this.runOnFile() }, cur ? `Run on ${cur.name}` : 'Run on this file'),
         h('button', { class: 'btn', onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Run on many files…'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => this.saveDraft() }, starter ? 'Save as my recipe' : 'Save'),

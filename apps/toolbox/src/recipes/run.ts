@@ -6,7 +6,7 @@ import { channelsOf, pairNotes, trackName } from '../notes';
 import { getOp, runStep } from '../ops';
 import { readMidi } from '../smf/read';
 import { writeMidi } from '../smf/write';
-import type { NamedFile, Recipe } from '../types';
+import type { NamedFile, OpContext, Recipe } from '../types';
 import { DEFAULT_NAMING, outputName, variables } from './recipe';
 
 export interface StepReport {
@@ -43,14 +43,14 @@ function nameOutputs(input: string, outs: NamedFile[], recipe: Recipe, taken: Se
  * Runs every step on one file. `taken` holds the lower-case output names already used (a batch shares one), so a
  * file run alone and the same file in a batch get the same outputs unless their names collide.
  */
-export function runRecipe(input: NamedFile, recipe: Recipe, taken = new Set<string>()): RecipeRun {
+export function runRecipe(input: NamedFile, recipe: Recipe, taken = new Set<string>(), ctx?: OpContext): RecipeRun {
   const asked = variables(recipe);
   if (asked.length) return { outputs: [], steps: [], error: `Give a value for ${asked.map((v) => v.label).join(', ')} first.` };
   let files = [input];
   const steps: StepReport[] = [];
   for (const [i, step] of recipe.steps.entries()) {
     try {
-      const r = runStep(files, step);
+      const r = runStep(files, step, ctx);
       const skipped = step.off ? 'switched off' : r.changed === 0 && /^Skipped: /.test(r.summary) ? r.summary.slice(9) : undefined;
       steps.push({ op: step.op, summary: r.summary, changed: r.changed, warnings: r.warnings, ...(skipped ? { skipped } : {}) });
       files = r.outputs;
@@ -89,6 +89,8 @@ export interface BatchOptions {
   /** Dry run: everything but writing the output bytes. */
   dry?: boolean;
   onProgress?: (done: number, total: number, name: string) => void;
+  /** Device profiles the recipe names, loaded beforehand. */
+  ctx?: OpContext;
 }
 
 const baseName = (n: string) => n.replace(/\.midi?$/i, '');
@@ -110,7 +112,7 @@ export function runBatch(files: BatchInput[], recipe: Recipe, opts: BatchOptions
       reports.push({ name: f.name, ok: false, notesBefore: 0, outputs: [], warnings, steps: [], error: `Could not open: ${(e as Error).message}` });
       return;
     }
-    const r = runRecipe(input, recipe, taken);
+    const r = runRecipe(input, recipe, taken, opts.ctx);
     reports.push({
       name: f.name,
       ok: !r.error,
@@ -125,4 +127,4 @@ export function runBatch(files: BatchInput[], recipe: Recipe, opts: BatchOptions
   return reports;
 }
 
-export const dryRun = (files: BatchInput[], recipe: Recipe, onProgress?: BatchOptions['onProgress']) => runBatch(files, recipe, { dry: true, onProgress });
+export const dryRun = (files: BatchInput[], recipe: Recipe, onProgress?: BatchOptions['onProgress'], ctx?: OpContext) => runBatch(files, recipe, { dry: true, onProgress, ctx });

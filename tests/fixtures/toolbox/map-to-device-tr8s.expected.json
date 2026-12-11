@@ -1,0 +1,21 @@
+{
+  "case": "map-to-device-tr8s",
+  "description": "General MIDI drums to the TR-8S: shared sounds keep their notes, the electric snare (40) goes to the snare by the table change, the tambourine (54) has no TR-8S sound and stays, warned; the bass is not a drum track.",
+  "source": "generated",
+  "expect": {
+    "op": "mapToDevice",
+    "options": {
+      "device": "tr8s",
+      "from": "gm",
+      "overrides": "40=38"
+    },
+    "notes_total": 6,
+    "notes_out": 6,
+    "changed": {
+      "min": 1
+    },
+    "warnings": [
+      "No sound on the TR-8S for 54 Tambourine: left as it was."
+    ]
+  }
+}

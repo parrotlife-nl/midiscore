@@ -3,7 +3,7 @@
  * recomputed from the original, so switching a step off or removing one replays everything after it.
  */
 import { runAnyStep } from './edit';
-import type { NamedFile, OpResult, Step } from './types';
+import type { NamedFile, OpContext, OpResult, Step } from './types';
 
 export interface HistoryResult {
   outputs: NamedFile[];
@@ -20,7 +20,8 @@ export class History {
   /** cache[i]: the outputs after the first i+1 steps, valid while the key (those steps as JSON) matches. */
   private cache: { key: string; outputs: NamedFile[]; result: OpResult }[] = [];
 
-  constructor(original: NamedFile) {
+  /** Device profiles for steps that name one; a step that failed for want of one is not cached, so it reruns. */
+  constructor(original: NamedFile, readonly ctx?: OpContext) {
     this.original = original;
   }
 
@@ -88,7 +89,7 @@ export class History {
       }
       this.cache.length = i;
       try {
-        const r = runAnyStep(files, steps[i]);
+        const r = runAnyStep(files, steps[i], this.ctx);
         this.cache[i] = { key, outputs: r.outputs, result: r };
         files = r.outputs;
         perStep.push(r);
