@@ -36,7 +36,7 @@ Loaded on demand when Toolbox writes a ZIP file.
 | Package | Licence | Copyright |
 |---|---|---|
 | jszip 3.10.2 | MIT OR GPL-3.0-or-later, used under MIT | Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso |
-| pako 2.2.0 | MIT AND Zlib | Vitaly Puzrin and Andrei Tuputcyn; zlib by Jean-loup Gailly and Mark Adler |
+| pako 1.0.11 (jszip's own copy) | MIT AND Zlib | Vitaly Puzrin and Andrei Tuputcyn; zlib by Jean-loup Gailly and Mark Adler |
 | lie 3.3.0 | MIT | Calvin Metcalf, Jordan Harband |
 | immediate 3.0.6 | MIT | Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier |
 | setimmediate 1.0.5 | MIT | Barnesandnoble.com, llc, Donavon West, and Domenic Denicola |
