@@ -31,6 +31,7 @@ import {
 import {
   SCHEMA_VERSION,
   newId,
+  type ClefName,
   type DrumMapEntry,
   type Event,
   type MeasureInfo,
@@ -105,7 +106,7 @@ export function transcribe(
 
   // ---- per channel: onsets and lengths
   const visible = channelsSeen.filter((ch) => chanCfg(ch).visible);
-  const perCh = new Map<number, { onsets: Onset[]; beats: BeatGrid[] }>();
+  const perCh = new Map<number, { onsets: Onset[]; staves: Onset[][]; beats: BeatGrid[] }>();
   for (const ch of visible) {
     const cfg = chanCfg(ch);
     const notes = all.filter((n) => n.ch === ch);
@@ -123,43 +124,49 @@ export function transcribe(
       } else list.push(o);
       byAt.set(q[i], list);
     });
-    const onsets: Onset[] = [...byAt.entries()]
+    const chords: Onset[] = [...byAt.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([at, ns]) => ({ at, notes: ns.sort((a, b) => a.pitch - b.pitch), L: 0, gap: 0, held: 0, stacc: false, marks: [] }));
-    for (let i = 0; i < onsets.length; i++) {
-      const o = onsets[i];
-      const next = i + 1 < onsets.length ? onsets[i + 1].at : Infinity;
-      const bar = bars[barAt(bars, o.at)];
-      const barEnd = bar.start + bar.length;
-      const G = Math.min(next, barEnd) - o.at;
-      const held = Math.max(...o.notes.map((n) => n.off - n.on));
-      const g = GRID_TICKS[beatAt(beats, o.at).grid];
-      o.gap = G;
-      o.held = held;
-      if (cfg.drum) {
-        o.L = G > 960 ? 480 : G;
-        continue;
-      }
-      const B = beatTicks(bar.meter);
-      if (held >= G - g / 2) {
-        if (next <= barEnd) o.L = next - o.at;
-        else {
-          const endQ = snapToGrid(beats, o.at + held);
-          const Lq = Math.max(g, endQ - o.at);
-          o.L = Lq >= next - o.at - 120 ? next - o.at : Math.max(G, Lq);
-          if (!Number.isFinite(o.L)) o.L = Math.max(G, Lq);
+    const lengths = (onsets: Onset[]) => {
+      for (let i = 0; i < onsets.length; i++) {
+        const o = onsets[i];
+        const next = i + 1 < onsets.length ? onsets[i + 1].at : Infinity;
+        const bar = bars[barAt(bars, o.at)];
+        const barEnd = bar.start + bar.length;
+        const G = Math.min(next, barEnd) - o.at;
+        const held = Math.max(...o.notes.map((n) => n.off - n.on));
+        const g = GRID_TICKS[beatAt(beats, o.at).grid];
+        o.gap = G;
+        o.held = held;
+        if (cfg.drum) {
+          o.L = G > 960 ? 480 : G;
+          continue;
         }
-      } else if (G <= B && held >= settings.fillRatio * G) {
-        o.L = G;
-        o.stacc = held < settings.staccatoRatio * G && G >= 240;
-      } else if (G > B && held >= settings.staccatoRatio * G) {
-        o.L = G;
-      } else {
-        const endQ = snapToGrid(beats, o.at + held);
-        o.L = Math.min(G, Math.max(g, endQ - o.at));
+        const B = beatTicks(bar.meter);
+        if (held >= G - g / 2) {
+          if (next <= barEnd) o.L = next - o.at;
+          else {
+            const endQ = snapToGrid(beats, o.at + held);
+            const Lq = Math.max(g, endQ - o.at);
+            o.L = Lq >= next - o.at - 120 ? next - o.at : Math.max(G, Lq);
+            if (!Number.isFinite(o.L)) o.L = Math.max(G, Lq);
+          }
+        } else if (G <= B && held >= settings.fillRatio * G) {
+          o.L = G;
+          o.stacc = held < settings.staccatoRatio * G && G >= 240;
+        } else if (G > B && held >= settings.staccatoRatio * G) {
+          o.L = G;
+        } else {
+          const endQ = snapToGrid(beats, o.at + held);
+          o.L = Math.min(G, Math.max(g, endQ - o.at));
+        }
       }
-    }
-    perCh.set(ch, { onsets, beats });
+    };
+    // A grand staff splits before the length rule, so a held note in one hand is not cut by the other hand's onset.
+    const staves = !cfg.drum && cfg.grandStaff ? splitHands(chords) : [chords];
+    staves.forEach(lengths);
+    const onsets = staves.flat().sort((a, b) => a.at - b.at);
+    perCh.set(ch, { onsets, staves, beats });
   }
 
   // ---- trim bars after the last sounding note
@@ -190,11 +197,11 @@ export function transcribe(
   const chordNotes: SoundingNote[] = [];
   for (const ch of order) {
     const cfg = chanCfg(ch);
-    const { onsets, beats } = perCh.get(ch)!;
-    const part = buildPart(ch, cfg, onsets, beats, bars, key, settings);
+    const { onsets, staves, beats } = perCh.get(ch)!;
+    const part = buildPart(ch, cfg, onsets, staves, beats, bars, key, settings);
     parts.push(part);
     const pitches = onsets.flatMap((o) => o.notes.map((n) => n.pitch));
-    if (!cfg.drum && suggestGrandStaff(pitches)) grandStaff.push(ch);
+    if (!cfg.drum && !cfg.grandStaff && suggestGrandStaff(pitches)) grandStaff.push(ch);
     if (!cfg.drum && cfg.useForChords) {
       for (const o of onsets) {
         const bar = bars[barAt(bars, o.at)];
@@ -273,6 +280,33 @@ function median(xs: number[]): number {
   return s[Math.floor(s.length / 2)];
 }
 
+/** Split point of a grand staff: middle C goes to the upper staff. */
+export const GRAND_STAFF_SPLIT = 60;
+/** Widest chord (semitones) one hand plays, kept on one staff when it straddles the split. */
+const HAND_SPAN = 12;
+
+/**
+ * Grand staff (proposal §6.9): notes from middle C up go to the upper staff, lower notes to the lower staff. A chord
+ * that straddles middle C but fits one hand stays together, on the staff of its average pitch.
+ */
+function splitHands(chords: Onset[]): [Onset[], Onset[]] {
+  const upper: Onset[] = [];
+  const lower: Onset[] = [];
+  const add = (list: Onset[], o: Onset, notes: ONote[]) => notes.length && list.push({ ...o, notes, marks: [] });
+  for (const o of chords) {
+    const lo = o.notes[0].pitch;
+    const hi = o.notes[o.notes.length - 1].pitch;
+    if (lo < GRAND_STAFF_SPLIT && hi >= GRAND_STAFF_SPLIT && hi - lo <= HAND_SPAN) {
+      const mean = o.notes.reduce((sum, n) => sum + n.pitch, 0) / o.notes.length;
+      add(mean >= GRAND_STAFF_SPLIT ? upper : lower, o, o.notes);
+      continue;
+    }
+    add(upper, o, o.notes.filter((n) => n.pitch >= GRAND_STAFF_SPLIT));
+    add(lower, o, o.notes.filter((n) => n.pitch < GRAND_STAFF_SPLIT));
+  }
+  return [upper, lower];
+}
+
 function drumSpelling(pos: number) {
   const idx = 2 + pos; // bottom line = E4
   return { step: 'CDEFGAB'[((idx % 7) + 7) % 7], alter: 0, octave: 4 + Math.floor(idx / 7) };
@@ -282,6 +316,7 @@ function buildPart(
   ch: number,
   cfg: ChannelSettings,
   onsets: Onset[],
+  staffOnsets: Onset[][],
   beats: BeatGrid[],
   bars: Bar[],
   key: KeySig,
@@ -303,97 +338,127 @@ function buildPart(
     if (drum && o.notes.some((n) => n.drum?.open)) o.marks.push('open');
   });
 
-  // ---- spelling direction per note: only a stepwise line (up to a whole tone) decides G♯→A versus A♭→G; after a
-  // leap the key's default spelling is used.
-  const dirOf = (i: number, p: number) => {
-    const nx = onsets[i + 1]?.notes;
-    if (nx?.length) {
-      const near = nx.reduce((b, n) => (Math.abs(n.pitch - p) < Math.abs(b - p) ? n.pitch : b), nx[0].pitch);
-      if (near !== p && Math.abs(near - p) <= 2) return Math.sign(near - p);
-    }
-    const pv = onsets[i - 1]?.notes;
-    if (pv?.length) {
-      const near = pv.reduce((b, n) => (Math.abs(n.pitch - p) < Math.abs(b - p) ? n.pitch : b), pv[0].pitch);
-      if (near !== p && Math.abs(near - p) <= 2) return Math.sign(p - near);
-    }
-    return 0;
-  };
-
-  const measures: StaffMeasure[] = bars.map(() => ({ voices: [{ events: [] }] }));
-  type Seg = { start: number; end: number; onset: number; first: boolean; tieOut: boolean };
-  const segs: Seg[][] = bars.map(() => []);
-  onsets.forEach((o, oi) => {
-    let s = o.at;
-    const e = o.at + o.L;
-    while (s < e) {
-      const bi = barAt(bars, s);
-      const bar = bars[bi];
-      const bEnd = bar.start + bar.length;
-      const segEnd = Math.min(e, bEnd);
-      segs[bi].push({ start: s - bar.start, end: segEnd - bar.start, onset: oi, first: s === o.at, tieOut: segEnd < e && !drum });
-      if (drum) break;
-      s = segEnd;
-    }
-  });
-
-  const mkNotes = (o: Onset, oi: number): Note[] =>
-    o.notes.map((n) => {
-      if (drum) {
-        const d = n.drum ?? FALLBACK_DRUM;
-        return {
-          id: newId('m'),
-          pitch: n.pitch,
-          vel: n.vel,
-          spelling: drumSpelling(d.position),
-          head: d.head,
-          ghost: cfg.articulations && n.vel < settings.ghostBelow ? true : undefined,
-        };
+  /** One staff's bars from its onsets (a grand staff has one onset list per hand). */
+  const buildStaff = (onsets: Onset[]): StaffMeasure[] => {
+    // ---- spelling direction per note: only a stepwise line (up to a whole tone) decides G♯→A versus A♭→G; after a
+    // leap the key's default spelling is used.
+    const dirOf = (i: number, p: number) => {
+      const nx = onsets[i + 1]?.notes;
+      if (nx?.length) {
+        const near = nx.reduce((b, n) => (Math.abs(n.pitch - p) < Math.abs(b - p) ? n.pitch : b), nx[0].pitch);
+        if (near !== p && Math.abs(near - p) <= 2) return Math.sign(near - p);
       }
-      return { id: newId('m'), pitch: n.pitch, vel: n.vel, spelling: spell(n.pitch, key, dirOf(oi, n.pitch)) };
+      const pv = onsets[i - 1]?.notes;
+      if (pv?.length) {
+        const near = pv.reduce((b, n) => (Math.abs(n.pitch - p) < Math.abs(b - p) ? n.pitch : b), pv[0].pitch);
+        if (near !== p && Math.abs(near - p) <= 2) return Math.sign(p - near);
+      }
+      return 0;
+    };
+
+    const measures: StaffMeasure[] = bars.map(() => ({ voices: [{ events: [] }] }));
+    type Seg = { start: number; end: number; onset: number; first: boolean; tieOut: boolean };
+    const segs: Seg[][] = bars.map(() => []);
+    onsets.forEach((o, oi) => {
+      let s = o.at;
+      const e = o.at + o.L;
+      while (s < e) {
+        const bi = barAt(bars, s);
+        const bar = bars[bi];
+        const bEnd = bar.start + bar.length;
+        const segEnd = Math.min(e, bEnd);
+        segs[bi].push({ start: s - bar.start, end: segEnd - bar.start, onset: oi, first: s === o.at, tieOut: segEnd < e && !drum });
+        if (drum) break;
+        s = segEnd;
+      }
     });
 
-  bars.forEach((bar, bi) => {
-    const ctx = barContext(bar.meter, bar.length, bar.start, beats);
-    const evs: Event[] = measures[bi].voices[0].events;
-    const list = segs[bi].sort((a, b) => a.start - b.start);
-    if (!list.length) {
-      evs.push({ id: newId('r'), kind: 'rest', at: { n: 0, d: 1 }, dur: { base: 1, dots: 0 }, marks: [], measureRest: true });
-      return;
-    }
-    const pushRests = (a: number, b: number) => {
-      for (const p of splitSpan(ctx, a, b, 'rest')) evs.push({ id: newId('r'), kind: 'rest', at: ticksToFrac(p.at), dur: p.dur, marks: [] });
-    };
-    let p = 0;
-    let carryNotes: Note[] | null = null;
-    for (const sg of list) {
-      if (sg.start > p) pushRests(p, sg.start);
-      const o = onsets[sg.onset];
-      const pieces = splitSpan(ctx, sg.start, sg.end, 'note', drum);
-      const use = drum ? pieces.slice(0, 1) : pieces;
-      const base: Note[] = sg.first ? mkNotes(o, sg.onset) : (carryNotes ?? mkNotes(o, sg.onset));
-      use.forEach((pc, k) => {
-        const last = k === use.length - 1;
-        const notes = base.map((n) => ({ ...n, id: k === 0 && sg.first ? n.id : newId('m'), tieToNext: drum ? undefined : last ? sg.tieOut || undefined : true }));
-        const ev: Event = {
-          id: newId('n'),
-          kind: 'note',
-          at: ticksToFrac(pc.at),
-          dur: pc.dur,
-          marks: sg.first && k === 0 ? [...o.marks] : [],
-          notes,
-          source: sg.first && k === 0 ? { tOn: o.notes[0].raw.tOn, tOff: o.notes[0].raw.tOff } : undefined,
-        };
-        evs.push(ev);
-        if (sg.first && k === 0) o.firstEventId = ev.id;
-        o.lastEventId = ev.id;
+    const mkNotes = (o: Onset, oi: number): Note[] =>
+      o.notes.map((n) => {
+        if (drum) {
+          const d = n.drum ?? FALLBACK_DRUM;
+          return {
+            id: newId('m'),
+            pitch: n.pitch,
+            vel: n.vel,
+            spelling: drumSpelling(d.position),
+            head: d.head,
+            ghost: cfg.articulations && n.vel < settings.ghostBelow ? true : undefined,
+          };
+        }
+        return { id: newId('m'), pitch: n.pitch, vel: n.vel, spelling: spell(n.pitch, key, dirOf(oi, n.pitch)) };
       });
-      carryNotes = base;
-      const used = drum ? use[0].at + use[0].len : sg.end;
-      if (drum && used < sg.end) pushRests(used, sg.end);
-      p = sg.end;
+
+    bars.forEach((bar, bi) => {
+      const ctx = barContext(bar.meter, bar.length, bar.start, beats);
+      const evs: Event[] = measures[bi].voices[0].events;
+      const list = segs[bi].sort((a, b) => a.start - b.start);
+      if (!list.length) {
+        evs.push({ id: newId('r'), kind: 'rest', at: { n: 0, d: 1 }, dur: { base: 1, dots: 0 }, marks: [], measureRest: true });
+        return;
+      }
+      const pushRests = (a: number, b: number) => {
+        for (const p of splitSpan(ctx, a, b, 'rest')) evs.push({ id: newId('r'), kind: 'rest', at: ticksToFrac(p.at), dur: p.dur, marks: [] });
+      };
+      let p = 0;
+      let carryNotes: Note[] | null = null;
+      for (const sg of list) {
+        if (sg.start > p) pushRests(p, sg.start);
+        const o = onsets[sg.onset];
+        const pieces = splitSpan(ctx, sg.start, sg.end, 'note', drum);
+        const use = drum ? pieces.slice(0, 1) : pieces;
+        const base: Note[] = sg.first ? mkNotes(o, sg.onset) : (carryNotes ?? mkNotes(o, sg.onset));
+        use.forEach((pc, k) => {
+          const last = k === use.length - 1;
+          const notes = base.map((n) => ({ ...n, id: k === 0 && sg.first ? n.id : newId('m'), tieToNext: drum ? undefined : last ? sg.tieOut || undefined : true }));
+          const ev: Event = {
+            id: newId('n'),
+            kind: 'note',
+            at: ticksToFrac(pc.at),
+            dur: pc.dur,
+            marks: sg.first && k === 0 ? [...o.marks] : [],
+            notes,
+            source: sg.first && k === 0 ? { tOn: o.notes[0].raw.tOn, tOff: o.notes[0].raw.tOff } : undefined,
+          };
+          evs.push(ev);
+          if (sg.first && k === 0) o.firstEventId = ev.id;
+          o.lastEventId = ev.id;
+        });
+        carryNotes = base;
+        const used = drum ? use[0].at + use[0].len : sg.end;
+        if (drum && used < sg.end) pushRests(used, sg.end);
+        p = sg.end;
+      }
+      if (p < bar.length) pushRests(p, bar.length);
+    });
+
+    // ---- slurs: consecutive overlapping notes (§6.10)
+    if (!drum && cfg.articulations) {
+      let runStart = -1;
+      for (let i = 0; i + 1 < onsets.length; i++) {
+        const overlap = Math.max(...onsets[i].notes.map((n) => n.off)) > onsets[i + 1].notes[0].on + 10 && onsets[i].notes.length === 1;
+        if (overlap && runStart < 0) runStart = i;
+        if ((!overlap || i + 2 === onsets.length) && runStart >= 0) {
+          const end = overlap ? i + 1 : i;
+          if (end > runStart) {
+            const sid = newId('s');
+            const all = measures.flatMap((m) => m.voices[0].events);
+            const a = all.find((e) => e.id === onsets[runStart].firstEventId);
+            const b = all.find((e) => e.id === onsets[end].lastEventId);
+            if (a && b && a !== b) {
+              (a.slurs ??= []).push(`s:${sid}`);
+              (b.slurs ??= []).push(`e:${sid}`);
+            }
+          }
+          runStart = -1;
+        }
+      }
     }
-    if (p < bar.length) pushRests(p, bar.length);
-  });
+    return measures;
+  };
+  const staves = staffOnsets.map(buildStaff);
+  // Dynamics and hairpins describe the whole part, so they go on its first staff.
+  const measures = staves[0];
 
   // ---- dynamics (§6.10): per bar median velocity → level; mark changes lasting ≥ 2 bars
   if (cfg.dynamics) {
@@ -463,31 +528,8 @@ function buildPart(
     }
   }
 
-  // ---- slurs: consecutive overlapping notes (§6.10)
-  if (!drum && cfg.articulations) {
-    let runStart = -1;
-    for (let i = 0; i + 1 < onsets.length; i++) {
-      const overlap = Math.max(...onsets[i].notes.map((n) => n.off)) > onsets[i + 1].notes[0].on + 10 && onsets[i].notes.length === 1;
-      if (overlap && runStart < 0) runStart = i;
-      if ((!overlap || i + 2 === onsets.length) && runStart >= 0) {
-        const end = overlap ? i + 1 : i;
-        if (end > runStart) {
-          const sid = newId('s');
-          const all = measures.flatMap((m) => m.voices[0].events);
-          const a = all.find((e) => e.id === onsets[runStart].firstEventId);
-          const b = all.find((e) => e.id === onsets[end].lastEventId);
-          if (a && b && a !== b) {
-            (a.slurs ??= []).push(`s:${sid}`);
-            (b.slurs ??= []).push(`e:${sid}`);
-          }
-        }
-        runStart = -1;
-      }
-    }
-  }
-
   const pitches = onsets.flatMap((o) => o.notes.map((n) => n.pitch));
-  const clef = drum ? 'perc' : cfg.clef ?? chooseClef(pitches);
+  const clefs: ClefName[] = drum ? ['perc'] : staves.length === 2 ? ['treble', 'bass'] : [cfg.clef ?? chooseClef(pitches)];
   return {
     id: `p${ch + 1}`,
     name: cfg.name,
@@ -495,7 +537,7 @@ function buildPart(
     channel: ch,
     drum,
     drumMap: drum ? cfg.drumMap : undefined,
-    staves: [{ id: `p${ch + 1}s1`, clefs: [{ measure: 0, at: { n: 0, d: 1 }, clef }], measures }],
+    staves: staves.map((measures, i) => ({ id: `p${ch + 1}s${i + 1}`, clefs: [{ measure: 0, at: { n: 0, d: 1 }, clef: clefs[i] }], measures })),
   };
 }
 

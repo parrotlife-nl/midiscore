@@ -2,6 +2,7 @@
 import { h, select } from '@miditools/ui';
 import { EVENT_KINDS } from '../ops';
 import type { OptionSpec, Options } from '../types';
+import { devices } from './device';
 
 let uid = 0;
 
@@ -35,6 +36,13 @@ export function optionForm(specs: OptionSpec[], values: Options, onChange: (v: O
     }
     let input: HTMLElement;
     if (s.type === 'select') input = select(s.choices, String(cur ?? s.choices[0]?.[0] ?? ''), (x) => set(s.key, x), { id });
+    else if (s.type === 'device') {
+      // Device profiles from the published index; a value not in it (still loading, or from a shared recipe) stays shown.
+      const choices: [string, string][] = [...(s.none !== undefined ? [['', s.none] as [string, string]] : []), ...devices.choices()];
+      const val = String(cur ?? '');
+      if (!choices.some(([c]) => c === val)) choices.push([val, val === '?' ? 'Asked when it runs' : val]);
+      input = select(choices, val, (x) => set(s.key, x), { id });
+    }
     else if (s.type === 'number')
       input = h('input', {
         type: 'number', id, value: String(cur ?? 0), min: s.min, max: s.max, step: s.step ?? 'any',

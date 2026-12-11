@@ -1,6 +1,6 @@
 /** The operation library and the runner of one step (switch, condition, scope and option checks). */
 import { channelsOf, fileLength, isDrumTrack } from '../notes';
-import { stepOptions, type Condition, type NamedFile, type OpResult, type Operation, type Options, type Scope, type Step } from '../types';
+import { stepOptions, type Condition, type NamedFile, type OpContext, type OpResult, type Operation, type Options, type Scope, type Step } from '../types';
 import { EVENT_KINDS, changeChannel, moveTempoMap, removeEmptyTracks, removeEvents } from './channels';
 import { fixOverlaps, fixStuckNotes, removeDuplicates, transpose, velocity } from './notes';
 import { convertType, merge, splitPerChannel, splitPerTrack } from './structure';
@@ -10,6 +10,7 @@ import { extractRange, join, repeat, splitAtMarkers, splitAtSilence, splitEveryB
 import { fixLengths, foldToScale, humanize, limitRange, mapDrums, remapNote } from './pitch';
 import { changePpq, flattenTempo, insertSilence, removeSilence, setMeter, shift, timeScale, trim } from './retime';
 import { renameTracks, reorderTracks, thinCc } from './tracks';
+import { checkDevice, fitToDevice, mapToDevice } from './device';
 
 export { EVENT_KINDS };
 
@@ -55,6 +56,9 @@ export const OPERATIONS: Operation[] = [
   moveTempoMap,
   mapDrums,
   remapNote,
+  mapToDevice,
+  checkDevice,
+  fitToDevice,
 ];
 
 const BY_ID = new Map(OPERATIONS.map((o) => [o.id, o]));
@@ -89,6 +93,9 @@ export function checkOptions(op: Operation, options: Options): void {
         break;
       case 'text':
         if (typeof v !== 'string') throw new Error(`${what} must be text.`);
+        break;
+      case 'device':
+        if (typeof v !== 'string' || !(v === '' ? spec.none : /^[a-z][a-z0-9]{0,15}$/.test(v))) throw new Error(`${what} must be a device profile id, like tr8s.`);
         break;
     }
   }
@@ -125,8 +132,9 @@ const skipped = (f: NamedFile, why: string): OpResult => ({ outputs: [f], change
 /**
  * Runs one step on the current files. A switched-off step passes them through; a step whose condition fails leaves
  * a file unchanged. Throws on an unknown operation, an option still asked at run time (`"?"`) or a bad value.
+ * Device profiles come from `ctx`; a step naming one that is not there fails with the device's id.
  */
-export function runStep(inputs: NamedFile[], step: Step): OpResult {
+export function runStep(inputs: NamedFile[], step: Step, ctx?: OpContext): OpResult {
   const op = getOp(step.op);
   if (!op) throw new Error(`Unknown operation “${step.op}”.`);
   if (step.off) return { outputs: inputs, changed: 0, summary: 'Switched off', warnings: [] };
@@ -136,13 +144,13 @@ export function runStep(inputs: NamedFile[], step: Step): OpResult {
   if (op.multiInput) {
     const pass = inputs.filter((f) => !gate(f.file, step.when, step.scope).skip);
     if (!pass.length) return { outputs: inputs, changed: 0, summary: 'Skipped: the condition holds for no file', warnings: note };
-    const r = op.apply(pass, options);
+    const r = op.apply(pass, options, undefined, ctx);
     return { ...r, outputs: [...r.outputs, ...inputs.filter((f) => !pass.includes(f))], warnings: [...note, ...r.warnings] };
   }
   const r = combine(
     inputs.map((f) => {
       const g = gate(f.file, step.when, step.scope);
-      return { name: f.name, r: g.skip ? skipped(f, g.skip) : op.apply([f], options, op.scoped ? g.scope : undefined) };
+      return { name: f.name, r: g.skip ? skipped(f, g.skip) : op.apply([f], options, op.scoped ? g.scope : undefined, ctx) };
     }),
   );
   return note.length ? { ...r, warnings: [...note, ...r.warnings] } : r;

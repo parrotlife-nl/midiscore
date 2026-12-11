@@ -96,6 +96,21 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .transport .ab { display: inline-flex; gap: 2px; margin-left: var(--s2); }
 .transport .pos { min-width: 72px; text-align: right; margin-left: var(--s2); }
 .transport .state { margin: 0 0 0 var(--s2); min-width: 96px; }
+.transport .output { display: inline-flex; align-items: center; gap: var(--s1); flex-wrap: wrap; margin-left: var(--s2); }
+/* Port names arrive after first paint (and some systems always have one, e.g. Linux's Midi Through): a fixed width
+   keeps the transport row, and so the roll below it, from moving. */
+.transport .output > select { width: 12em; }
+.transport .outch { display: inline-flex; align-items: center; gap: 4px; }
+#top .target { display: inline-flex; align-items: center; gap: var(--s1); }
+/* Fixed size: the device names load after first paint, and a growing picker would wrap its label and move the page. */
+#top .target .lbl { white-space: nowrap; }
+#top .target select { width: 14em; }
+.drummap { border-collapse: collapse; width: 100%; font-size: var(--fs-label); margin: var(--s2) 0; }
+.drummap th { text-align: left; font-weight: 600; color: var(--text-dim); border-bottom: 1px solid var(--line); padding: 2px var(--s2) 2px 0; }
+.drummap td { padding: 2px var(--s2) 2px 0; border-bottom: 1px solid var(--line); }
+.drummap select { max-width: 100%; }
+.drummap tr.unmapped td:first-child { color: var(--text-dim); font-style: italic; }
+.problems .devnote { margin: var(--s2) 0 0; }
 .roll { flex: 1; min-height: 240px; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--frame-1); }
 .rolltools { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
 .rolltools .lbl { margin: 0; display: inline-flex; align-items: center; gap: var(--s1); }

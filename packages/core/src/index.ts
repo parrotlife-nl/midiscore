@@ -17,7 +17,8 @@ export * from './theory/chords';
 export * from './theory/quantize';
 export * from './sound/synth';
 export * from './sound/metronome';
-export * from './storage/local';
+export * from './storage/download';
+export * from './storage/store';
 // Statistics, verdicts and precision (foundation F2).
 export * from './stats/index';
 export * from './verdicts/index';

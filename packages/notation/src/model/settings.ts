@@ -11,6 +11,8 @@ export interface ChannelSettings {
   order: number;
   drumMap: DrumMapEntry[];
   clef?: ClefName;
+  /** Two braced staves, treble and bass, split at middle C (proposal §6.9); ignored for drums. */
+  grandStaff: boolean;
   useForChords: boolean;
   dynamics: boolean;
   articulations: boolean;
@@ -93,6 +95,7 @@ export function defaultChannel(channel: number, name?: string): ChannelSettings 
     visible: true,
     order: channel,
     drumMap: defaultDrumMap(),
+    grandStaff: false,
     useForChords: true,
     dynamics: true,
     articulations: true,
