@@ -20,6 +20,8 @@ export interface CardEnv {
   setHighlight(pcs: number[]): void;
   /** True while the session is running (live or replay); false shows the whole-session result of a stopped one. */
   live: boolean;
+  /** What a card says when there is nothing to show and nothing is running. */
+  idle: string;
 }
 
 export interface CardBody {
