@@ -1,6 +1,6 @@
 # Profiles — Proposal
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *The Profiles tool of Miditools: what Miditools knows about each MIDI device, and the home of the shared device data and formats. Built on MIDI Guide, extended only where it has nothing. Used by every Miditools tool. Shared conventions: see* Miditools — Core and conventions.
 

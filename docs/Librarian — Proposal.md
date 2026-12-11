@@ -1,6 +1,6 @@
 # Librarian — Proposal
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *A browser tool that backs up, browses and restores the sounds, kits and patterns stored in your hardware, over SysEx or through the device's own backup files. The Librarian tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 

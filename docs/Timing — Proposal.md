@@ -1,6 +1,6 @@
 # Timing — Proposal
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *A browser tool that measures how tight your MIDI setup really is: clock stability, how well devices follow a clock, round-trip latency, and drift between devices, each with a clear verdict and the numbers behind it. The Timing tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 

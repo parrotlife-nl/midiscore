@@ -1,6 +1,6 @@
 # Miditools — Overview proposal
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *A family of seven small, focused MIDI tools for musicians with hardware gear, sharing one core, one design and one site. This is the high-level picture; each tool has its own detailed proposal, and everything they share is in* Miditools — Core and conventions.
 

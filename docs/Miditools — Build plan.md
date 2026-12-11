@@ -1,6 +1,6 @@
 # Miditools — Build plan
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *How Miditools is built: by Claude Code sessions, one per workstream, coordinated by a PM session, without anyone in the loop during development. What to build is in* Miditools — Core and conventions *and the tool proposals; this document covers who builds what, in which order, and how the sessions work together. Status is never kept here: it lives in the workstream issues.*
 

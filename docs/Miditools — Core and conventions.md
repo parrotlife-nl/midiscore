@@ -1,6 +1,6 @@
 # Miditools — Core and conventions
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *What every Miditools tool shares: names, packages, runtime contracts, data formats, licences, design, hosting and testing. The tool proposals refer to this document instead of repeating it. Where a tool proposal and this document disagree, this document wins until the proposal is updated.*
 
