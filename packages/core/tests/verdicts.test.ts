@@ -209,3 +209,26 @@ describe('close hits (Core spec §4.4)', () => {
     expect(FLAM_WINDOW_MS.lower).toBeLessThan(FLAM_WINDOW_MS.upper);
   });
 });
+
+describe('tempo accuracy and clock stability (Timing §8)', () => {
+  it('has the Timing row in ppm', () => {
+    expect(THRESHOLDS['tempo-accuracy']).toMatchObject({ unit: 'ppm', tightUpper: 100, acceptableUpper: 1000, absolute: true, precisionApplies: false });
+    expect(COMBINED_MEASUREMENTS['clock-stability']).toEqual(['clock-jitter', 'tempo-accuracy']);
+  });
+  it('judges a clock 0.2% slow as loose, regardless of sign', () => {
+    expect(verdict('tempo-accuracy', 2000, fine).verdict).toBe('loose');
+    expect(verdict('tempo-accuracy', -2000, fine).verdict).toBe('loose');
+    expect(verdict('tempo-accuracy', -80, fine).verdict).toBe('tight');
+  });
+});
+
+describe("can't tell only when the floor could change the word", () => {
+  it('a tiny value under a coarse floor that stays tight either way is tight', () => {
+    // performance spread: tight ≤ 15 ms; floor 10 ms > 7.5 but 1 ± 10 stays tight.
+    expect(verdict('performance-spread', 1, { samples: 100, precisionFloorMs: 10 }).verdict).toBe('tight');
+  });
+  it('a value near the bound with a coarse floor is cant-tell', () => {
+    expect(verdict('clock-jitter', 1.2, { samples: 10_000, precisionFloorMs: 1 }).verdict).toBe('cant-tell');
+  });
+});
+

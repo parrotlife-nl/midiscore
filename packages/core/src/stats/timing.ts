@@ -80,6 +80,26 @@ export function clockJitter(times: readonly number[], pulseNumbers?: readonly nu
   };
 }
 
+export interface TempoAccuracy {
+  /** Tempo from the fitted pulse spacing. */
+  bpm: number;
+  /** Deviation from the nominal tempo in parts per million; positive = slow (pulses too far apart). */
+  ppm: number;
+  /** True when |ppm| is below the computer clock's own accuracy (~±50 ppm, Timing §6.1). */
+  withinReference: boolean;
+}
+
+/** The computer's clock is the reference; it is only accurate to roughly ±50 ppm (Timing §6.1). */
+export const REFERENCE_ACCURACY_PPM = 50;
+
+/** Tempo accuracy (Timing §6.1): the fitted line's slope against the tempo set on the device. */
+export function tempoAccuracy(times: readonly number[], nominalBpm: number, pulseNumbers?: readonly number[]): TempoAccuracy {
+  if (!(nominalBpm > 0)) throw new RangeError(`tempoAccuracy: nominalBpm must be > 0 (got ${nominalBpm})`);
+  const { msPerPulse, bpm } = clockJitter(times, pulseNumbers);
+  const ppm = (msPerPulse / (60000 / (nominalBpm * PULSES_PER_QUARTER)) - 1) * 1e6;
+  return { bpm, ppm, withinReference: Math.abs(ppm) < REFERENCE_ACCURACY_PPM };
+}
+
 export interface FollowSpread {
   n: number;
   /** Median offset: a constant delay that can be compensated; reported, not judged. */
@@ -153,6 +173,7 @@ export type StatisticId =
   | 'interval-jitter'
   | 'clock-jitter'
   | 'tempo'
+  | 'tempo-accuracy'
   | 'follow-offset'
   | 'follow-spread'
   | 'latency-median'
@@ -167,6 +188,7 @@ export const STATISTIC_EXPLANATIONS: Readonly<Record<StatisticId, string>> = {
   'interval-jitter': 'How much the gap between clock pulses varies; it looks worse than what a following device hears.',
   'clock-jitter': 'How far clock pulses stray from a perfectly steady clock; this is what following devices hear.',
   tempo: 'The tempo the clock really runs at, from its average pulse spacing.',
+  'tempo-accuracy': 'How far the real tempo is from the tempo set on the device, in millionths (100 ppm is 0.012 BPM at 120).',
   'follow-offset': 'How late a following device plays on average; a fixed delay you can compensate.',
   'follow-spread': 'How much a following device wobbles around its own average delay.',
   'latency-median': 'How long a typical message takes to go out and come back.',

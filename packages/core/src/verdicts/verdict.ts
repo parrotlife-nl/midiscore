@@ -66,6 +66,7 @@ const NAMES: Readonly<Record<MeasurementId, string>> = {
   'performance-spread': 'timing spread',
   'clock-jitter': 'clock jitter (P99)',
   'clock-jitter-live': 'clock jitter (P99)',
+  'tempo-accuracy': 'tempo accuracy',
   'follow-spread': 'follow spread (P99 − P1)',
   'latency-median': 'median round trip',
   'latency-spread': 'latency spread (P99 − median)',
@@ -118,8 +119,9 @@ export function verdict(measurementId: MeasurementId, value: number, options: Ve
   const isShort = samples < row.minSamples;
   const shortNote = isShort ? ` Also only ${samples} of ${row.minSamples} samples.` : '';
 
-  if (row.precisionApplies && floor > row.tightUpper / 2 && v - floor <= row.acceptableUpper) {
-    const between = [scaleWord(row, Math.max(0, v - floor)), scaleWord(row, v + floor)] as const;
+  const between = [scaleWord(row, Math.max(0, v - floor)), scaleWord(row, v + floor)] as const;
+  // Coarse timestamps only matter when they could change the word.
+  if (row.precisionApplies && floor > row.tightUpper / 2 && v - floor <= row.acceptableUpper && between[0] !== between[1]) {
     return {
       verdict: 'cant-tell',
       reason:

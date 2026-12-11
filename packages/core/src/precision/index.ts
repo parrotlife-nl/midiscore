@@ -91,7 +91,16 @@ export function isQuantized(timestamps: readonly number[], quantumMs: number): b
   return timestamps.every((t) => Math.abs(t - Math.round(t / quantumMs) * quantumMs) <= STEP_GRID_MS);
 }
 
+/** Grids browsers are known to stamp MIDI input on, coarsest first. */
+const INPUT_GRIDS_MS = [1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005];
+
 function inputQuantum(timestamps: readonly number[]): number | undefined {
+  // Messages are usually more than a grid step apart, so the gaps between them can't reveal the grid;
+  // whether every stamp sits on a known grid can. Five stamps make a chance fit on a coarser grid unlikely (≤ 1e-5).
+  if (timestamps.length >= 5) {
+    const grid = INPUT_GRIDS_MS.find((q) => isQuantized(timestamps, q));
+    if (grid !== undefined) return grid;
+  }
   const t = sortedCopy(timestamps);
   const steps: number[] = [];
   for (let i = 1; i < t.length; i++) steps.push(t[i]! - t[i - 1]!);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  tempoAccuracy,
   STATISTIC_EXPLANATIONS,
   clockJitter,
   drift,
@@ -250,3 +251,18 @@ describe('measurement statistics (Core spec §4.4)', () => {
     }
   });
 });
+
+describe('tempoAccuracy', () => {
+  it('measures a clock 0.2% slow at 120 BPM as +2000 ppm', () => {
+    const pulse = (60000 / (120 * 24)) * 1.002;
+    const r = tempoAccuracy(Array.from({ length: 1000 }, (_, i) => 5000 + i * pulse), 120);
+    expect(r.ppm).toBeCloseTo(2000, 3);
+    expect(r.bpm).toBeCloseTo(120 / 1.002, 6);
+    expect(r.withinReference).toBe(false);
+  });
+  it('flags deviations below the computer clock accuracy', () => {
+    const pulse = (60000 / (120 * 24)) * (1 + 20e-6);
+    expect(tempoAccuracy(Array.from({ length: 500 }, (_, i) => i * pulse), 120).withinReference).toBe(true);
+  });
+});
+

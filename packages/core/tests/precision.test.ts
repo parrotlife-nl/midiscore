@@ -106,3 +106,20 @@ describe('measureTimestampResolution', () => {
     expect(r.floorMs).toBeLessThan(20);
   });
 });
+
+describe('MIDI input grid (messages further apart than the grid)', () => {
+  const fineClock = () => quantizedClock(0.002, 0.005);
+  it('finds a 1 ms grid from stamps 3 ms apart', () => {
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: [100, 103, 106, 109, 112] });
+    expect(r.inputQuantumMs).toBe(1);
+    expect(r.floorMs).toBe(1);
+  });
+  it('finds a 0.1 ms grid', () => {
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: [100.1, 107.3, 131.6, 140.0, 165.2, 170.9] });
+    expect(r.inputQuantumMs).toBe(0.1);
+  });
+  it('does not guess a coarse grid from a handful of stamps', () => {
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: [100, 103] });
+    expect(r.floorMs).toBeLessThan(1);
+  });
+});

@@ -16,7 +16,7 @@ export interface ThresholdRow {
   /** The statistic the verdict is based on (see STATISTIC_EXPLANATIONS). */
   statistic: StatisticId;
   /** Unit of the value and the bounds. */
-  unit: 'ms' | 'ms/min';
+  unit: 'ms' | 'ms/min' | 'ppm';
   /** Largest value that is still tight (inclusive). */
   tightUpper: number;
   /** Largest value that is still acceptable (inclusive); above is loose. */
@@ -73,6 +73,19 @@ export const THRESHOLDS = {
     precisionApplies: true,
     usedBy: ['Analyzer'],
     explanation: 'Tight when almost every clock pulse lands within 1 ms of a perfectly steady clock.',
+  },
+  'tempo-accuracy': {
+    id: 'tempo-accuracy',
+    statistic: 'tempo-accuracy',
+    unit: 'ppm',
+    tightUpper: 100, // Timing §8
+    acceptableUpper: 1000, // Timing §8 (0.1%)
+    minSamples: 1000, // Timing §8: same 1,000-pulse run as clock jitter
+    absolute: true,
+    // A slope fitted over a run averages timestamp steps out; the reference limit is the computer clock (±50 ppm).
+    precisionApplies: false,
+    usedBy: ['Timing'],
+    explanation: 'Tight when the clock runs within 0.01% of the tempo set on the device.',
   },
   'follow-spread': {
     id: 'follow-spread',
@@ -142,6 +155,7 @@ export type MeasurementId = keyof typeof THRESHOLDS;
 export const COMBINED_MEASUREMENTS = {
   'round-trip-latency': ['latency-median', 'latency-spread'],
   drift: ['drift-offset', 'drift-trend'],
+  'clock-stability': ['clock-jitter', 'tempo-accuracy'],
 } as const satisfies Record<string, readonly MeasurementId[]>;
 
 // Practice's per-note grades (Practice §9.1). Their own words, so tight /
