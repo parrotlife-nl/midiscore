@@ -100,3 +100,33 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 #status .msg.err { color: var(--accent); }
 #status a { color: var(--text-dim); }
 kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius: var(--r); padding: 0 4px; color: var(--text); }
+
+/* recipes and batch: states of the centre area, plus the list on the left */
+.row { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); }
+.recipes .notice { margin: var(--s2) 0; }
+.pane { flex: 1; min-height: 0; overflow-y: auto; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s2); }
+.pane > * { flex-shrink: 0; }
+.phead { display: flex; align-items: baseline; gap: var(--s3); }
+.phead h2 { margin: 0; }
+.rname { font-size: var(--fs-title); font-weight: 600; max-width: 420px; }
+.actions { margin: var(--s2) 0; }
+.kv.wide { grid-template-columns: 96px minmax(0, 420px); }
+.vars { border-left: 2px solid var(--text-dim); padding-left: var(--s3); }
+.vars h3 { margin-top: 0; }
+.rsteps { list-style: none; margin: 0; padding: 0; }
+.rsteps li { border-bottom: 1px solid var(--line); padding: var(--s1) 0; }
+.rstep { display: grid; grid-template-columns: minmax(140px, auto) minmax(0, 1fr) repeat(4, auto); gap: var(--s2); align-items: center; }
+.rsteps li.off .chk span { color: var(--text-dim); text-decoration: line-through; }
+.ssum { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepedit { margin: var(--s2) 0 var(--s2) 22px; max-width: 460px; }
+.asks { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; margin-bottom: var(--s2); }
+.addstep select { width: auto; }
+.saveform { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+.save-recipe { margin-top: var(--s3); }
+.bfiles { list-style: none; margin: 0; padding: 0; max-width: 640px; }
+.bfiles li { display: flex; align-items: center; gap: var(--s2); padding: 2px 0; }
+.bfiles .x { background: none; border: 1px solid transparent; border-radius: var(--r); color: var(--text-dim); cursor: pointer; }
+.progress { font-size: var(--fs-label); border-left: 2px solid var(--text-dim); padding-left: var(--s2); }
+.breport td { vertical-align: top; }
+.breport tr.err td { color: var(--accent); }
+.breport tr.err td:first-child { border-left: 2px solid var(--accent); padding-left: var(--s2); }
