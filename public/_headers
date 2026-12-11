@@ -1,6 +1,18 @@
-# Cross-origin isolation for the spike's comparison page only (Core spec §8, §10).
-# One rule: Cloudflare's * also matches the empty string, so it covers /spike/isolated/ itself, and a second
-# rule for the same path would join the values ("same-origin, same-origin"), which browsers reject.
-/spike/isolated/*
+# Cross-origin isolation for the whole site (Core spec §4.1, §8): finer timers and SharedArrayBuffer in every tool.
+# The spike confirmed Web MIDI, SysEx included, works under it in Chrome, Edge and Firefox (§10). Everything is
+# self-hosted, so require-corp blocks nothing.
+# One rule per header: a second rule adding the same header to a path would join the values ("same-origin,
+# same-origin"), which browsers reject. Narrower rules come after this one, because a detach only removes what an
+# earlier rule added.
+/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
+
+# The spike's plain page stays unisolated: it is the comparison against /spike/isolated/.
+/spike/
+  ! Cross-Origin-Opener-Policy
+  ! Cross-Origin-Embedder-Policy
+
+/spike/index.html
+  ! Cross-Origin-Opener-Policy
+  ! Cross-Origin-Embedder-Policy
