@@ -1,0 +1,81 @@
+/**
+ * Local storage of setups and runs (Timing §11), through core's IndexedDB key-value store. Every record carries a
+ * schemaVersion; a record of another version is refused with StoreVersionError, never migrated.
+ *
+ * Keys: 'setups' (all setups), 'current' (id of the current setup), 'runs:<setupId>' (a short index of the runs
+ * of a setup, enough for "last verdict"), 'run:<runId>' (the full run with its raw samples).
+ */
+import { storeGet, storePut, type Verdict } from '@miditools/core';
+import type { Run, Setup, TestId } from '../types';
+
+export const DB = 'miditools-timing';
+const STORE = 'kv';
+export const SCHEMA_VERSION = 1;
+
+export class StoreVersionError extends Error {
+  constructor(what: string, found: unknown) {
+    super(`Saved ${what} use format version ${String(found)}; this version of Timing reads version ${SCHEMA_VERSION} only.`);
+    this.name = 'StoreVersionError';
+  }
+}
+
+/** One line per run in a setup's index. */
+export interface RunSummary {
+  id: string;
+  test: TestId;
+  date: string;
+  /** Null for runs without a judgement (the self-test). */
+  verdict: Verdict | null;
+  hiddenDuringRun: boolean;
+}
+
+interface Versioned<T> {
+  schemaVersion: number;
+  data: T;
+}
+
+async function read<T>(key: string, what: string): Promise<T | undefined> {
+  const text = await storeGet(DB, STORE, key);
+  if (text === undefined) return undefined;
+  const rec = JSON.parse(text) as Versioned<T>;
+  if (rec.schemaVersion !== SCHEMA_VERSION) throw new StoreVersionError(what, rec.schemaVersion);
+  return rec.data;
+}
+
+function write<T>(key: string, data: T): Promise<void> {
+  const rec: Versioned<T> = { schemaVersion: SCHEMA_VERSION, data };
+  return storePut(DB, STORE, key, JSON.stringify(rec));
+}
+
+export const loadSetups = async (): Promise<Setup[]> => (await read<Setup[]>('setups', 'setups')) ?? [];
+export const saveSetups = (setups: Setup[]) => write('setups', setups);
+export const loadCurrentSetupId = () => read<string>('current', 'settings');
+export const saveCurrentSetupId = (id: string) => write('current', id);
+
+export const loadRunIndex = async (setupId: string): Promise<RunSummary[]> =>
+  (await read<RunSummary[]>(`runs:${setupId}`, 'runs')) ?? [];
+export const loadRun = (id: string) => read<Run>(`run:${id}`, 'runs');
+
+export function summarise(run: Run): RunSummary {
+  return { id: run.id, test: run.test, date: run.date, verdict: run.judgement?.verdict ?? null, hiddenDuringRun: run.hiddenDuringRun };
+}
+
+/** Saves a finished run and appends it to its setup's index; returns the new index. */
+export async function saveRun(run: Run): Promise<RunSummary[]> {
+  await write(`run:${run.id}`, run);
+  const index = await loadRunIndex(run.setupId);
+  index.push(summarise(run));
+  await write(`runs:${run.setupId}`, index);
+  return index;
+}
+
+/** The newest run per test, from an index in save order. */
+export function lastPerTest(index: readonly RunSummary[]): Partial<Record<TestId, RunSummary>> {
+  const out: Partial<Record<TestId, RunSummary>> = {};
+  for (const r of index) out[r.test] = r;
+  return out;
+}
+
+export function newId(): string {
+  return crypto.randomUUID();
+}

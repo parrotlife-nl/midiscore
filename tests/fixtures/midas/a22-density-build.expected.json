@@ -67,9 +67,9 @@
       "tb3:bass": 0
     },
     "accents": {
-      "tr8s:kick": 64,
+      "tr8s:kick": 0,
       "tr8s:hihat_closed": 48,
-      "tr8s:clap": 16,
+      "tr8s:clap": 0,
       "tb3:bass": 4
     }
   }

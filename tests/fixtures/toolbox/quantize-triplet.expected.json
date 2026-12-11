@@ -1,0 +1,17 @@
+{
+  "case": "quantize-triplet",
+  "description": "Quantize to 1/8 triplets (160 ticks at 480 PPQ).",
+  "source": "generated",
+  "expect": {
+    "op": "quantize",
+    "options": {
+      "grid": "1/8T",
+      "strength": 100
+    },
+    "notes_total": 5,
+    "notes_out": 5,
+    "changed": {
+      "min": 1
+    }
+  }
+}
