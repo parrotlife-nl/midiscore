@@ -156,3 +156,45 @@ export function liveWithClock(): RawRecording {
   events.sort((a, b) => a.t - b.t);
   return { source: 'live', events, timing: { clock: true, stop: t0 + 24 * 8 * pulseMs + 30 } };
 }
+
+/** Straight 16ths at 120 BPM, 2 bars of a C major arpeggio figure. */
+export function straight16ths(): Uint8Array {
+  const pat = [60, 64, 67, 72, 71, 67, 65, 62];
+  const n: N[] = [];
+  for (let i = 0; i < 32; i++) n.push({ ch: 0, p: pat[i % 8], on: i * 120, len: 100, v: 85 });
+  return smf(n, { bpm: 120, names: { 0: 'Lead' } });
+}
+
+/** One bar of 8th-note triplets, played slightly loose, at 100 BPM. */
+export function triplets(): Uint8Array {
+  const n: N[] = [];
+  for (let i = 0; i < 12; i++) n.push({ ch: 0, p: 60 + (i % 5), on: i * 160 + (i % 2 ? 6 : -4) + 20, len: 140, v: 80 });
+  return smf(n, { bpm: 100, names: { 0: 'Lead' } });
+}
+
+/** Sequencer-tight 8ths with 58% swing (long:short = 58:42), 2 bars in C major, 96 BPM. */
+export function swing58(): Uint8Array {
+  const pitches = [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60];
+  const n: N[] = pitches.map((p, i) => ({ ch: 0, p, on: Math.floor(i / 2) * 480 + (i % 2 ? Math.round(0.58 * 480) : 0), len: i % 2 ? 160 : 240, v: 85 }));
+  return smf(n, { bpm: 96, names: { 0: 'Keys' } });
+}
+
+/** A melody in E-flat major, with the key signature (-3, major) in the file. */
+export function keySignatureEb(): Uint8Array {
+  const mel = [63, 65, 67, 68, 70, 72, 74, 75, 74, 72, 70, 68, 67, 65, 63, 58];
+  const n: N[] = mel.map((p, i) => ({ ch: 0, p, on: i * 480, len: 460, v: 80 }));
+  return smf(n, { bpm: 110, key: [-3, 0], names: { 0: 'Oboe' } });
+}
+
+/** Every SMF fixture under tests/fixtures/score/, by case name; fixtures.test.ts keeps the files in step with these. */
+export const scoreCases: Record<string, () => Uint8Array> = {
+  'drum-loop-ch10': drumLoop,
+  'bassline-e-minor': bassline,
+  'chord-pad-ties': chordPad,
+  'six-eight-d-major': sixEight,
+  'swing-melody-64': swingMelody,
+  'straight-16ths-120': straight16ths,
+  'triplets-8th': triplets,
+  'swing-58': swing58,
+  'key-signature-eb': keySignatureEb,
+};

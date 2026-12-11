@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Miditools fixture expected values (<case>.expected.json)",
+  "description": "Expected values for one test case. Each tool reads the keys it knows under `expect` and adds its own; a number that is measured carries a tolerance or a range.",
+  "type": "object",
+  "required": ["case", "description", "source", "expect"],
+  "additionalProperties": false,
+  "properties": {
+    "case": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Equals the file name without extension." },
+    "description": { "type": "string", "minLength": 1 },
+    "source": { "type": "string", "minLength": 1, "description": "Where the case comes from, e.g. \"midas#249\" or \"generated\" (tests/fixtures/build.ts)." },
+    "expect": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "value": {
+      "anyOf": [
+        { "$ref": "#/$defs/tolerance" },
+        { "$ref": "#/$defs/range" },
+        { "type": ["string", "number", "boolean", "null", "array"] },
+        { "type": "object", "not": { "anyOf": [{ "required": ["value"] }, { "required": ["tolerance"] }, { "required": ["min"] }, { "required": ["max"] }] } }
+      ]
+    },
+    "tolerance": {
+      "type": "object",
+      "required": ["value", "tolerance"],
+      "additionalProperties": false,
+      "properties": { "value": { "type": "number" }, "tolerance": { "type": "number", "minimum": 0 } }
+    },
+    "range": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": { "min": { "type": "number" }, "max": { "type": "number" } }
+    }
+  }
+}

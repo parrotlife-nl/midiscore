@@ -1,0 +1,16 @@
+{
+  "case": "drum-loop-ch10",
+  "description": "4/4 drum loop on channel 10, 2 bars, GM notes, a ghost snare and an open hi-hat.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 120, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 2,
+    "notes_total": 28,
+    "swing_pct": { "value": 50, "tolerance": 1 },
+    "grid": "16",
+    "clefs": ["perc"],
+    "chords": []
+  },
+  "notes": "No key: a drum part has no pitch content to detect one from."
+}
