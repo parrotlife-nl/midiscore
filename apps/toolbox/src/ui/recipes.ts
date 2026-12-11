@@ -2,8 +2,8 @@
  * Recipes in the page (proposal §6, §8): the Recipes list (left), the recipe editor and the Batch view (states of
  * the centre area, no modals), and "Save as recipe" under History.
  */
-import { download } from '@miditools/core';
-import { h, select } from '@miditools/ui';
+import { download, noteExport } from '@miditools/core';
+import { exportReminderBanner, h, select, type ExportReminderBanner } from '@miditools/ui';
 import { OPERATIONS, getOp } from '../ops';
 import { runBatchInWorker } from '../recipes/client';
 import { ASK, DEFAULT_NAMING, bindVariables, checkRecipe, parseRecipe, recipeFromHistory, serializeRecipe, slug, uniqueName, varKey, variables } from '../recipes/recipe';
@@ -81,6 +81,33 @@ export class RecipeUI {
         this.host.render();
       });
     });
+    this.reload();
+    this.reminderBanner = exportReminderBanner(this.reminder, 'toolbox', () => this.exportSaved());
+  }
+
+  /** Browser storage can be cleared (Core spec §4.7): a reminder to export saved recipes that only live here. */
+  private reminder = h('div', { class: 'reminder' });
+  private reminderBanner: ExportReminderBanner;
+
+  /** Every saved recipe as one download: a .mtrecipe for one, a ZIP of them for several. */
+  async exportSaved() {
+    if (!this.saved.length) return;
+    if (this.saved.length === 1) {
+      const name = `${slug(this.saved[0].name)}.mtrecipe`;
+      download(serializeRecipe(this.saved[0]), name, 'application/json');
+      this.host.flash(`Exported ${name}`);
+    } else {
+      const taken = new Set<string>();
+      const files = this.saved.map((r) => ({ name: `${uniqueName(slug(r.name), taken)}.mtrecipe`, bytes: new TextEncoder().encode(serializeRecipe(r)) }));
+      download(await zipFiles(files), 'toolbox-recipes.zip', 'application/zip');
+      this.host.flash(`Exported ${files.length} recipes as toolbox-recipes.zip`);
+    }
+    await noteExport('toolbox').catch(() => undefined);
+    void this.reminderBanner.refresh();
+  }
+
+  /** Reads the saved recipes again, e.g. after they were deleted in the storage view. */
+  reload() {
     void loadRecipes().then(({ recipes, notice }) => {
       this.saved = recipes;
       this.notice = notice ?? '';
@@ -112,6 +139,7 @@ export class RecipeUI {
     try {
       await saveRecipes(this.saved);
       this.host.flash(msg);
+      void this.reminderBanner.refresh();
     } catch {
       this.host.flash(`${msg}, for this visit only: browser storage is unavailable. Export it to keep it.`, true);
     }
@@ -291,7 +319,9 @@ export class RecipeUI {
       this.notice ? h('p', { class: 'notice', role: 'note' }, this.notice) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn small', onclick: () => this.importInput.click() }, 'Import .mtrecipe…'),
-        h('button', { class: `btn small ${this.host.centre === 'batch' ? 'on' : ''}`, onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Batch…')),
+        h('button', { class: `btn small ${this.host.centre === 'batch' ? 'on' : ''}`, onclick: () => { this.host.centre = 'batch'; this.host.render(); } }, 'Batch…'),
+        this.saved.length ? h('button', { class: 'btn small', title: 'Download every saved recipe, so clearing browser data cannot lose them', onclick: () => void this.exportSaved() }, 'Export saved') : null),
+      this.reminder,
       this.importInput, this.batchInput,
     );
   }

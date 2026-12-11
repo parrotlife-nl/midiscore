@@ -186,3 +186,12 @@ kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius
 .breport td { vertical-align: top; }
 .breport tr.err td { color: var(--accent); }
 .breport tr.err td:first-child { border-left: 2px solid var(--accent); padding-left: var(--s2); }
+
+/* Shelf and storage view in the narrow Files column: one row per line (name, facts, then buttons). */
+#files > h2 { margin-top: var(--s4); }
+#files > h2:first-child { margin-top: 0; }
+#files .mt-shelf-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); }
+#files .mt-shelf-facts, #files .mt-shelf-actions { grid-column: 1; grid-row: auto; flex-wrap: wrap; }
+#files .storage { margin-top: var(--s4); }
+#files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
+#files .storage .mt-storage-title { display: none; } /* the summary line already says it */
