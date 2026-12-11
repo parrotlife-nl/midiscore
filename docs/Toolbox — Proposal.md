@@ -72,7 +72,7 @@ A single fix takes a minute or two. A batch run takes a few minutes, a few times
 
 ## 6. Screens and workflow
 
-- **Shelf (start):** files opened in this session, files from the other tools (§11), and saved recipes. Drop files or a folder here, or pick from the shelf.
+- **Files (start):** files opened in this session and the files on the shared shelf from the other tools (§11); next to them, a separate **Recipes** list with the starters and saved recipes. Drop files or a folder here, or pick from the shelf.
 - **Inspector:** for the selected file:
   - **Summary:** type 0/1, resolution (PPQ), tracks and channels with names, tempo map, meter, length in bars and time, note count, and detected key and tempo from `core`.
   - **Problems list:** stuck notes, overlapping notes, notes without a note-off, duplicate notes, empty tracks, mixed channels on one track, tempo events in a type 1 file outside the first track, and anything that doesn't fit the chosen device (§9). Each problem has a **Fix** button that adds the matching operation.
@@ -108,16 +108,20 @@ Quantize and key detection come from `core`, names from the device profiles. Mos
 - **Run on one file:** opens the file with the recipe as history steps, so each step can be checked, changed or switched off before export.
 - **Run on many files:** the batch screen (§6) with a dry run first.
 - **Output naming:** a pattern such as `{name}-{recipe}` or `{name}-ch{channel}` for split outputs. The tool never overwrites files with the same name; it adds a number.
-- **Storage and sharing:** recipes are saved in browser storage and exported/imported as small JSON files (`.mtrecipe`), so users can share them.
+- **Storage and sharing:** recipes are saved in browser storage and exported/imported as small JSON files (`.mtrecipe`, in the shared envelope, *Core and conventions* §5.2), so users can share them. Device ids are profile ids (*Profiles — Proposal* §4.1).
 - **Built-in starters:** *Clean up a DAW export*, *Split per channel*, *One file per drum sound*, *General MIDI drums → device*, *Make it fit device*.
 
 ```json
 {
+  "app": "miditools",
+  "kind": "recipe",
+  "schemaVersion": 1,
+  "created": "2026-12-11T10:00:00Z",
   "name": "GM loops → TR-8S",
   "steps": [
     { "op": "fixStuckNotes" },
     { "op": "removeEvents", "types": ["programChange", "sysex"] },
-    { "op": "mapToDevice", "device": "roland-tr-8s", "map": "drums" },
+    { "op": "mapToDevice", "device": "tr8s", "map": "drums" },
     { "op": "quantize", "grid": "1/16", "strength": 1.0, "when": { "drumTracks": true } }
   ]
 }
@@ -148,7 +152,7 @@ A device without a profile gets one in Profiles (starting from General MIDI, MID
 - **Velocity lane:** drag bars, or draw a line across a selection.
 - **Drum lanes:** one row per voice with names from the device profile, so a drum part is edited like a step grid.
 - **Event list:** CC, pitch bend, program changes, SysEx and meta events as rows: edit values, delete, filter by type.
-- **Keyboard first:** arrows move the selection by grid steps; Shift+arrows change length; up/down change pitch; Alt/Option+up/down change velocity; Delete removes; Space plays and stops (as in all Miditools tools).
+- **Keyboard first** (shared keys, *Core and conventions* §7): left/right move the selection by grid steps; up/down change pitch of the selected notes; Shift+arrows change length; Alt/Option+up/down change velocity; Delete removes; Space plays and stops.
 - Hand edits are steps in the file's history, like operations.
 - **Limit on purpose:** no notation, no arrangement, no automation drawing beyond the event list. When a job needs more, the hand-off to Score or a DAW export is one click.
 
@@ -217,7 +221,7 @@ Per *Core and conventions* §3–§8. Toolbox specifics:
 ## 17. Later
 
 - **Desktop app** (*Core and conventions* §12): direct folder access on every system, a watch folder that runs a recipe on new files, drag results straight into a DAW.
-- **Command-line runner:** run recipes from a terminal or script (Node), using the same operations package.
+- **Command-line runner:** run recipes from a terminal or script (Node), using the same operation functions (§5).
 - **Render to WAV** with the built-in sounds, for quick sharing.
 - **Recipes with a device profile:** ready-made recipes that ship with a profile ("General MIDI → this device").
 - **MIDI 2.0 clip files**, when hardware and DAWs use them.

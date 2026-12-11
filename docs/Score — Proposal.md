@@ -1,6 +1,6 @@
 # Score — MIDI to Notation — Proposal
 
-Dec 10, 2026 · v2 (build baseline)
+Dec 11, 2026 · v3 (build baseline)
 
 *A browser tool that listens to MIDI input and turns what it hears into editable sheet music. The Score tool of Miditools (formerly Midiscore). Shared conventions: see* Miditools — Core and conventions.
 
@@ -28,10 +28,12 @@ v1 was reviewed before building. These changes make it consistent and buildable 
 5. **Files:** the project file is a `.mtproj` (§5.7).
 6. **Design:** `DESIGN.md` is shared by all tools; Score keeps the light paper variant (§5.9).
 7. Still phased (phase 1–3), unlike the other tools.
+8. **Grand staff** moves to the `notation` baseline, because Practice needs it (§6.9).
+9. **Shared parts from `core`:** MIDI file reader and writer, key detection, quantize and swing; §8.1 keeps only the Verovio rules; shared keys and design tokens per *Core and conventions* §7.
 
 ## 1. Summary
 
-A static web app that listens to one or more MIDI inputs (a hardware sequencer, drum machine, keyboard or DAW), records everything it receives, and turns it into readable notation: **one staff per MIDI channel**, drum channels on a percussion staff. The user names each voice, marks which channels are drums, corrects the result in a simple editor, plays it back, and exports it as **PDF (A4 or Letter)**, **MIDI file** and **MusicXML**.
+A static web app that listens to one or more MIDI inputs (a hardware sequencer, drum machine, keyboard or DAW), records everything it receives, and turns it into readable notation: **one staff per voice** (port + channel), drum voices on a percussion staff. The user names each voice, marks which are drums, corrects the result in a simple editor, plays it back, and exports it as **PDF (A4 or Letter)**, **MIDI file** and **MusicXML**.
 
 The hard part is not drawing notes. It is turning a stream of timestamped MIDI events into musical decisions: where the beat is, which grid a note belongs to, which key and meter to write, which clef suits a part, and how long a note "really" is. This proposal fixes those decisions so the builder does not have to invent them.
 
@@ -79,7 +81,7 @@ A musician with hardware synths and drum machines, or a keyboard player, who wan
 
 ### 5.2 Channel panel
 
-Per channel seen (port + channel): device, name, drum checkbox, visible, order. Names and the drum voices come from the device's profile (*Profiles — Proposal*; General MIDI by default); Score adds an editable notation layer per drum voice (staff position, notehead; default in §6.7). Settings persist with the project; name changes are saved to the user's profile in Profiles.
+Per channel seen (port + channel): device, name, drum checkbox, visible, order. Names and the drum voices come from the device's profile (*Profiles — Proposal*; General MIDI by default); Score adds an editable notation layer per drum voice (staff position, notehead; default in §6.7). Settings, including channel names such as "Bass", persist with the project. Voice display names belong to the device profile and are changed in Profiles (through the "open in Profiles" link).
 
 ### 5.3 Live view
 
@@ -123,8 +125,9 @@ Anything beyond this goes out through MusicXML.
 ### 5.7 Export and save
 
 - **PDF**: A4 (210 × 297 mm) or Letter (8.5 × 11 in), portrait; margins 15 mm; header with title, optional composer, tempo; page numbers; part names on the first system, abbreviations after.
-- **MIDI file**: Standard MIDI File type 1, one track per channel with track names from the panel, tempo, time-signature and key-signature meta events. Two variants: *as notated* (quantized, edited) and *as played* (raw timing). Phase 1.
+- **MIDI file**: Standard MIDI File type 1, one track per voice (port + channel) with track names from the panel, tempo, time-signature and key-signature meta events. Two variants: *as notated* (quantized, edited) and *as played* (raw timing). Phase 1.
 - **MusicXML 4.0** (uncompressed `.musicxml`): generated from the score model. Phase 2.
+- **Shared shelf:** the MIDI behind a score can be put on the shelf (*Core and conventions* §4.7), for the Toolbox or the Analyzer.
 - **Project file** (`.mtproj`, *Core and conventions* §5.2): raw recording + settings + score model + edits. Auto-save to browser storage (IndexedDB), plus download/upload. Phase 1.
 
 ### 5.8 Import
@@ -137,7 +140,7 @@ Anything beyond this goes out through MusicXML.
 
 `DESIGN.md` is now shared by all Miditools tools (*Core and conventions* §7). Score uses the light paper variant; the rules below were its origin and still hold for Score.
 
-The tool should feel like music software, not a generic web app. Before any UI code, the repo gets a one-page `DESIGN.md` with the rules below; whoever builds the UI (person or AI coding tool) follows it, and reviews are done on screenshots, not code.
+The tool should feel like music software, not a generic web app. The shared `DESIGN.md` holds the rules below; whoever builds the UI (person or AI coding tool) follows it, and reviews are done on screenshots, not code.
 
 **Character**
 
@@ -148,7 +151,7 @@ The tool should feel like music software, not a generic web app. Before any UI c
 **Design tokens (fixed in DESIGN.md)**
 
 - Two fonts at most: one quiet UI font and a monospaced font for numbers (BPM, bar counts, positions). Both are the operating system's own (`system-ui`, `ui-monospace`), so no font files are downloaded. The music font is separate and belongs to the engraver.
-- One accent colour, reserved for record and "active"; everything else neutral.
+- Colours per *Core and conventions* §7: one data colour (blue), one accent (amber) for record, writing to a device and anything needing attention.
 - A fixed spacing scale and only a few radius and shadow values.
 - Light theme for the paper; a dark frame is allowed, the score itself stays black on white so it matches the PDF.
 
@@ -161,10 +164,10 @@ The tool should feel like music software, not a generic web app. Before any UI c
 
 **Behaviour**
 
-- Keyboard first, with the shortcuts musicians expect: space = play/stop, R = record, arrows to move, number keys for durations, up/down for pitch, Ctrl/Cmd+Z for undo.
+- Keyboard first, with the shortcuts musicians expect: the shared keys (*Core and conventions* §7: Space play/stop, R record, left/right move the selection, up/down change the selected note's pitch, Ctrl/Cmd+Z undo), plus number keys for durations.
 - The transport bar is always visible; no dialogs for everyday actions; undo for everything.
 - Musician language everywhere: bars, voices, count-in, staff, not items, sessions or tracks-as-files.
-- Every real-world state has a designed screen: no MIDI device, permission denied, Safari not supported, nothing recorded yet, clock lost during recording, MIDI device unplugged.
+- Every real-world state has a designed screen: no MIDI device, permission denied, Web MIDI not available (Safari, iOS: file import, editing and export still work), nothing recorded yet, clock lost during recording, MIDI device unplugged.
 - Accessibility: visible keyboard focus, sufficient contrast, all controls reachable by keyboard.
 
 **Acceptance test for the UI.** Two or three musicians who haven't seen the tool, one task without help: plug in, record 8 bars, fix one note, export a PDF. Target: under three minutes and no questions. Every hesitation is a UI bug.
@@ -203,13 +206,15 @@ Cannot be detected reliably, so the user decides, and the app offers a guess.
 
 ### 6.4 Quantization
 
+Grid inference (which grid per beat, below) is Score's own logic in `notation`; the snapping itself uses `core`'s quantize (*Core and conventions* §4.5).
+
 Sequenced material is already on the grid; quantization mainly matters for playing by hand. Two separate steps: **onsets**, then **lengths**.
 
 **Onsets**
 
 - Grid per beat chosen from candidates: straight 16ths (default), straight 8ths, 8th-note triplets; 32nds and 16th triplets as options.
 - Per beat, choose the candidate grid with the lowest cost: sum of squared distances of the onsets to their nearest grid point, plus a **complexity penalty** for triplets and finer grids (so a slightly late 16th is not written as a triplet). The user can force a grid per bar range.
-- **Swing**: if off-beat 8ths (or 16ths) consistently land at 55–70% of the beat instead of 50%, write them straight and put "Swing" (with the ratio) above the first bar. Don't write dotted rhythms.
+- **Swing**: if off-beat 8ths (or 16ths) consistently land at 55–70% of the beat instead of 50%, write them straight and put "Swing" above the first bar with its percentage, and the preset name where it matches (*Core and conventions* §4.5). Don't write dotted rhythms.
 - Notes whose onsets snap to the same grid point on one channel form a **chord**.
 - Keep the raw timing on every note; quantizing never destroys data.
 
@@ -241,7 +246,7 @@ Consecutive notes with flags (8ths and shorter) inside the same beat are beamed 
 
 Voices come from the device profile (General MIDI notes by default); the table below is Score's notation layer: staff position and notehead per voice.
 
-- One percussion staff per drum channel (all its instruments together), percussion clef, single voice in the MVP (stems up).
+- One percussion staff per drum voice source (port + channel; all its instruments together), percussion clef, single voice in the MVP (stems up).
 - Default map (General MIDI note numbers), staff position given as steps above the bottom line (0 = bottom line, 1 = first space, …):
 
 | Instrument | GM notes | Position | Notehead |
@@ -259,10 +264,12 @@ Voices come from the device profile (General MIDI notes by default); the table b
 | Crash | 49, 57 | 10 | x |
 | Anything else | — | 4 | normal |
 
-- The user can edit the map per channel (drum machines often deviate from GM).
+- Which note is which voice is edited in Profiles (drum machines often deviate from GM); in Score the user edits only the notation layer (staff position, notehead) per voice.
 - Ghost notes: velocity below 45 → notehead in parentheses.
 
 ### 6.8 Key and spelling
+
+Key detection is `core`'s single implementation (*Core and conventions* §4.5): major/minor first, with an optional mode stage. Score writes the key signature from the major/minor result and shows a detected mode by name.
 
 - **Detect** the key with the Krumhansl–Schmuckler method: build a histogram of the 12 pitch classes over all melodic channels, weighted by notated duration; correlate it with the 24 major/minor key profiles; take the best. Drums are excluded. Show the result with its runner-up ("A minor — or C major?") so the user can switch with one click.
 - Modal material (Dorian, Phrygian…) usually comes out as its relative major/minor. That's acceptable: the key signature is the same; the user can rename it.
@@ -278,7 +285,7 @@ Per staff, from the **median pitch** of its notes (MIDI note numbers, middle C =
 - 55–83 → treble clef;
 - ≥ 84 → treble clef with "8" above.
 
-Then a refinement: if the other clef (or octave clef) needs clearly fewer ledger lines over the whole part, choose that instead. If a part spans more than about 2.5 octaves with many notes at both ends (piano-like playing), propose a **grand staff** (phase 3: split notes between the two staves at middle C, keeping chords together). No mid-piece clef changes in the MVP.
+Then a refinement: if the other clef (or octave clef) needs clearly fewer ledger lines over the whole part, choose that instead. If a part spans more than about 2.5 octaves with many notes at both ends (piano-like playing), propose a **grand staff** (part of the `notation` baseline, *Core and conventions* §11, because Practice needs it: split notes between the two staves at middle C, keeping chords together). No mid-piece clef changes in the MVP.
 
 ### 6.10 Dynamics, articulation and ornaments
 
@@ -343,7 +350,7 @@ ScoreModel {
   parts: Part[]
   harmony: {measure, at: Fraction, symbol: ChordSymbol, extras?: Extra[]}[]                  // chord symbols, phase 2
 }
-Part  { id, name, abbr, channel?, drum: boolean, drumMap?, transpose?, staves: Staff[], extras?: Extra[] }  // 1 staff now, 2 for grand staff
+Part  { id, name, abbr, port?, channel?, drum: boolean, drumNotation?, transpose?, staves: Staff[], extras?: Extra[] }  // 1 staff now, 2 for grand staff
 Staff { id, clefs: {measure, at: Fraction, clef}[], measures: {voices: Voice[], extras?: Extra[]}[] }       // 1 voice now, more later
 Voice { events: Event[] }
 Event = Note | Chord | Rest  // Chord { notes: Note[] } shares one duration; Rest { measureRest?: boolean }; each with
@@ -375,7 +382,15 @@ MusicXML import arrives in phase 3, but the architecture is built for it from th
 
 ## 8. Technology
 
-Repository layout, package rules, licences and hosting for all tools: *Core and conventions* §3, §6 and §8. For Score: the score model, transcription, engraving (Verovio) and MusicXML live in `packages/notation`; capture, storage, files and sound in `core`; the piano roll and channel panel in `ui`.
+Repository layout, package rules, licences and hosting for all tools: *Core and conventions* §3, §6 and §8.
+
+**Uses from core**
+
+- **`core`:** MIDI (several inputs, clock), timeline and scheduled output, raw recording, lossless MIDI file read/write, key detection, quantize and swing, built-in sound, metronome and count-in, storage, files and the shared shelf (put a score's MIDI on it; open MIDI files from it).
+- **`notation`:** the score model, transcription, engraving (Verovio) and MusicXML, shared with Practice.
+- **`ui`:** piano roll (live view), channel panel, device picker, transport.
+- **Profiles:** voices and names per device.
+- **Own (`apps/score`):** the score view and editor, PDF export, the Score screens.
 
 | Need | Choice | Notes |
 | --- | --- | --- |
@@ -383,42 +398,19 @@ Repository layout, package rules, licences and hosting for all tools: *Core and 
 | Hosting | Cloudflare, static assets only (§8.1) | Must be HTTPS: browsers only offer MIDI on secure pages |
 | MIDI in/out | Web MIDI API | Permission prompt in Chrome and Firefox |
 | Engraving | **Verovio** (WebAssembly toolkit, npm `verovio`) | Professional layout, pagination, SVG output, page width/height options for A4/Letter, a timemap for cursor sync, basic MIDI output. Licence: LGPL-3.0 — compatible with an MIT project when shipped as a separate, unmodified file with its licence notice (§8.1). |
-| MIDI file writing | `@tonejs/midi` (or write SMF directly) | From the ScoreModel, not via Verovio, to get track names and both variants |
+| MIDI file reading and writing | `core`'s lossless reader and writer (*Core and conventions* §3) | From the ScoreModel, not via Verovio, to get track names and both variants |
 | Playback | Own Web Audio synth (oscillators + noise) + Web MIDI out | No samples, no runtime downloads; `smplr` was rejected because it loads samples from a CDN |
 | PDF | Render each Verovio page to SVG, then `svg2pdf.js` + `jsPDF` | Check that the music font's glyphs end up embedded or as paths |
 | Storage | IndexedDB (auto-save), JSON download/upload |  |
 
-**Import libraries.** `@tonejs/midi` also reads MIDI files (tempo map, meters, track names). MusicXML: an own parser on the browser's DOMParser (plus JSZip for `.mxl`) that maps into the ScoreModel; Verovio can render a MusicXML file directly, which is a useful visual reference when testing the importer.
+**Import.** MIDI files through `core`'s reader (tempo map, meters, track names). MusicXML: an own parser on the browser's DOMParser (plus JSZip for `.mxl`) that maps into the ScoreModel; Verovio can render a MusicXML file directly, which is a useful visual reference when testing the importer.
 
-### 8.1 Repository, licence and hosting
+### 8.1 Verovio and licences
 
-*Superseded where it differs by* Core and conventions *§2 and §8: repository `parrotlife-nl/miditools`, site `miditools.parrotlife.nl` with Score at `/score`, cross-origin isolation site-wide. The Verovio rules below still hold.*
+Repository, hosting, licences and free-plan safeguards for all tools: *Core and conventions* §2, §6 and §8. Score-specific:
 
-**Principle: everything runs in the browser.** No backend, no server-side code, no runtime calls to third-party services. All assets (code, Verovio's WebAssembly file, music font, sound samples) are shipped with the site, so the tool also works offline once loaded (optionally as an installable PWA with a service worker).
-
-**Repository.** Public GitHub repo, **MIT licence** for the project's own code. GitHub Actions runs lint, unit tests and the fixture tests on every push and pull request.
-
-**Third-party licences.** Every dependency must be MIT-compatible; check before adding one.
-
-- Verovio is **LGPL-3.0**, not MIT. Allowed in an MIT project when it stays a separate, unmodified, replaceable file (the WASM toolkit loaded at runtime, not merged into the app bundle), with its licence text and a link to its source in the repo and in the app's "About" screen. The repo must not present Verovio as MIT. No Verovio forks or patches: use released versions only; bugs and missing features are reported or contributed upstream, or worked around in our own code (e.g. in the MEI we generate). A patched Verovio would have to be published under LGPL and maintained by us.
-- Libraries with a dual licence (e.g. JSZip: MIT or GPL-3.0) are used under MIT.
-- Sound samples and fonts have licences too: pick a soundfont with a permissive licence and record it.
-- Keep a `THIRD_PARTY_NOTICES.md` listing each dependency, version, licence and source URL; CI fails if a new dependency's licence is not on the allow-list (MIT, BSD, Apache-2.0, ISC, and LGPL for Verovio only).
-
-**Hosting: live prototype on Cloudflare, static assets only.** On Cloudflare's free plan, requests for static files are free and unlimited, and bandwidth is not metered. The free-plan limits that do matter, and how we stay inside them:
-
-| Free-plan limit | Safeguard |
-| --- | --- |
-| Requests that run server code (Pages Functions / a Worker script) count against 100,000 per day | No Functions and no Worker script at all; no `run_worker_first`. Every request is a static file. |
-| 500 builds/deploys per month | Deploy only on merge to `main` (from GitHub Actions or the Cloudflare Git integration with branch previews limited); no deploy per commit. |
-| Max 25 MiB per file | Check the Verovio WASM and each sample file in CI; split or compress anything near the limit. |
-| Max 20,000 files per site | Soundfonts can contain thousands of sample files: pack samples per instrument into a few files; CI fails above 5,000 files. |
-
-Cloudflare now points new static sites to Workers static assets rather than Pages; either works, as long as no Worker script runs. A custom subdomain on an existing Cloudflare domain is free.
-
-**Chosen setup:** Workers static assets, configured in `wrangler.jsonc` with only an `assets` directory (no `main`, so no Worker script). GitHub Actions runs `wrangler deploy` on push to `main`, only when the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exist; otherwise the deploy job is skipped and CI stays green. The project is named **Midiscore** everywhere: GitHub repository `parrotlife-nl/midiscore` (public, MIT), Worker `midiscore`, served at **https://midiscore.parrotlife.nl** as a Workers custom domain (`routes` entry with `custom_domain: true` in `wrangler.jsonc`; Cloudflare creates the DNS record and certificate on deploy).
-
-**Optional, later:** Cloudflare Web Analytics (free, no cookies) for usage numbers; nothing else server-side.
+- Verovio is **LGPL-3.0**, not MIT. Allowed in an MIT project when it stays a separate, unmodified, replaceable file (the WASM toolkit loaded at runtime from `public/`, not merged into the app bundle), with its licence text and a link to its source in the repo and in the app's "About" screen. The repo must not present Verovio as MIT. **No Verovio forks or patches:** released versions only; bugs and missing features are reported or contributed upstream, or worked around in our own code (e.g. in the MEI we generate).
+- CI checks the Verovio WASM against the 25 MiB file limit.
 
 **Alternatives considered**
 
@@ -436,7 +428,7 @@ Cloudflare now points new static sites to Workers static assets rather than Page
 | Hand-played polyphony on one channel (e.g. piano with independent lines) | Unreadable chords and ties | MVP: chords + length rule. Phase 3: split into two voices per staff / grand staff |
 | Editing grows into a full score editor | Scope explosion | Fixed MVP edit set (§5.5); MusicXML for everything else |
 | Velocity ranges differ per instrument | Wrong dynamics/accents | Accents relative to the staff median; dynamics thresholds configurable per staff |
-| Drum machines using non-GM notes | Drums on wrong lines | Editable drum map per channel; save maps as presets |
+| Drum machines using non-GM notes | Drums on wrong lines | Device profiles (General MIDI by default), corrected in Profiles |
 | PDF fonts/glyphs | Broken symbols in PDF | Test the export early (phase 0 spike) |
 | MusicXML import needs more than the model, editor and playback support | Data loss on round trips, or a rewrite in phase 3 | MusicXML-shaped model from day one; unsupported content kept as extras and re-exported; import report; round-trip tests from phase 2 (§7.1) |
 | Chord recognition is ambiguous (C6 vs Am7, passing notes) | Wrong chord symbols | Bass note and key as tie-breakers; simpler chord wins near-ties; per-staff opt-out; one-click edit; can be switched off |
@@ -447,7 +439,7 @@ Cloudflare now points new static sites to Workers static assets rather than Page
 
 **Phase 1 — MVP.**
 
-- Capture with MIDI clock, or BPM + count-in; channel panel with names, drum checkbox, drum map.
+- Capture with MIDI clock, or BPM + count-in; channel panel with device, names and drum checkbox (voices from profiles).
 - Live piano roll.
 - After-the-fact transcription: straight 16th grid, length rules, note values/ties/rests, beams, key detection + spelling, automatic clef, drum staves, accents, ghost notes, staccato.
 - Score view (page + scroll), playback (built-in sounds + MIDI out) with cursor.
@@ -463,7 +455,7 @@ Cloudflare now points new static sites to Workers static assets rather than Page
 
 **Phase 3.**
 
-- MusicXML import, supported subset with import report (§5.8); tempo estimation without clock; key changes; grand staff and two voices per staff; grace notes and trills; tempo changes.
+- MusicXML import, supported subset with import report (§5.8); tempo estimation without clock; key changes; two voices per staff; grace notes and trills; tempo changes.
 
 ## 11. Testing and acceptance
 
@@ -484,7 +476,7 @@ Each has a proposed answer that the build follows until decided otherwise.
 
 - ~~Product name.~~ Decided: **Score**, a tool of Miditools.
 - Record and notate CC data too (e.g. sustain pedal as pedal marks, filter movements as text)? Proposed: store it always (the raw recording already does), notate only the sustain pedal, in phase 3.
-- More than one MIDI input at the same time? Proposed: no; one input port. Channels from one port already cover the typical setup (§3).
+- ~~More than one MIDI input at the same time?~~ Decided: yes, several inputs (*Core and conventions* §4.1).
 - Maximum recording length? Proposed: 30 minutes; recording stops with a message after that. The capture requirement (§5.1) is tested at 15 minutes.
 - Should a project hold several takes that can be compared? Proposed: no; one take per project. Saving a project file per take covers it for now.
 

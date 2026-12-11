@@ -32,7 +32,7 @@ Today MIDAS keeps its own device knowledge (`processes/midi_engine/devices/profi
 ### 2.3 Shared music vocabulary
 
 - MIDAS's `SCALES`, `KEY_MODES`, numeral and accidental convention, chord-name suffixes, `SWING_PRESETS` and drum voice ids are mirrored in the Miditools vocabulary file (`profiles/vocabulary/vocabulary.json`, CC0).
-- MIDAS keeps its code tables; a test asserts they equal the vocabulary file at the pinned version, so they can't drift. Names don't change, so the prompt doesn't change.
+- MIDAS keeps its code tables; a test asserts that every MIDAS entry equals the vocabulary file's entry at the pinned version (MIDAS's tables are a subset: the vocabulary may hold more names), so they can't drift. Names don't change, so the prompt doesn't change.
 - New names (e.g. *aeolian* as an alias of *minor*) are added in the vocabulary file first and only enter MIDAS through a normal decision.
 
 ### 2.4 Outputs Miditools can read
@@ -52,7 +52,7 @@ The engine and real-time path, Mode A, the pattern schema Claude writes, the sys
 
 ## 4. Gates
 
-- **B0** (`render_bars.py --compare`): byte-identical after the profile sync, since the regenerated profiles carry the same values.
+- **B0** (`render_bars.py --compare`): byte-identical after the profile sync, since the regenerated profiles carry the same values; any listed difference that changes what plays needs its own decision.
 - **Prompt eval:** not needed while names and the engine block are unchanged; needed if a profile difference changes what Claude sees.
 - **Jitter gate:** not needed (no real-time change).
 - New tests: profile sync equality, vocabulary equality, MIDI import → Mode B with fixtures.

@@ -26,11 +26,11 @@ It builds on the shared packages (*Core and conventions* §3) and adds a real-ti
 - No notation (that's Score) and no editing of the music. No compare mode (two sessions or takes side by side).
 - No audio input; MIDI only.
 - No generating or suggesting music.
-- No mobile support: browser MIDI access is missing on iOS (§13).
+- No mobile support: browser MIDI access is missing on iOS (*Core and conventions* §7).
 
 ## 3. Users and setting
 
-Musicians with hardware synths, drum machines or keyboards who want to understand what they or their machines play: checking the key before adding a part, seeing how a groove swings, comparing how tight two takes are, learning why a progression works, or debugging gear that doesn't respond. Typical sessions: a few minutes to an hour, 1–8 channels, mostly electronic, pop and jazz idioms.
+Musicians with hardware synths, drum machines or keyboards who want to understand what they or their machines play: checking the key before adding a part, seeing how a groove swings, seeing how tight one take is and how a groove has changed between takes, learning why a progression works, or debugging gear that doesn't respond. Typical sessions: a few minutes to an hour, 1–8 channels, mostly electronic, pop and jazz idioms.
 
 ## 4. Uses from core
 
@@ -64,7 +64,7 @@ The engine turns the incoming stream into numbers the cards display. It is separ
 | --- | --- |
 | Tempo | From MIDI clock (24 pulses per quarter, moving average). Without clock: estimated from note onsets (inter-onset histogram and autocorrelation), shown with confidence. Tempo drift over time is kept for the stability graph. |
 | Beat grid | From clock (Start/Song Position) or from the estimated tempo plus the first strong downbeat; needed for all timing metrics. |
-| Key and mode | Krumhansl–Schmuckler: pitch-class histogram weighted by duration, correlated with major/minor profiles, plus mode templates (Dorian, Phrygian, Lydian, Mixolydian, Aeolian, Locrian, harmonic minor). Best and runner-up with confidence. Drums excluded. |
+| Key and mode | `core`'s key detection (*Core and conventions* §4.5): Krumhansl–Schmuckler on a pitch-class histogram weighted by duration (major/minor), then the optional mode stage (Dorian, Phrygian, Lydian, Mixolydian, Aeolian, Locrian, harmonic minor). The Analyzer always runs the mode stage. Best and runner-up with confidence. Drums excluded. |
 | Chords | Same recognition as Score: segment per beat / half bar / bar, match chord templates, bass note for inversions; plus Roman numerals relative to the current key. About one beat behind live. |
 | Note histogram | Pitch classes weighted by duration, per channel or all. |
 | Outside the key | Share of notes (by count and by duration) outside the detected scale, and which notes. |
@@ -117,8 +117,8 @@ Turns detected features into one line, rule-based (no AI), e.g. *"Four-on-the-fl
 
 ## 9. Channel naming: profiles
 
-- Names come from the device's profile (*Profiles — Proposal*) when the user picks a device for a port and channel, or the device is recognised; otherwise from the built-in General MIDI profile: drum notes on channel 10, standard controller names, and instrument names from program changes when the gear sends them.
-- Adjustable per channel in the channel panel (from `ui`); changes are saved as the user's own profile in Profiles, so every tool sees them.
+- Names come from the device's profile (*Profiles — Proposal*) when the user picks a device for a port and channel, or the device is recognised by its port name; otherwise from the built-in General MIDI profile: drum notes on channel 10, standard controller names, and instrument names from program changes when the gear sends them.
+- A channel name for this session ("Bass") is set in the channel panel (from `ui`) and saved with the Analyzer's session. Voice display names belong to the device profile and are changed in Profiles, through the panel's "open in Profiles" link, so every tool sees them.
 
 ## 10. Dashboard mechanics
 
@@ -128,7 +128,7 @@ Turns detected features into one line, rule-based (no AI), e.g. *"Four-on-the-fl
 - **Starting layouts**: Groove (timing and drum cards), Harmony (key, chords, notes), Live (big readouts only), plus Reset. A user layout can be saved under a name.
 - **Persistence**: the layout and per-card view options are saved in browser storage and in the project file.
 - **Linking**: cards and the piano roll highlight each other. Clicking "F♯ × 6" in Which notes? lights those notes in the roll; hovering a groove step highlights its hits; hovering a chord highlights its bar.
-- Library: gridstack.js (MIT) or an own CSS-grid implementation; decide in the spike (§15).
+- Library: gridstack.js (MIT) or an own CSS-grid implementation; decide in the shared spike (*Core and conventions* §10).
 
 ## 11. Markers
 
@@ -141,6 +141,7 @@ Turns detected features into one line, rule-based (no AI), e.g. *"Four-on-the-fl
 
 - **Always recording**: every incoming message is kept with its timestamp in the background (the raw recording from `core`), whether or not a card shows it. Limit: a session of at least 60 minutes without slowing down.
 - **Export**: the session as a MIDI file; the event log as midicsv-style CSV; the analysis results (per bar) as CSV/JSON; markers with their snapshots; a PNG snapshot of the dashboard.
+- **Shared shelf** (*Core and conventions* §4.7): the session, or the range between two markers, can be put on the shelf as a MIDI file, for Score or the Toolbox; MIDI files on the shelf open here for analysis.
 - **Project file** (`.mtproj`, *Core and conventions* §5.2): raw recording, channel settings, layout, markers. Auto-save to browser storage, plus download/upload. A project or MIDI file can be reopened and analysed again.
 
 ## 13. UI and design principles
@@ -174,7 +175,7 @@ Per *Core and conventions* §3–§8. Analyzer specifics: analysis in a Web Work
 
 - **Fixture files** (MIDI) with known answers: straight and swung drum loops at known swing %, a bassline laid back by a known number of ms, flams at known spacing, progressions in major, minor and a mode, a 2-bar loop with a variation in bar 8, a file without clock where tempo must be estimated.
 - Unit tests per metric against those fixtures (tolerances stated per metric); tests for hysteresis (readouts don't flicker on a constant input).
-- Every card rendered at its smallest and largest size, with and without data, in each view option. After the build, the structured card-by-card test with real gear (§15).
+- Every card rendered at its smallest and largest size, with and without data, in each view option. After the build, the structured card-by-card test with real gear (*Core and conventions* §9).
 - **Usability test**: two or three musicians who haven't seen the tool, without help: connect gear, tell the key and tempo, find out which voice plays behind the beat, rearrange the dashboard, export the session. Target: under five minutes and no questions.
 
 ## 17. Desktop app (later)

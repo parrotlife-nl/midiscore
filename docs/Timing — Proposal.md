@@ -10,7 +10,7 @@ Timing runs short, repeatable tests on your MIDI gear and cabling. It listens to
 
 Results are kept per **setup** (a named combination of ports, cables, interface, hub), so you can answer practical questions: does the USB hub add jitter, is the Deluge a better master clock than the computer, does the TR-8S lag behind the TB-3, is DIN tighter than USB for this device.
 
-Every result says how precise the measurement itself was. When the browser's timestamps are too coarse to tell *tight* from *acceptable*, the lab says so instead of guessing.
+Every result says how precise the measurement itself was. When the browser's timestamps are too coarse to tell *tight* from *acceptable*, Timing says so instead of guessing.
 
 It uses `core`'s MIDI, timeline, scheduled output, statistics, verdict scale, precision self-test, setups and storage, and adds the test runners, report cards and compare. Everything ships in **one release**.
 
@@ -28,7 +28,7 @@ It uses `core`'s MIDI, timeline, scheduled output, statistics, verdict scale, pr
 
 - No audio measurement in v1 (MIDI-to-sound latency, audio round trip); MIDI only. See §19.
 - No clock generation as a product: Timing sends clock only to run its tests, it is not a master clock for a studio.
-- No automatic compensation; the lab suggests settings (e.g. "delay the TR-8S track by −4 ms"), the user applies them.
+- No automatic compensation; Timing suggests settings (e.g. "delay the TR-8S track by −4 ms"), the user applies them.
 - No conformance testing (SysEx, MPE, Song Position Pointer edge cases).
 - No special handling for Bluetooth or network MIDI: any port the OS shows can be tested like any other.
 - No shared online results database (would need a server); results travel as exported files.
@@ -100,6 +100,7 @@ All tests share one timeline: MIDI input timestamps and scheduled output timesta
 - **Measures:** median, P99, min and max delay, spread (P99 − median), lost messages.
 - **Under load** (optional): the same pings while Timing also sends a stream of CC messages (100 to 1,000 per second) on the same output. Shows congestion on DIN (about 1 ms per 3-byte message at 31.25 kbaud) and in interfaces.
 - **Note:** round trip is out + in; the two halves are often unequal, so one-way latency is not estimated.
+- **Saved to the setup:** the median round trip is written to the current setup (*Core and conventions* §4.3), where Practice and the other tools can read it.
 
 ### 6.4 Drift between devices
 
@@ -116,7 +117,7 @@ All tests share one timeline: MIDI input timestamps and scheduled output timesta
 
 ## 7. Precision self-test
 
-Every measurement is only as good as the timestamps under it. The self-test is implemented in `core`, so every tool shows the floor; Timing shows the full result and runs it on demand. The self-test runs first (and again when the browser, OS or interface changes) and sets the **measurement floor** for the setup.
+Every measurement is only as good as the timestamps under it. The self-test is implemented in `core` in two parts (*Core and conventions* §4.3): timestamp resolution runs quietly in every live tool, which shows the floor; output scheduling jitter needs a loopback and runs only here. Timing shows the full result and runs both on demand. The self-test runs first (and again when the browser, OS or interface changes) and sets the **precision floor** for the setup.
 
 - **Timestamp resolution:** the smallest step between input timestamps over a burst of incoming messages, and whether timestamps are quantized (e.g. to 1 ms).
 - **Output scheduling:** with a loopback cable, the jitter of scheduled sends (§6.5).
@@ -153,7 +154,7 @@ For scale: one 16th at 120 BPM is 125 ms; a clock pulse is 20.8 ms; a 3-byte DIN
 
 ## 10. Setups, reports and compare
 
-- **Setup** (the shared setup model, *Core and conventions* §4.3): a name plus a short description ("Deluge → hub → MacBook, TR-8S on DIN via MIO"), the ports used, browser, OS and the self-test floor. The user creates setups; Timing suggests a new one when the ports or browser change.
+- **Setup** (the shared setup model, *Core and conventions* §4.3): a name plus a short description ("Deluge → hub → MacBook, TR-8S on DIN via MIO"), the ports used, browser, OS, the precision floor, the MIDI round-trip latency and the device assignments. The user creates setups; Timing suggests a new one when the ports or browser change.
 - **Report card per run:** verdict, key numbers, one chart, setup, precision, date, duration, samples, advice line.
 - **Compare:** pick 2–4 runs of the same test (usually from different setups): overlaid CDFs, a table of the key numbers, and one line on the difference ("The hub adds 0.8 ms median and doubles the P99 spread").
 - **Export:** a run or a comparison as `.mtrun` (all raw timestamps, re-importable), CSV (samples), and a printable report (print stylesheet, so the browser saves it as PDF).
@@ -214,7 +215,7 @@ See *Core and conventions* §12. Timing benefits most: driver-level input timest
 - Cases: a perfect clock; a clock with 0.5 ms and 4 ms jitter; a clock 0.2% slow; a clock with two dropped pulses; warm-up drift; a loopback at 2 ms ± 0.3 ms and at 7 ms with a heavy tail; a loopback that loses messages under load; a follower 6 ms late with 1 ms spread; two devices drifting apart at 3 ms/min; a coarse 1 ms timestamp floor (verdict must read *can't tell*).
 - Unit tests for percentiles, the line fit, dropped-pulse detection, ping matching and the verdict rules.
 - Report cards and compare rendered for every case.
-- After the build: the structured test with real gear (§16): loopback cable on the interface, Deluge as master, TR-8S and TB-3 as followers, direct vs hub, Chrome vs Firefox.
+- After the build: the structured test with real gear (*Core and conventions* §9): loopback cable on the interface, Deluge as master, TR-8S and TB-3 as followers, direct vs hub, Chrome vs Firefox.
 - **Usability test:** two or three musicians who haven't seen the tool, without help: run the self-test, measure their master clock, measure one device following, change one thing in the setup, compare. Target: under ten minutes and no questions.
 
 ## 18. Build order within the release

@@ -30,7 +30,8 @@ The seven tool proposals were written independently. This spec settles everythin
 
 ```
 packages/core/       runtime: MIDI, timeline, scheduler, storage, files, statistics,
-                     music theory, sound, setups, precision, shelf, simulated ports
+                     music theory, sound, setups, precision, shelf, simulated ports,
+                     profile API and vocabulary loading
 packages/notation/   score model, transcription, engraving (Verovio), MusicXML
 packages/ui/         design tokens, piano roll, timing visuals, channel panel,
                      transport, report and verdict components, designed states
@@ -60,9 +61,11 @@ site/                start page
 | Key, chords, spelling, quantize, swing | core | Score, Analyzer, Practice, Toolbox |
 | Built-in sound, metronome, count-in | core | Score, Analyzer, Practice, Toolbox |
 | Storage, files, shared shelf | core | all |
-| Score model, transcription, engraving, MusicXML | notation | Score, Practice |
+| Profile API, vocabulary | core | all |
+| Score model, transcription, engraving (incl. grand staff), MusicXML | notation | Score, Practice |
 | Piano roll (read-only, editable, replay modes), falling notes | ui | Score, Analyzer, Practice, Toolbox |
-| Timing visuals ("In time?", groove strip, report cards) | ui | Analyzer, Practice, Timing |
+| Timing visuals ("In time?", groove strip) | ui | Analyzer, Practice, Timing |
+| Report and verdict components | ui | Analyzer, Practice, Timing |
 | Channel panel, device picker, drum-map view | ui | all live tools, Toolbox |
 
 ## 4. Runtime contracts
@@ -72,6 +75,7 @@ site/                start page
 - One interface for input and output. Web MIDI now; a native implementation (`midir`) in the desktop app later. Nothing outside `core` touches Web MIDI.
 - **Several inputs and outputs at once.** A voice is identified by **port + channel**.
 - SysEx is requested only by tools that need it (Librarian, Profiles' tester); the permission prompt is explained first.
+- Devices are recognised by **port name** in every tool; an Identity Request (SysEx) is sent only by the Librarian and Profiles.
 - **Simulated ports** with programmable behaviour: the demo sequencer (patterns, clock), a clock with tempo error, jitter, drift and dropped pulses, a loopback with a delay distribution and losses, a SysEx device that answers from fixtures.
 
 ### 4.2 Timeline and scheduling
@@ -82,20 +86,32 @@ site/                start page
 
 ### 4.3 Precision and setups
 
-- **Precision self-test** (from Timing): timestamp resolution and output scheduling jitter. Runs quietly the first time per browser and setup; the result, the **precision floor**, is shown by every live tool.
-- **Setup:** a named combination of ports, cables and interface, with browser, OS, precision floor, MIDI round-trip latency (measured in Timing) and audio output latency (calibrated in Practice). Any tool can read a setup; Practice reuses Timing's numbers when they exist.
+- **Precision self-test** (implemented in `core`, shown in full in Timing), in two parts:
+  - **Timestamp resolution** runs quietly the first time per browser and setup; the result, the **precision floor**, is shown by every live tool.
+  - **Output scheduling jitter** needs a loopback cable, so it runs only in Timing (or when a loopback is present).
+- **Setup:** a named combination of ports, cables and interface, with browser, OS, precision floor, MIDI round-trip latency (measured in Timing), audio output latency (calibrated in Practice's tap test), and the **device assignments**: per device an alias, its profile, port, channel and a polyphony override (as in MIDAS's `config.yaml`).
+- Practice may reuse Timing's MIDI-side figures; audio output latency always comes from Practice's tap test, because Timing measures no audio.
+- **Names:** channel names for a session ("Bass") live in the tool's project; voice display names belong to the device profile and are changed in Profiles.
 
 ### 4.4 Statistics and verdicts
 
 - Percentiles over all samples, no smoothing first; jitter as P50/P99 of the absolute deviation, in ms. Same definitions as the MIDAS jitter gate, so numbers are comparable.
 - **Verdict words, everywhere:** *tight / acceptable / loose*, plus the states *can't tell* (precision too coarse) and *short* (too few samples).
-- **One threshold table per measurement type** (performance spread, clock jitter, follow spread, latency, drift, …) in one config file in `core`. Tools add rows, never their own words.
-- Practice's per-note grades use their own words: *on / close / off / missed*.
+- **One threshold table per measurement type** in one config file in `core`. Tools add rows, never their own words. Each row names its statistic:
+
+| Measurement | Statistic | Used by |
+| --- | --- | --- |
+| Performance spread | Standard deviation of note offsets after removing the mean (push/pull) | Analyzer, Practice |
+| Clock jitter | P99 of absolute phase residuals (line fit through pulses) | Analyzer, Timing |
+| Follow spread | P99 − P1 of offsets | Timing |
+| Latency spread | P99 − median of delays | Timing |
+| Drift | Mean offset and trend (ms per minute) | Timing |
+- Practice's per-note grades use their own words: *on / close / off / missed*, plus *extra* for a played note that matches nothing.
 - Close hits: the retrigger filter (default 8 ms) always stays below the flam window's lower bound (default 10 ms).
 
 ### 4.5 Music theory
 
-- One implementation each of key detection, chord recognition, spelling, quantize (grid incl. triplets, strength, swing, window) and swing measurement.
+- One implementation each of key detection (major/minor first, with an optional mode stage), chord recognition, spelling, quantize (grid incl. triplets, strength, swing, window) and swing measurement.
 - Names come from the vocabulary file in `profiles/` (§5.4): mode names, numerals, chord suffixes, swing presets.
 - **Swing** is shown as a percentage and, where it matches, a preset name. Conversion to a delay in steps (as MIDAS stores it): percentage = (1 + delay) ÷ 2 × 100 (delay 0.16 ≈ 58%).
 
@@ -106,7 +122,7 @@ site/                start page
 
 ### 4.7 Files, storage and the shelf
 
-- **Files:** one interface for open, save, folder access (File System Access where available) and ZIP (JSZip, MIT); native dialogs in the desktop app later.
+- **Files:** one interface for open, save, folder access (File System Access where available), ZIP (JSZip, MIT), and midicsv-style CSV read and write; native dialogs in the desktop app later.
 - **Storage:** one IndexedDB database, one namespace per tool, a schema version per record type, one-time migrations (no runtime translation of old formats). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
 - **Shared shelf:** a list of MIDI files that any tool can put on and any tool can open, with name, source tool, date and (for Librarian files) device and slot. Producers in the first releases: Analyzer, Score, Practice, Toolbox, Librarian.
 
@@ -127,7 +143,7 @@ site/                start page
 
 ### 5.2 Own files
 
-All own files are JSON in one envelope: `{"app": "miditools", "kind": "...", "schemaVersion": N, "created": "...", ...}`, schemas in `profiles/schemas/`.
+All own files are JSON, or a ZIP whose `manifest.json` carries the envelope: `{"app": "miditools", "kind": "...", "schemaVersion": N, "created": "...", ...}`, schemas in `profiles/schemas/`.
 
 | Extension | Kind | Tool |
 | --- | --- | --- |
@@ -137,14 +153,17 @@ All own files are JSON in one envelope: `{"app": "miditools", "kind": "...", "sc
 | `.mtrun` | Test run or comparison with raw timestamps | Timing |
 | `.mtprogress` | Practice history and takes | Practice |
 | `.mtdevice` | Device profile extension or override | Profiles |
+| `.mtpack` | Practice pack metadata (next to each exercise `.mid`) | Practice |
+
+Result exports (analysis or take results as CSV or JSON) are plain exports, without the envelope.
 
 ### 5.3 Device profiles
 
-Defined in the Profiles proposal: MIDI Guide data as the base, plus a Miditools extension for what MIDI Guide doesn't cover (engine fields, storage recipes, timing hints, display names). Every tool reads profiles through `core`; General MIDI is the built-in default profile.
+Defined in the Profiles proposal: MIDI Guide data as the base, plus a Miditools extension for what MIDI Guide doesn't cover (engine fields, storage recipes, timing hints, display names). Every tool reads profiles through `core`; General MIDI is the built-in default profile. Profile ids are short, lower case, as in MIDAS (`tr8s`, `tb3`, `minilogue_xd`). Resolved profiles are published under `/data/profiles/<version>/`.
 
 ### 5.4 Music vocabulary
 
-One data file in `profiles/vocabulary/`: scale and mode names with intervals (MusicXML mode names, plus MIDAS's extra scales), Roman-numeral convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes. Shared with MIDAS (see *Brief to MIDAS*).
+One data file in `profiles/vocabulary/`: scale and mode names with intervals (MusicXML mode names, plus MIDAS's extra scales), Roman-numeral and accidental convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes. Shared with MIDAS (see *Brief to MIDAS*).
 
 ### 5.5 Test fixtures
 
@@ -155,18 +174,20 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 | What | Licence |
 | --- | --- |
 | Code | MIT |
-| Device profile data (`profiles/`, built on MIDI Guide) | CC BY-SA 4.0, with attribution to MIDI Guide |
+| Device profile data (`profiles/midi-guide/`, `extensions/`, `overrides/`, built on MIDI Guide) | CC BY-SA 4.0, with attribution to MIDI Guide |
+| `profiles/vocabulary/`, `schemas/`, `general-midi/` | CC0 |
+| `profiles/exporters/` (code) | MIT |
 | Other own data: vocabulary, packs, fixtures, built-in recipes | CC0 |
 | Verovio | LGPL-3.0, shipped as a separate unmodified file, no forks |
 
 - No GPL or AGPL code is copied, in any tool; the Librarian works from documentation, own captures and permissively licensed code. Relicensing the repository is ruled out.
-- `THIRD_PARTY_NOTICES.md` and a CI licence check with an allow-list (MIT, BSD, ISC, Apache-2.0, CC0, CC BY-SA for `profiles/` only, LGPL for Verovio only).
+- `THIRD_PARTY_NOTICES.md` and a CI licence check with an allow-list (MIT, BSD, ISC, Apache-2.0, CC0, CC BY-SA for the profile data folders only, LGPL for Verovio only).
 
 ## 7. Design
 
 - **`DESIGN.md` is the only source** for tokens and rules. Score uses the light paper variant; all other tools the dark studio variant.
 - System UI and monospace fonts, no web fonts. One data colour (blue) and one accent (amber) for recording, writing to a device and anything needing attention; never colour alone.
-- **Shared keys:** Space play/stop, R record, M marker, L loop, Ctrl/Cmd+Z undo, arrows move. A tool may add keys, never reassign these.
+- **Shared keys:** Space play/stop, R record, M marker, L loop, Ctrl/Cmd+Z undo, arrows move the selection or change the selected value (pitch, step). A tool may add keys, never reassign these.
 - Musician language; every statistic has a one-line explanation.
 - **Shared designed states:** no MIDI device, permission denied (MIDI or SysEx), Web MIDI not available (Safari, iOS), device unplugged, clock lost, nothing coming in, storage nearly full. Tools that work without Web MIDI (Toolbox, browsing in Profiles) stay usable in Safari and say which features need another browser.
 - Accessibility: real controls, visible focus, keyboard reachable, contrast 4.5:1, charts with a table alternative.
@@ -189,7 +210,7 @@ Once, before the first tool built on the new `core`: timestamp precision in Chro
 
 ## 11. Build order
 
-1. **Foundation:** rename the repository; extract `core`, `notation` and `ui` from today's Midiscore code; add the profile API and `profiles/` with General MIDI and the author's devices; run the shared spike.
+1. **Foundation:** rename the repository; extract `core`, `notation` and `ui` from today's Midiscore code; add what isn't there yet: the scheduler, simulated ports, the precision self-test, statistics and verdict tables, the profile API and `profiles/` with General MIDI and the author's devices, and the grand staff in `notation`; run the shared spike.
 2. **Tools in any order**, possibly in parallel, each against this spec.
 
 ## 12. Desktop app (later)
@@ -202,7 +223,7 @@ A Tauri app in the same repository (`apps/desktop`) with native MIDI (`midir`), 
 | --- | --- |
 | 1 | Short tool names under Miditools; paths and folders follow |
 | 2 | Packages defined up front: `core`, `notation`, `ui`, plus `profiles/` data |
-| 3 | One verdict vocabulary with per-measurement thresholds; Practice grades on/close/off/missed |
+| 3 | One verdict vocabulary with per-measurement thresholds and statistics; Practice grades on/close/off/missed/extra |
 | 4 | `performance.now()` is the master timeline |
 | 5 | One precision service and one setup model; cross-origin isolation site-wide |
 | 6 | Code MIT; profile data CC BY-SA (MIDI Guide); other data CC0; no GPL/AGPL code |
@@ -226,3 +247,5 @@ Applied to all proposals on Dec 11, 2026 (step 5 of the harmonization); kept her
 | Librarian | Device definitions become profiles (storage section); pattern → MIDI export as part of Read; SysEx transport in `core`; licence per §6 (no repository relicensing) |
 | Toolbox | MIDI map section replaced by profiles; drop "one hand per track" for Practice; shelf in `core` |
 | Overview | Seven tools incl. Profiles; points to this spec |
+
+An independent review of all ten documents followed the same day; its fixes (shared key rule, names split between projects and profiles, one key-detection algorithm, grand staff in `notation`, profile ids and data path, the two-part self-test, the *extra* grade, statistics per threshold row, audio latency always from Practice's tap test) are applied in this version.
