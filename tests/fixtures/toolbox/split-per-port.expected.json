@@ -1,0 +1,24 @@
+{
+  "case": "split-per-port",
+  "description": "One file per MIDI port: a track without a port event plays on port 1, one after a port 2 event on port 2.",
+  "source": "generated",
+  "expect": {
+    "op": "splitPerPort",
+    "options": {},
+    "notes_total": 3,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "split-per-port-port1",
+        "notes": 2
+      },
+      {
+        "name": "split-per-port-port2",
+        "notes": 1
+      }
+    ]
+  }
+}

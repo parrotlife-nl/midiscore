@@ -1,0 +1,24 @@
+{
+  "case": "split-at-markers",
+  "description": "One file per marked section; the chorus starts with the names, tempo, meter, volume and last channel pressure in effect there.",
+  "source": "generated",
+  "expect": {
+    "op": "splitAtMarkers",
+    "options": {},
+    "notes_total": 3,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "split-at-markers-Verse",
+        "notes": 2
+      },
+      {
+        "name": "split-at-markers-Chorus",
+        "notes": 1
+      }
+    ]
+  }
+}
