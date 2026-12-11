@@ -48,13 +48,54 @@ function checkRun(x: unknown): Run {
   if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !TEST_IDS.has(r.test as TestId) || !r.result || !r.floor || typeof r.date !== 'string') {
     throw new MtrunError('This .mtrun file is damaged: a run in it is incomplete.');
   }
+  if (r.raw !== null && r.raw !== undefined && !rawIsWellFormed(r.raw)) throw new MtrunError(DAMAGED_RAW);
+  if (!r.settings || typeof r.settings !== 'object' || !r.ports || typeof r.ports !== 'object') {
+    throw new MtrunError('This .mtrun file is damaged: a run in it is incomplete.');
+  }
   return r as Run;
+}
+
+const DAMAGED_RAW = 'This .mtrun file is damaged: the measured timestamps of a run cannot be read.';
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const numbers = (v: unknown) => Array.isArray(v) && v.every(isNum);
+
+/** The raw samples are re-analysed on import, so their shape is checked first: a damaged file gets a message, not a crash. */
+function rawIsWellFormed(raw: unknown): boolean {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object') return false;
+  switch (r.kind) {
+    case 'clock':
+      return numbers(r.pulses) && Array.isArray(r.transport) && r.transport.every((x) => x && typeof x === 'object' && isNum((x as { t: unknown }).t));
+    case 'pings':
+      return (
+        Array.isArray(r.pings) &&
+        r.pings.every((p) => {
+          const q = p as Record<string, unknown> | null;
+          return !!q && isNum(q.sent) && isNum(q.note) && isNum(q.velocity) && (q.returned === null || isNum(q.returned));
+        }) &&
+        isNum(r.loadPerSecond) &&
+        isNum(r.unmatched)
+      );
+    case 'follow':
+      return numbers(r.clockSent) && isNum(r.startSent) && numbers(r.notes) && (r.noteEvery === '16th' || r.noteEvery === 'beat');
+    case 'drift':
+      return numbers(r.a) && numbers(r.b) && (r.mode === 'timing' || r.mode === 'device-a' || r.mode === 'free-run');
+    default:
+      return false;
+  }
 }
 
 /** Results follow the current statistics: every run with raw data is analysed again. The self-test keeps its result. */
 export function reanalyse(run: Run): Run {
   if (!run.raw) return run;
-  const again = analyse(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly, deviceName: run.ports.input?.name });
+  let again: ReturnType<typeof analyse>;
+  try {
+    again = analyse(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly, deviceName: run.ports.input?.name });
+  } catch {
+    // Well-formed but impossible data (e.g. too few samples for any statistic) is still a damaged file to the user.
+    throw new MtrunError(DAMAGED_RAW);
+  }
   return again ? { ...run, result: again.result, judgement: again.judgement } : run;
 }
 
@@ -116,6 +157,33 @@ export function sampleTable(run: Run): { header: string[]; rows: string[][] } | 
     return { header: ['pulse', 'time_ms', 'phase_offset_ms'], rows: r.ownClock.residuals.map(([t, o], i) => [String(i + 1), n3(t), n3(o)]) };
   }
   return null;
+}
+
+/** What each CSV column holds, so the export can say it where users see it. */
+const COLUMN_MEANING: Readonly<Record<string, string>> = {
+  run: 'run letter and setup label',
+  setup: 'setup name',
+  pulse: 'clock pulse number',
+  time_ms: 'time since the first sample',
+  interval_ms: 'gap since the previous pulse',
+  ping: 'ping number',
+  sent_ms: 'when the ping was sent',
+  returned_ms: 'when it came back (empty: lost)',
+  round_trip_ms: 'out and back (empty: lost)',
+  note: 'note number',
+  velocity: 'velocity of the ping (with the note, it tells pings apart)',
+  offset_ms: 'late (+) or early (−) against the expected 16th or beat',
+  offset_b_vs_a_ms: 'device B behind (+) or ahead (−) of device A',
+  phase_offset_ms: 'pulse against a perfectly steady clock',
+  beat: 'beat number',
+};
+
+/** One line per CSV column for the export menu: "name: meaning". Null when the runs have no samples. */
+export function csvColumns(runs: readonly { label: string; run: Run }[]): string[] | null {
+  const table = runs.map((x) => sampleTable(x.run)).find((t) => t);
+  if (!table) return null;
+  const header = runs.length > 1 ? ['run', 'setup', ...table.header] : table.header;
+  return header.map((c) => `${c}: ${COLUMN_MEANING[c] ?? c}`);
 }
 
 /** CSV of one run, or of several with a run and setup column in front. Null when there are no samples. */

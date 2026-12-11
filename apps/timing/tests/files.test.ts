@@ -1,6 +1,6 @@
 /** The .mtrun file (envelope, refusal of other files and versions, re-analysis on import) and the samples CSV. */
 import { describe, expect, test } from 'vitest';
-import { comparisonFile, MtrunError, parseMtrun, runFile, samplesCsv } from '../src/files';
+import { comparisonFile, csvColumns, MtrunError, parseMtrun, runFile, samplesCsv } from '../src/files';
 import type { Run } from '../src/types';
 import { CASES } from './cases/cases';
 
@@ -61,6 +61,27 @@ describe('.mtrun', () => {
     expect(msg('{"app":"miditools","kind":"timing-run","schemaVersion":2,"run":{}}')).toMatch(/format version 2; this version of Timing reads version 1 only/);
     expect(msg('{"app":"miditools","kind":"timing-comparison","schemaVersion":1,"runs":[{"id":"x"}]}')).toMatch(/damaged/);
   });
+
+  test('a run with malformed raw data is refused as damaged, not with a script error', async () => {
+    const run = await caseRun('loopback-2ms');
+    const refused = (raw: unknown) => {
+      try {
+        parseMtrun(JSON.stringify({ ...runFile(run), run: { ...run, raw } }));
+      } catch (e) {
+        expect(e).toBeInstanceOf(MtrunError);
+        return (e as Error).message;
+      }
+      throw new Error('not refused');
+    };
+    const damaged = /damaged: the measured timestamps of a run cannot be read/;
+    expect(refused({ kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 })).toMatch(damaged);
+    expect(refused({ kind: 'pings', pings: [{ sent: 'x', note: 60, velocity: 1, returned: null }], loadPerSecond: 0, unmatched: 0 })).toMatch(damaged);
+    expect(refused({ kind: 'clock', pulses: [1, 2, null], transport: [] })).toMatch(damaged);
+    expect(refused({ kind: 'nonsense' })).toMatch(damaged);
+    // A run stopped before its first ping is well-formed: it imports.
+    const empty = { kind: 'pings', pings: [], loadPerSecond: 0, unmatched: 0 };
+    expect(() => parseMtrun(JSON.stringify({ ...runFile(run), run: { ...run, raw: empty } }))).not.toThrow();
+  });
 });
 
 describe('CSV', () => {
@@ -80,5 +101,20 @@ describe('CSV', () => {
     const two = samplesCsv([{ label: 'A Direct', run }, { label: 'B Hub', run: { ...run, setupName: 'Hub' } }])!.split('\n');
     expect(two[0]).toBe('run,setup,pulse,time_ms,interval_ms');
     expect(two.some((l) => l.startsWith('B Hub,Hub,'))).toBe(true);
+  });
+});
+
+describe('CSV columns for the export menu', () => {
+  test('every column of a round trip is named and explained', async () => {
+    const run = await caseRun('loopback-2ms');
+    const cols = csvColumns([{ label: 'A', run }])!;
+    expect(cols.map((c) => c.split(':')[0])).toEqual(['ping', 'sent_ms', 'returned_ms', 'round_trip_ms', 'note', 'velocity']);
+    expect(cols.every((c) => !c.endsWith(`: ${c.split(':')[0]}`))).toBe(true);
+  });
+
+  test('a comparison adds run and setup', async () => {
+    const run = await caseRun('perfect-clock');
+    const cols = csvColumns([{ label: 'A', run }, { label: 'B', run }])!;
+    expect(cols.slice(0, 2).map((c) => c.split(':')[0])).toEqual(['run', 'setup']);
   });
 });
