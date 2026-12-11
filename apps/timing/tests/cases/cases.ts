@@ -15,7 +15,8 @@ import {
   type ClockSourceOptions,
   type LoopbackOptions,
 } from '@miditools/core';
-import type { ClockStabilityResult, Floor, RoundTripResult, SelfTestResult } from '../../src/types';
+import type { SetupFloor } from '@miditools/core';
+import type { ClockStabilityResult, RoundTripResult, SelfTestResult } from '../../src/types';
 import { FINE_FLOOR, runVirtual } from '../helpers';
 
 export interface SimCase {
@@ -41,7 +42,7 @@ async function clockCase(source: Omit<ClockSourceOptions, 'clock'>, bpmSetting?:
   return outcome;
 }
 
-async function roundTripCase(loop: Omit<LoopbackOptions, 'clock'>, loadPerSecond = 0, floor: Floor = FINE_FLOOR): Promise<RunOutcome> {
+async function roundTripCase(loop: Omit<LoopbackOptions, 'clock'>, loadPerSecond = 0, floor: SetupFloor = FINE_FLOOR): Promise<RunOutcome> {
   const clock = new VirtualClock();
   const l = createLoopback({ ...loop, clock });
   const { outcome } = await runVirtual(clock, RUNNERS['round-trip'], {

@@ -2,8 +2,8 @@
  * The contract between the test runners and the UI. A runner wires ports and the scheduler, collects raw samples,
  * reports live progress, and ends in a raw record plus its analysis. Runners never touch the DOM.
  */
-import type { MidiInputPort, MidiOutputPort, Scheduler, TimerClock } from '@miditools/core';
-import type { Floor, RawData, TestId, TestResult, TestSettings, Judgement } from '../types';
+import type { MidiInputPort, MidiOutputPort, Scheduler, SetupFloor, TimerClock } from '@miditools/core';
+import type { Judgement, RawData, TestId, TestResult, TestSettings } from '../types';
 import type { Analyser } from '../analysis/analyser';
 
 export interface RunContext {
@@ -19,7 +19,7 @@ export interface RunContext {
   output?: MidiOutputPort;
   /** Drift with device B on its own port. */
   inputB?: MidiInputPort;
-  floor: Floor;
+  floor: SetupFloor;
   /** Computes the final statistics; the page's sends large runs to a worker. Without one, analysis runs inline. */
   analyser?: Analyser;
   /** Called once when collecting ends and the statistics are computed; a long run takes a moment. */

@@ -1,6 +1,7 @@
 /** Words and number formats shared by the Timing UI. */
 import type { Verdict, VerdictResult } from '@miditools/core';
-import type { Floor, Judgement, TestId } from '../types';
+import type { SetupFloor } from '@miditools/core';
+import type { Judgement, TestId } from '../types';
 
 export interface TestInfo {
   id: TestId;
@@ -63,7 +64,7 @@ export function floorText(v: number): string {
   return `±${Number(v.toPrecision(2))} ms`;
 }
 
-export function floorBadge(f: Floor | undefined): string {
+export function floorBadge(f: SetupFloor | undefined): string {
   if (!f) return 'measuring…';
   if (f.outputMs === undefined) return floorText(f.inputMs);
   return `in ${floorText(f.inputMs)} · out ${floorText(f.outputMs)}`;
@@ -85,27 +86,3 @@ export function durationText(msTotal: number): string {
 
 export const count = (n: number) => n.toLocaleString('en-US');
 
-/** "Chrome 131", from the user agent; good enough to tell browsers apart in a report. */
-export function browserName(ua = navigator.userAgent): string {
-  const rules: [RegExp, string][] = [
-    [/Edg\/(\d+)/, 'Edge'],
-    [/OPR\/(\d+)/, 'Opera'],
-    [/Firefox\/(\d+)/, 'Firefox'],
-    [/Chrome\/(\d+)/, 'Chrome'],
-    [/Version\/(\d+).*Safari/, 'Safari'],
-  ];
-  for (const [re, name] of rules) {
-    const m = re.exec(ua);
-    if (m) return `${name} ${m[1]}`;
-  }
-  return 'Unknown browser';
-}
-
-export function osName(ua = navigator.userAgent): string {
-  if (/Windows/.test(ua)) return 'Windows';
-  if (/iPhone|iPad/.test(ua)) return 'iOS';
-  if (/Mac OS X/.test(ua)) return 'macOS';
-  if (/Android/.test(ua)) return 'Android';
-  if (/Linux/.test(ua)) return 'Linux';
-  return 'Unknown OS';
-}

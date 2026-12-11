@@ -5,7 +5,8 @@
  */
 import { h, select } from '@miditools/ui';
 import type { RunSummary } from '../store/index';
-import type { Setup, TestId } from '../types';
+import type { Setup } from '@miditools/core';
+import type { TestId } from '../types';
 import { MAX_COMPARE } from './compare';
 import { testInfo, TESTS, VERDICT_WORDS } from './format';
 
