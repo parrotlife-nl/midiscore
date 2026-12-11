@@ -5,6 +5,7 @@
  */
 import type { ChordEvent, Grid } from '../engine';
 import { pretty } from './format';
+import { barBeats, linkedNote, type Link } from './link';
 
 export interface RollNote {
   voice: string;
@@ -26,6 +27,8 @@ export interface RollView {
   scale: number[] | null;
   /** Off-key pitch classes the user asked to light (the only use of the accent here). */
   highlight: ReadonlySet<number>;
+  /** What a hovered or focused card points at: a bar (shaded) or a drum step's hits (outlined). */
+  link: Link | null;
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -47,7 +50,7 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
   }
   const g = canvas.getContext('2d')!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const col = { f0: css('--frame-0'), f1: css('--frame-1'), line: css('--line'), text: css('--text'), dim: css('--text-dim'), accent: css('--accent'), ui: css('--font-ui'), num: css('--font-num') };
+  const col = { f0: css('--frame-0'), f1: css('--frame-1'), f2: css('--frame-2'), line: css('--line'), text: css('--text'), dim: css('--text-dim'), accent: css('--accent'), ui: css('--font-ui'), num: css('--font-num') };
   g.fillStyle = col.f0;
   g.fillRect(0, 0, w, hgt);
 
@@ -56,9 +59,16 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
   const toBeat = (t: number) => (t - origin) / beatMs;
   const nowB = toBeat(st.now);
   const visible = (w - LABEL_W) / PX_PER_BEAT;
-  const left = Math.max(st.grid ? 0 : -1, nowB - visible * 0.85);
+  let left = Math.max(st.grid ? 0 : -1, nowB - visible * 0.85);
+  const linkBar = st.link?.kind === 'bar' && st.grid ? barBeats(st.link.bar, st.grid) : null;
+  // A bar pointed at off screen scrolls into view while it is pointed at.
+  if (linkBar && (linkBar[0] < left || linkBar[1] > left + visible)) left = Math.max(0, linkBar[0] - 1);
   const x = (b: number) => LABEL_W + (b - left) * PX_PER_BEAT;
 
+  if (linkBar) {
+    g.fillStyle = col.f2;
+    g.fillRect(x(linkBar[0]), CHORD_H, (linkBar[1] - linkBar[0]) * PX_PER_BEAT, hgt - CHORD_H);
+  }
   // Bars, beats, chord names.
   const bpb = st.grid?.beatsPerBar ?? 4;
   if (st.grid) {
@@ -134,6 +144,13 @@ export function drawAnalyzerRoll(canvas: HTMLCanvasElement, st: RollView) {
         } else {
           g.fillStyle = col.text;
           g.fillRect(nx, ny, nw, noteH);
+        }
+        if (linkedNote(st.link, n, st.grid)) {
+          // A hit of the hovered groove step: a ring around it, no colour needed.
+          g.globalAlpha = 1;
+          g.strokeStyle = col.text;
+          g.lineWidth = 2;
+          g.strokeRect(nx - 3, ny - 3, nw + 6, noteH + 6);
         }
       }
       g.globalAlpha = 1;

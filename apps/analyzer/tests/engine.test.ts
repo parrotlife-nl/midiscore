@@ -271,6 +271,34 @@ describe('roman numerals', () => {
   });
 });
 
+describe('velocity per bar', () => {
+  test('each bar of the window gives its mean velocity per voice, bars without notes left out', () => {
+    // 4 notes a bar at 120 BPM on port 'kb': bars 1–3 at 40, 70, 100; bar 4 silent; bar 5 alternating 50/90.
+    const vel = [[40], [70], [100], [], [50, 90]];
+    const notes: EngineInput[] = [];
+    vel.forEach((vs, bar) => {
+      if (!vs.length) return;
+      for (let beat = 0; beat < 4; beat++) {
+        const t = bar * 2000 + beat * 500;
+        notes.push({ port: 'kb', t, bytes: [0x90, 48, vs[beat % vs.length]] }, { port: 'kb', t: t + 250, bytes: [0x80, 48, 0] });
+      }
+    });
+    const run = stream(merge(clockStream('kb', 120, 5 * 96 + 1), notes), { window: 'all' });
+    const ch = run.final.channels.find((c) => c.voice === 'kb:1')!;
+    expect(ch.velocity.perBar).toEqual([
+      { bar: 1, mean: 40 },
+      { bar: 2, mean: 70 },
+      { bar: 3, mean: 100 },
+      { bar: 5, mean: 70 },
+    ]);
+    // A 4-bar window keeps only its own bars.
+    const four = stream(merge(clockStream('kb', 120, 5 * 96 + 1), notes), { window: '4' }).final;
+    const from = four.windowBars!.from;
+    expect(from).toBeGreaterThan(1);
+    expect(four.channels.find((c) => c.voice === 'kb:1')!.velocity.perBar.map((p) => p.bar)).toEqual([1, 2, 3, 5].filter((b) => b >= from));
+  });
+});
+
 describe('names come from the shared vocabulary', () => {
   test('chord suffixes, numeral suffixes and mode names', () => {
     const vocab = vocabulary();
