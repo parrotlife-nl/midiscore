@@ -203,7 +203,15 @@ export interface ChannelStats {
   low: number | null;
   high: number | null;
   polyphony: number;
-  velocity: { histogram: number[]; mean: number | null; sd: number | null };
+  /** Share of the notes below MIDI 48 (an octave under middle C), 0–1; null without notes. */
+  lowShare: number | null;
+  /** Notes of this voice per bar of the window (bar 1-based), bars without notes left out. */
+  notesByBar: { bar: number; notes: number }[];
+  /**
+   * Velocity histogram (8 bins of 16), mean and SD over the window; `perBar` is the mean velocity of each bar of the
+   * window that has notes of this voice (bar 1-based), the last 64 at most, for the Velocity card's "over time" view.
+   */
+  velocity: { histogram: number[]; mean: number | null; sd: number | null; perBar: { bar: number; mean: number }[] };
 }
 
 export interface ActivityResult {

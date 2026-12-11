@@ -27,7 +27,7 @@ export interface Layout {
 }
 
 /** What the layout logic needs to know of a card; the whole card module fits. */
-export type CardSpec = Pick<CardModule, 'id' | 'title' | 'min' | 'max' | 'views'>;
+export type CardSpec = Pick<CardModule, 'id' | 'title' | 'min' | 'max' | 'views' | 'size'>;
 export type Catalog = Readonly<Record<string, CardSpec>>;
 
 type Spot = [id: string, x: number, y: number, w: number, h: number];
@@ -41,7 +41,7 @@ export interface Starting {
   spots: Spot[];
 }
 
-/** The default ★ layout: three big readouts first, then the four question cards. */
+/** The default ★ layout: three big readouts first, then the four question cards; the other cards wait in the library. */
 const DEFAULT_SPOTS: Spot[] = [
   ['tempo', 0, 0, 4, 4],
   ['key', 4, 0, 4, 4],
@@ -56,22 +56,24 @@ export const STARTING: Starting[] = [
   {
     id: 'groove',
     label: 'Groove',
-    explain: 'Timing and drum cards: tempo, in time?, the groove and what repeats.',
+    explain: 'Timing and drum cards: tempo, in time?, the groove, what repeats and velocity.',
     spots: [
       ['tempo', 0, 0, 3, 4],
       ['timing', 3, 0, 9, 5],
       ['groove', 0, 5, 8, 6],
       ['repeats', 8, 5, 4, 6],
+      ['velocity', 0, 11, 6, 4],
     ],
   },
   {
     id: 'harmony',
     label: 'Harmony',
-    explain: 'Key, chords and which notes are played.',
+    explain: 'Key, chords, the chord progression and which notes are played.',
     spots: [
       ['key', 0, 0, 4, 4],
       ['chord', 0, 4, 4, 4],
       ['notes', 4, 0, 8, 7],
+      ['progression', 0, 8, 12, 3],
     ],
   },
   { id: 'live', label: 'Live', explain: 'Only the three big readouts: tempo, key and chord.', spots: [['tempo', 0, 0, 4, 4], ['key', 4, 0, 4, 4], ['chord', 8, 0, 4, 4]] },
@@ -142,12 +144,12 @@ export function startingLayout(id: StartingId, current?: Layout, cat: Catalog = 
   return fromSpots(start.spots, cat, (card) => current?.cards.find((c) => c.id === card)?.views);
 }
 
-/** The size a card gets when it is added: its size in the ★ layout, or its smallest. */
+/** The size a card gets when it is added: its size in the ★ layout, else the size it asks for, else its smallest. */
 export function initialSize(id: string, cat: Catalog = CARDS): { w: number; h: number } {
   const spot = DEFAULT_SPOTS.find(([s]) => s === id);
   const spec = cat[id];
   if (!spec) throw new LayoutError(`No card "${id}".`);
-  const p = clampPlacement({ id, x: 0, y: 0, w: spot?.[3] ?? spec.min.w, h: spot?.[4] ?? spec.min.h, views: {} }, spec);
+  const p = clampPlacement({ id, x: 0, y: 0, w: spot?.[3] ?? spec.size?.w ?? spec.min.w, h: spot?.[4] ?? spec.size?.h ?? spec.min.h, views: {} }, spec);
   return { w: p.w, h: p.h };
 }
 
