@@ -23,7 +23,7 @@ The seven tool proposals were written independently. This spec settles everythin
 | Toolbox | `/toolbox`, `apps/toolbox` | Inspect, fix and batch-edit MIDI files |
 | Profiles | `/profiles`, `apps/profiles` | What Miditools knows about each device; the shared device data |
 
-- Repository: `parrotlife-nl/miditools`. Site: `miditools.parrotlife.nl`, start page at `/`, `midiscore.parrotlife.nl` redirects to `/score`.
+- Repository: `parrotlife-nl/miditools`. Site: `miditools.parrotlife.nl`, start page at `/`. The old `midiscore.parrotlife.nl` domain is removed, with no redirect.
 
 ## 3. Repository and packages
 

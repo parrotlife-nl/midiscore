@@ -44,8 +44,8 @@ Dec 11, 2026 · Draft
 
 Done once by the PM and Core, with The Boss logged in to GitHub and Cloudflare in the browser.
 
-- [ ] Rename the repository `midiscore` → `miditools` (GitHub keeps a redirect); update the local remote.
-- [ ] Cloudflare: Worker `miditools`, custom domain `miditools.parrotlife.nl`; a redirect rule from `midiscore.parrotlife.nl/*` to `miditools.parrotlife.nl/score`; an API token limited to deploying Workers on this account; update the repository secrets.
+- [ ] Rename the repository `midiscore` → `miditools`; update the local remote and every reference to the old name.
+- [ ] Cloudflare: Worker `miditools`, custom domain `miditools.parrotlife.nl`; remove the old `midiscore` Worker and its `midiscore.parrotlife.nl` domain (no redirect); an API token limited to deploying Workers on this account; update the repository secrets.
 - [ ] Branch protection on `main`: CI checks required, no force push, squash merge and auto-merge allowed.
 - [ ] Labels and one issue per workstream (PM, Core, and the tools of wave 1; later waves when they start).
 - [ ] `.claude/settings.json`: allow npm, npx, node, git, gh and Playwright; deny `wrangler deploy`, pushes to `main` and force pushes. Automatic approvals on in every session.
