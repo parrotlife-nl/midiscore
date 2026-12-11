@@ -34,6 +34,10 @@ jobs:
     # Same-repo pull requests only: forks get no secrets.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    # A newer push to the same PR makes an older upload pointless.
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
@@ -80,7 +84,7 @@ jobs:
             body=$(printf '%s\n**Preview:** none yet. The version was uploaded (%s) for commit %s, but Version URLs are off for the Worker; they turn on with the next production deploy.\n' "$marker" "${version_id:-unknown id}" "${SHA:0:7}")
           fi
           # One comment per pull request, updated on every push.
-          id=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          id=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -f body="$body" > /dev/null
           else
