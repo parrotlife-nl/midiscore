@@ -1,4 +1,4 @@
-/** ★ How does it groove?: a 16-step strip per drum voice with velocity and timing offset per step. */
+/** ★ How does it groove?: a strip of 16th steps (one bar) per drum voice with velocity and timing offset per step. */
 import { h } from '@miditools/ui';
 import type { GrooveVoice, Snapshot } from '../../engine';
 import { fixed, signed, srTable, svg, waiting } from '../format';
@@ -8,11 +8,11 @@ const CELL = 20;
 const ROW = 22;
 
 /** One strip: bars for velocity, a tick for the timing offset (left of centre = early). ±30 ms fills half a cell. */
-function strip(v: GrooveVoice, steps: number, view: string): SVGSVGElement {
+function strip(v: GrooveVoice, steps: number, beats: Set<number>, view: string): SVGSVGElement {
   const g = svg('svg', { class: 'strip', viewBox: `0 0 ${steps * CELL} ${ROW}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   for (let i = 0; i < steps; i++) {
     const x = i * CELL;
-    g.append(svg('rect', { class: i % 4 === 0 ? 'cell beat' : 'cell', x: x + 1, y: 1, width: CELL - 2, height: ROW - 2 }));
+    g.append(svg('rect', { class: beats.has(i) ? 'cell beat' : 'cell', x: x + 1, y: 1, width: CELL - 2, height: ROW - 2 }));
     const vel = v.velocity[i];
     if (vel === null || vel === undefined) continue;
     if (view !== 'timing') {
@@ -38,7 +38,8 @@ export const grooveCard: CardModule = {
   create() {
     const el = h('div', { class: 'card-body groove' });
     const update = memo(
-      ({ steps, voices }, views, env) => {
+      ({ steps, beats, voices }, views, env) => {
+        const beatSet = new Set(beats);
         el.replaceChildren();
         if (!voices.length) {
           el.append(waiting(env.live ? 'Listening… drum voices (channel 10) appear here.' : 'No drums in this session.'));
@@ -48,7 +49,7 @@ export const grooveCard: CardModule = {
           h(
             'div',
             { class: 'strips' },
-            ...voices.map((v) => h('div', { class: 'srow' }, h('span', { class: 'sname', title: `${env.voiceName(v.voice)}, note ${v.note}` }, v.name), strip(v, steps, views.show))),
+            ...voices.map((v) => h('div', { class: 'srow' }, h('span', { class: 'sname', title: `${env.voiceName(v.voice)}, note ${v.note}` }, v.name), strip(v, steps, beatSet, views.show))),
           ),
           h('p', { class: 'sub dim' }, views.show === 'timing' ? 'Tick left of centre: early; right: late (±30 ms at the edge).' : views.show === 'velocity' ? 'Bar height: average velocity on that step.' : 'Bars: velocity · tick: early (left) or late (right).'),
         );
@@ -65,6 +66,8 @@ export const grooveCard: CardModule = {
       },
       (s: Snapshot) => ({
         steps: s.groove.steps,
+        // Beat starts from the meter: 6/8 marks steps 1 and 7, 7/8 2+2+3 steps 1, 5 and 9.
+        beats: s.groove.beats,
         voices: s.groove.voices.map((v) => ({ ...v, velocity: v.velocity.map((x) => (x === null ? null : Math.round(x))), offsetMs: v.offsetMs.map((x) => (x === null ? null : Math.round(x))) })),
       }),
     );
