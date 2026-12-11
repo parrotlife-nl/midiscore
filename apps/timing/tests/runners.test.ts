@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { plannedDuration, RUNNERS } from '../src/runners';
 import { createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
 import { createScheduler } from '../src/runners/common';
-import { AcceleratedClock, inOrder } from '../src/sim/accelerated';
+import { AcceleratedClock } from '../src/sim/accelerated';
 import { createDriftPair } from '../src/sim/driftpair';
 import { createSimulatedRig, isSimulated, RunningClockSource, SIMULATED_PORT_NAMES } from '../src/sim/rig';
 import type { ClockStabilityResult, DriftResult, FollowResult, RoundTripResult, SelfTestResult } from '../src/types';
@@ -140,10 +140,10 @@ describe('sim', () => {
   });
 
   /** An own-clock run where every timer callback runs up to 150 ms late (an accelerated clock behind throttled browser timers). */
-  async function lateOwnClock(order: (c: TimerClock) => TimerClock) {
+  async function lateOwnClock() {
     const virtual = new VirtualClock();
     const rng = seededRandom(9);
-    const laggy = order({ now: () => virtual.now(), at: (t, fn) => virtual.at(t + 150 * rng.next(), fn) });
+    const laggy: TimerClock = { now: () => virtual.now(), at: (t, fn) => virtual.at(t + 150 * rng.next(), fn) };
     const l = createLoopback({ clock: laggy, delay: { kind: 'normal', mean: 2, sd: 0.1 } });
     const handle = RUNNERS['own-clock']({ clock: laggy, scheduler: createScheduler(laggy), settings: { length: 'quick', bpm: 120 }, input: l.input, output: l.output, floor: FINE_FLOOR });
     let done = false;
@@ -157,17 +157,10 @@ describe('sim', () => {
   }
 
   test('timers that fire late never leak into simulated timing', async () => {
-    // As the UI runs simulated ports: AcceleratedClock runs its timers in order through inOrder.
-    const r = await lateOwnClock(inOrder);
+    // As the UI runs simulated ports on an accelerated clock behind throttled browser timers.
+    const r = await lateOwnClock();
     expect(r).toMatchObject({ dropped: 0, extra: 0 });
     expect(r.phaseJitter.p99).toBeLessThan(0.4);
-  });
-
-  // Core's SimulatedOutput puts each message on its own timer, so late timers hand pulses to the loopback out of
-  // order. When this starts passing, core delivers in order itself: remove inOrder (src/sim/accelerated.ts).
-  test('core alone: late timers reorder what a simulated output hands to its device', async () => {
-    const r = await lateOwnClock((c) => c);
-    expect(r).toMatchObject({ dropped: 0, extra: 0 });
   });
 
   test('accelerated clock runs faster than real time', async () => {
