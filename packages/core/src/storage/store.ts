@@ -13,7 +13,17 @@ const STORE = 'records';
 const DB_VERSION = 1;
 
 /** One namespace per tool, plus the shared shelf. */
-export type StorageNamespace = 'score' | 'analyzer' | 'practice' | 'timing' | 'librarian' | 'toolbox' | 'profiles' | 'shelf';
+export const STORAGE_NAMESPACES = ['score', 'analyzer', 'practice', 'timing', 'librarian', 'toolbox', 'profiles', 'shelf'] as const;
+export type StorageNamespace = (typeof STORAGE_NAMESPACES)[number];
+
+/**
+ * Bookkeeping for export reminders lives under its own first key element, outside every tool's key range, so it is
+ * never listed, measured or counted as a record. Per namespace: [META, ns, 'modified'] holds the time of the first
+ * change since the last export (absent: nothing changed since), [META, ns, 'exported'] the time of the last export.
+ */
+const META = '_meta';
+const metaKey = (ns: StorageNamespace, k: 'modified' | 'exported') => [META, ns, k];
+const metaRange = (ns: StorageNamespace) => IDBKeyRange.bound([META, ns], [META, ns, []]);
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -24,13 +34,14 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest | null): Promise<T> {
+/** One transaction; resolves with the result of the request op returns (or of each, for an array). */
+async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest | IDBRequest[] | null): Promise<T> {
   const conn = await open();
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = conn.transaction(STORE, mode);
       const req = op(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve((req?.result ?? undefined) as T);
+      tx.oncomplete = () => resolve((Array.isArray(req) ? req.map((r) => r.result) : (req?.result ?? undefined)) as T);
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
@@ -44,7 +55,7 @@ const range = (ns: StorageNamespace) => IDBKeyRange.bound([ns], [ns, []]);
 
 /** Store a string; rejects when storage is unavailable (private mode). */
 export async function storePut(ns: StorageNamespace, key: string, value: string): Promise<void> {
-  await run('readwrite', (s) => s.put(value, [ns, key]));
+  await run('readwrite', (s) => (stampModified(s, ns), s.put(value, [ns, key])));
 }
 
 /** Read a string, undefined when absent; rejects when storage is unavailable. */
@@ -54,11 +65,84 @@ export function storeGet(ns: StorageNamespace, key: string): Promise<string | un
 
 /** Remove a key; removing an absent key is not an error. */
 export async function storeDelete(ns: StorageNamespace, key: string): Promise<void> {
-  await run('readwrite', (s) => s.delete([ns, key]));
+  await run('readwrite', (s) => (stampModified(s, ns), s.delete([ns, key])));
 }
 
 /** The keys of one namespace, in sort order. */
 export async function storeKeys(ns: StorageNamespace): Promise<string[]> {
   const keys = await run<IDBValidKey[]>('readonly', (s) => s.getAllKeys(range(ns)));
   return keys.map((k) => (k as [string, string])[1]);
+}
+
+/**
+ * Marks the namespace changed, in the caller's transaction. A blind put (no read) so a save costs one extra put;
+ * only the stamp's presence matters, so rewriting it on every save is harmless. noteExport removes it.
+ */
+function stampModified(s: IDBObjectStore, ns: StorageNamespace) {
+  s.put(Date.now(), metaKey(ns, 'modified'));
+}
+
+/** Records and bytes (UTF-8 size of the stored strings) per namespace, every namespace listed, in one transaction. */
+export async function namespaceUsage(): Promise<{ ns: StorageNamespace; records: number; bytes: number }[]> {
+  const all = await run<unknown[][]>('readonly', (s) => STORAGE_NAMESPACES.map((ns) => s.getAll(range(ns))));
+  return STORAGE_NAMESPACES.map((ns, i) => ({
+    ns,
+    records: all[i]!.length,
+    bytes: all[i]!.reduce<number>((sum, v) => sum + new Blob([String(v)]).size, 0),
+  }));
+}
+
+/** Deletes every record of one namespace (one key-range delete) and its reminder bookkeeping; others stay. */
+export async function clearNamespace(ns: StorageNamespace): Promise<void> {
+  await run('readwrite', (s) => [s.delete(range(ns)), s.delete(metaRange(ns))]);
+}
+
+/** The browser's figure for the whole site (all tools, plus caches); null where the browser does not say. */
+export async function storageEstimate(): Promise<{ usage: number; quota: number; persisted: boolean } | null> {
+  const st = typeof navigator === 'undefined' ? undefined : navigator.storage;
+  if (!st?.estimate) return null;
+  try {
+    const e = await st.estimate();
+    const persisted = st.persisted ? await st.persisted() : false;
+    return { usage: e.usage ?? 0, quota: e.quota ?? 0, persisted };
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the browser not to clear the site's storage under pressure; true when granted. Never rejects. */
+export async function requestPersistence(): Promise<boolean> {
+  const st = typeof navigator === 'undefined' ? undefined : navigator.storage;
+  try {
+    return st?.persist ? await st.persist() : false;
+  } catch {
+    return false;
+  }
+}
+
+/** Records that a tool's data was just exported or downloaded: changes so far are now safe outside the browser. */
+export async function noteExport(ns: StorageNamespace): Promise<void> {
+  await run('readwrite', (s) => [s.put(new Date().toISOString(), metaKey(ns, 'exported')), s.delete(metaKey(ns, 'modified'))]);
+}
+
+export interface ExportReminder {
+  /** Show a reminder: records changed since the last export, and that export is older than `after` days or never happened. */
+  due: boolean;
+  /** ISO time of the last export, null when never exported. */
+  lastExport: string | null;
+  /** Records exist that were changed (or never exported) since the last export. */
+  changedSince: boolean;
+}
+
+/** Whether to remind the user to export a tool's data; `after` defaults to 7 days. */
+export async function exportReminder(ns: StorageNamespace, { after = 7 }: { after?: number } = {}): Promise<ExportReminder> {
+  const [keys, modified, exported] = await run<[IDBValidKey[], number | undefined, string | undefined]>('readonly', (s) => [
+    s.getAllKeys(range(ns)),
+    s.get(metaKey(ns, 'modified')),
+    s.get(metaKey(ns, 'exported')),
+  ]);
+  const lastExport = exported ?? null;
+  const changedSince = keys.length > 0 && (lastExport === null || modified !== undefined);
+  const stale = lastExport === null || Date.now() - Date.parse(lastExport) >= after * 86_400_000;
+  return { due: changedSince && stale, lastExport, changedSince };
 }
