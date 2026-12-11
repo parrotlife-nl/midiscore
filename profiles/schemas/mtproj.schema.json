@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mtproj.schema.json",
+  "title": "Score project (.mtproj, kind score-project)",
+  "description": "A Score project (Core spec §5.2, Score proposal §5.7): the raw recording, channel and transcription settings, and the edited score model. The score model carries its own schemaVersion, checked by Score.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "created", "raw", "channels", "settings", "userOrdered", "score"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "score-project" },
+    "schemaVersion": { "const": 1 },
+    "created": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}" },
+    "raw": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["source", "events", "timing"],
+          "properties": {
+            "source": { "enum": ["live", "midifile"] },
+            "events": { "type": "array" },
+            "timing": { "type": "object" }
+          }
+        }
+      ]
+    },
+    "channels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["channel", "name", "drum", "visible", "order"],
+        "properties": {
+          "channel": { "type": "integer", "minimum": 0, "maximum": 15 },
+          "name": { "type": "string" },
+          "drum": { "type": "boolean" },
+          "visible": { "type": "boolean" },
+          "order": { "type": "number" }
+        }
+      }
+    },
+    "settings": { "type": "object" },
+    "userOrdered": { "type": "boolean" },
+    "score": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["schemaVersion", "meta", "measures", "parts", "harmony"],
+          "properties": {
+            "schemaVersion": { "type": "integer", "minimum": 1 },
+            "meta": { "type": "object", "required": ["title"] },
+            "measures": { "type": "array" },
+            "parts": { "type": "array" },
+            "harmony": { "type": "array" }
+          }
+        }
+      ]
+    }
+  }
+}

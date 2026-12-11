@@ -48,7 +48,7 @@ import { ICON, drawRoll, h, select, type LiveNote } from '@miditools/ui';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
-import { autosave, loadAutosave, makeProject, parseProject } from './project';
+import { PROJECT_EXTENSION, autosave, loadAutosave, makeProject, parseProject } from './project';
 
 type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
 type Side = 'inspect' | 'export' | 'about';
@@ -160,7 +160,7 @@ export class App {
     score: h('div', { id: 'score' }),
     inspector: h('aside', { id: 'inspector', 'aria-label': 'Settings' }),
     status: h('footer', { id: 'status' }),
-    file: h('input', { type: 'file', accept: '.mid,.midi,.json,.midiscore', style: 'display:none' }) as HTMLInputElement,
+    file: h('input', { type: 'file', accept: '.mid,.midi,.mtproj', style: 'display:none' }) as HTMLInputElement,
   };
 
   async init(root: HTMLElement) {
@@ -184,17 +184,18 @@ export class App {
     this.metro.enabled = this.metronome;
     window.addEventListener('resize', () => this.transport === 'recording' && this.drawLive());
 
-    const saved = await loadAutosave();
+    const { project: saved, notice } = await loadAutosave();
+    if (notice) this.flash(notice, true);
     if (saved && (saved.raw || saved.score)) {
       this.raw = saved.raw;
       this.channels = saved.channels;
       this.settings = saved.settings;
-      this.userOrdered = !!(saved.settings as TranscriptionSettings & { userOrdered?: boolean }).userOrdered;
+      this.userOrdered = saved.userOrdered;
       if (saved.score) {
         this.history = new C.History(saved.score);
         if (this.raw) this.info = transcribe(this.raw, this.channels, this.settings).info;
       }
-      this.flash(`Restored your last session (${new Date(saved.savedAt).toLocaleString()}).`);
+      this.flash(`Restored your last session (${new Date(saved.created).toLocaleString()}).`);
     }
     await this.hub.requestIfGranted();
     this.renderAll();
@@ -592,7 +593,7 @@ export class App {
         this.raw = p.raw;
         this.channels = p.channels;
         this.settings = p.settings;
-        this.userOrdered = !!(p.settings as TranscriptionSettings & { userOrdered?: boolean }).userOrdered;
+        this.userOrdered = p.userOrdered;
         this.history = p.score ? new C.History(p.score) : null;
         if (this.raw) this.info = transcribe(this.raw, this.channels, this.settings).info;
         if (!this.history && this.raw) this.retranscribe(true);
@@ -772,7 +773,7 @@ export class App {
   private queueSave() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
-      void autosave(makeProject(this.raw, this.channels, { ...this.settings, userOrdered: this.userOrdered } as TranscriptionSettings, this.score));
+      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score));
     }, 800);
   }
 
@@ -1508,7 +1509,7 @@ export class App {
       h('h3', {}, 'Project'),
       h('p', { class: 'lbl' }, 'Recording, settings, score and edits. Your work is also saved in this browser automatically.'),
       h('div', { class: 'btnrow' },
-        h('button', { class: 'btn', onclick: () => download(JSON.stringify(makeProject(this.raw, this.channels, { ...this.settings, userOrdered: this.userOrdered } as TranscriptionSettings, s)), `${title}.midiscore.json`, 'application/json') }, 'Download project'),
+        h('button', { class: 'btn', onclick: () => download(JSON.stringify(makeProject(this.raw, this.channels, this.settings, this.userOrdered, s)), `${title}${PROJECT_EXTENSION}`, 'application/json') }, 'Download project'),
         h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open…'),
       ),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('export') }, 'Back to score settings')),

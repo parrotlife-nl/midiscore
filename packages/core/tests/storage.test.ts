@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { STORAGE_DB, storeDelete, storeGet, storeKeys, storePut } from '@miditools/core';
-import { installFakeIndexedDB, type FakeIndexedDB } from './fake-indexeddb';
+import { installFakeIndexedDB, type FakeIndexedDB } from '../../../tests/fake-indexeddb';
 
 let fake: FakeIndexedDB;
 beforeEach(() => {

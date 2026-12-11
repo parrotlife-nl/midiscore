@@ -131,4 +131,4 @@ await storeKeys('timing');                  // this namespace's keys, sorted
 - Each caller puts a `schemaVersion` in its records and refuses another version with a notice. Nothing is migrated,
   and databases from before the shared one are not read.
 - `download(data, name, type)` and `safeName(title)` save a file from the browser.
-- Tests run against `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
+- Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
