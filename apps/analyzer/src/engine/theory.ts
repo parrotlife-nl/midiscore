@@ -1,13 +1,18 @@
 /** Names in the fixture convention: ASCII tonic and chord spellings, Roman numerals relative to the key's own scale. */
-import { spell, TEMPLATES, type KeySig, type Spelling } from '@miditools/core';
+import { spell, TEMPLATES, vocabulary, type KeySig, type Spelling } from '@miditools/core';
 import { MODE_STEPS } from './mode';
 import type { KeyGuess, ModeName } from './types';
 
 /** Major-key fifths for a tonic pitch class (F# over Gb, Db over C#), as core spells keys. */
 const MAJOR_FIFTHS_BY_PC = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
 const MINOR_FIFTHS_BY_PC = [-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2];
-/** Semitones from the parent major tonic up to the mode's tonic. */
-const MODE_OFFSET: Partial<Record<ModeName, number>> = { major: 0, dorian: 2, phrygian: 4, lydian: 5, mixolydian: 7, minor: 9, aeolian: 9, locrian: 11 };
+/** Semitones from the parent major tonic up to the mode's tonic: the rotation of the major scale that gives the mode. */
+function modeOffset(mode: ModeName): number {
+  const major = MODE_STEPS.major;
+  const want = MODE_STEPS[mode].join();
+  for (const r of major) if (major.map((s) => (s - r + 12) % 12).sort((a, b) => a - b).join() === want) return r;
+  return 0;
+}
 
 export interface Key {
   tonicPc: number;
@@ -19,7 +24,7 @@ export function keySig(k: Key | null): KeySig {
   if (!k) return { fifths: 0, mode: 'major' };
   if (k.mode === 'harmonic_minor') return { fifths: MINOR_FIFTHS_BY_PC[k.tonicPc], mode: 'minor' };
   if (k.mode === 'minor' || k.mode === 'aeolian') return { fifths: MINOR_FIFTHS_BY_PC[k.tonicPc], mode: 'minor' };
-  const parent = (k.tonicPc - (MODE_OFFSET[k.mode] ?? 0) + 12) % 12;
+  const parent = (k.tonicPc - modeOffset(k.mode) + 12) % 12;
   return { fifths: MAJOR_FIFTHS_BY_PC[parent], mode: 'major' };
 }
 
@@ -33,24 +38,24 @@ export function keyGuess(k: Key, confidence: number, majorMinor: 'major' | 'mino
     tonicPc: k.tonicPc,
     mode: k.mode,
     majorMinor,
-    name: `${pretty(tonic)} ${k.mode.replace('_', ' ')}`,
+    name: `${pretty(tonic)} ${vocabulary().modes[k.mode].name}`,
     confidence,
     scale: MODE_STEPS[k.mode].map((s) => (k.tonicPc + s) % 12),
   };
 }
 
-const SUFFIX: Record<string, string> = { maj: '', min: 'm', dim: 'dim', aug: 'aug', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: 'm6', '7': '7', maj7: 'maj7', m7: 'm7', m7b5: 'm7b5', dim7: 'dim7', add9: 'add9', '9': '9' };
 
 /** ASCII chord symbol, shortest spelling: `Am7`, `Cmaj7`, `C/E`, `Bdim`, `Bm7b5`. */
 export function chordSymbol(rootPc: number, kind: string, bassPc: number | null, key: Key | null): string {
   const ks = keySig(key);
-  const base = ascii(spell(48 + rootPc, ks)) + (SUFFIX[kind] ?? kind);
+  const base = ascii(spell(48 + rootPc, ks)) + (vocabulary().chords[kind]?.ascii ?? kind);
   return bassPc === null || bassPc === rootPc ? base : `${base}/${ascii(spell(36 + bassPc, ks))}`;
 }
 
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const ROMAN = vocabulary().numerals.degrees;
 const LOWER = new Set(['min', 'm6', 'm7', 'm7b5', 'dim', 'dim7']);
-const QUALITY: Record<string, string> = { maj: '', min: '', dim: 'o', aug: '+', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: '6', '7': '7', maj7: 'maj7', m7: '7', m7b5: '7b5', dim7: 'o7', add9: 'add9', '9': '9' };
+/** Numeral suffix per chord kind; every value is a suffix the vocabulary defines (checked by a test). */
+export const QUALITY: Record<string, string> = { maj: '', min: '', dim: 'o', aug: '+', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: '6', '7': '7', maj7: 'maj7', m7: '7', m7b5: '7b5', dim7: 'o7', add9: 'add9', '9': '9' };
 
 /**
  * Roman numeral against the major scale for modes with a major third and the natural minor scale for the others,
@@ -73,10 +78,10 @@ export function numeral(rootPc: number, kind: string, bassPc: number | null, key
     // Never a flattened tonic: a root a semitone below it is a raised 7th.
     if (up > 0) {
       deg = up;
-      acc = 'b';
+      acc = vocabulary().numerals.accidentals.flat;
     } else {
       deg = steps.indexOf((rel + 11) % 12);
-      acc = '#';
+      acc = vocabulary().numerals.accidentals.sharp;
     }
   }
   const roman = LOWER.has(kind) ? ROMAN[deg].toLowerCase() : ROMAN[deg];
