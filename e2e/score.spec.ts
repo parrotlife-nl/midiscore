@@ -53,3 +53,16 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await expect(page.locator('#status')).toContainText('Deleted the saved project');
   await expect(page.locator('.mt-storage-row[data-ns="score"]')).toHaveCount(0);
 });
+
+test('a score saved as MusicXML opens again as notation', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  await page.getByRole('button', { name: 'Export' }).click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save MusicXML' }).click()]);
+  const xml = await (await dl.createReadStream()).toArray();
+  page.once('dialog', (d) => void d.accept());
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.musicxml', mimeType: 'application/xml', buffer: Buffer.concat(xml) });
+  await expect(page.locator('#status')).toContainText(/Opened bassline\.musicxml: 1 part, \d+ bars/);
+  await expectNotation(page);
+});

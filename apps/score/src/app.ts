@@ -47,6 +47,7 @@ import {
 } from '@miditools/notation';
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { importMidi } from './midiimport';
+import { isMusicXml, readMusicXml } from './musicxml';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -162,7 +163,7 @@ export class App {
     score: h('div', { id: 'score' }),
     inspector: h('aside', { id: 'inspector', 'aria-label': 'Settings' }),
     status: h('footer', { id: 'status' }),
-    file: h('input', { type: 'file', accept: '.mid,.midi,.mtproj', style: 'display:none' }) as HTMLInputElement,
+    file: h('input', { type: 'file', accept: '.mid,.midi,.musicxml,.mxl,.xml,.mtproj', style: 'display:none' }) as HTMLInputElement,
     // Mounted once and moved into the Shelf panel on every render, so they keep their state and listeners.
     shelf: h('div', { 'aria-label': 'Shared shelf' }),
     storage: h('div'),
@@ -605,6 +606,34 @@ export class App {
     else this.flash(`Opened ${fileName}.`);
   }
 
+  /** Opens a MusicXML score: it becomes the score model directly, with no recording behind it. */
+  async openMusicXml(buf: Uint8Array, fileName: string) {
+    let score: ScoreModel;
+    try {
+      score = await readMusicXml(buf);
+    } catch (err) {
+      return this.flash(`Could not open ${fileName}: ${(err as Error).message}`, true);
+    }
+    if ((this.raw || this.score) && !confirm(`Open ${fileName}? The current recording and score will be replaced.`)) return;
+    this.resetForTake();
+    this.raw = null;
+    this.channels = [];
+    this.userOrdered = true;
+    const s = defaultSettings();
+    s.title = score.meta.title;
+    s.composer = score.meta.composer ?? '';
+    s.pageSize = score.meta.pageSize;
+    s.chordStyle = score.meta.chordStyle;
+    if (score.measures[0]) s.meter = score.measures[0].meter;
+    if (score.measures[0]?.tempo) s.bpm = score.measures[0].tempo;
+    this.settings = s;
+    this.history = new C.History(score);
+    this.side = 'inspect';
+    this.renderAll();
+    this.queueSave();
+    this.flash(`Opened ${fileName}: ${score.parts.length} part${score.parts.length === 1 ? '' : 's'}, ${score.measures.length} bars.`);
+  }
+
   /** Puts the score's MIDI, as notated (with the edits), on the shared shelf for the other tools. */
   async putOnShelf() {
     const s = this.score;
@@ -637,6 +666,8 @@ export class App {
       const buf = new Uint8Array(await f.arrayBuffer());
       if (/\.(mid|midi)$/i.test(f.name) || (buf[0] === 0x4d && buf[1] === 0x54)) {
         this.openMidi(buf, f.name);
+      } else if (isMusicXml(f.name, buf)) {
+        await this.openMusicXml(buf, f.name);
       } else {
         const p = parseProject(new TextDecoder().decode(buf));
         if ((this.raw || this.score) && !confirm(`Open project ${f.name}? The current recording and score will be replaced.`)) return;
