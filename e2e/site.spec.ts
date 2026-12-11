@@ -10,3 +10,10 @@ test('the start page links to Score', async ({ page }) => {
   await page.locator('#status').getByRole('link', { name: 'Miditools' }).click();
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('the start page links to Toolbox', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Toolbox' }).click();
+  await expect(page).toHaveURL(/\/toolbox\/$/);
+  await expect(page).toHaveTitle('Toolbox · Miditools');
+});

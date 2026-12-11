@@ -1,0 +1,17 @@
+{
+  "case": "quantize-60-percent",
+  "description": "Quantize to 1/16 at 60 % strength: each start moves 60 % of the way to its grid line.",
+  "source": "generated",
+  "expect": {
+    "op": "quantize",
+    "options": {
+      "grid": "1/16",
+      "strength": 60
+    },
+    "notes_total": 5,
+    "notes_out": 5,
+    "changed": {
+      "min": 1
+    }
+  }
+}
