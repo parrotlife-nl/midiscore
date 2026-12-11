@@ -37,7 +37,7 @@ export const timingCard: CardModule = {
       ({ voices, jitterMs, jitter }, views, env) => {
         el.replaceChildren();
         if (!voices.length) {
-          el.append(waiting(env.live ? 'Listening… timing needs a beat grid and a few notes per voice.' : 'Nothing playing yet.'));
+          el.append(waiting(env.live ? 'Listening… timing needs a beat grid and a few notes per voice.' : env.idle));
           return;
         }
         const unit = views.unit;
