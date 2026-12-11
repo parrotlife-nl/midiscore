@@ -322,7 +322,7 @@ describe('vocabulary', () => {
     expect(vocabularyMode('harmonic_minor')?.musicxml).toBe('minor');
     expect(vocabularyMode('minor')?.intervals).toEqual(vocabularyMode('aeolian')?.intervals);
     expect(modePitchClasses('dorian', 2)).toEqual([2, 4, 5, 7, 9, 11, 0]);
-    for (const [id, m] of Object.entries(v.modes)) if (m.same_as) expect(v.modes[m.same_as].intervals, id).toEqual(m.intervals);
+    for (const [id, m] of Object.entries(v.modes)) if (m.same_as) expect(vocabularyMode(m.same_as)?.intervals, id).toEqual(m.intervals);
   });
 
   test('numerals in the fixture convention', () => {

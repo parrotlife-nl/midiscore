@@ -1,12 +1,13 @@
 /** Music vocabulary shared by every tool: keys, spelled pitches, chord symbols and meter arithmetic. */
+import type { ModeId } from '../profiles/vocabulary';
 import type { Meter } from './raw';
 
-export type Mode = 'major' | 'minor';
 export type ChordStyle = 'standard' | 'jazz';
 
 export interface KeySig {
   fifths: number;
-  mode: Mode;
+  /** A vocabulary mode id (Core spec §5.4). */
+  mode: ModeId;
 }
 
 export interface Spelling {

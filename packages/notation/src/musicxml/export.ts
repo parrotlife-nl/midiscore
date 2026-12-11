@@ -1,5 +1,5 @@
 /** MusicXML 4.0 export (proposal §5.7), generated from the score model, written against the full hierarchy (§7.1). */
-import { barTicks, fracToTicks, type ChordSymbol } from '@miditools/core';
+import { barTicks, fracToTicks, vocabularyMode, type ChordSymbol } from '@miditools/core';
 import type { ClefName, Event, Note, Part, ScoreModel } from '../model/score';
 import { durTicks } from '../transcribe/beams';
 import { layoutAccidentals } from '../transcribe/accidentals';
@@ -96,7 +96,7 @@ export function exportMusicXml(score: ScoreModel): string {
       o.push(`<measure number="${mi + 1}">`);
       const attrs: string[] = [];
       if (mi === 0) attrs.push('<divisions>480</divisions>');
-      if (info.key) attrs.push(`<key><fifths>${info.key.fifths}</fifths><mode>${info.key.mode}</mode></key>`);
+      if (info.key) attrs.push(`<key><fifths>${info.key.fifths}</fifths><mode>${vocabularyMode(info.key.mode)!.musicxml}</mode></key>`);
       if (mi === 0 || info.meter.count !== prev.meter.count || info.meter.unit !== prev.meter.unit) attrs.push(`<time><beats>${info.meter.count}</beats><beat-type>${info.meter.unit}</beat-type></time>`);
       const clef = st.clefs.find((c) => c.measure === mi);
       if (clef) attrs.push(clefXml(clef.clef));
