@@ -18,7 +18,7 @@ export const tempoCard: CardModule = {
       (d, views, env) => {
         el.replaceChildren();
         if (d.bpm === null) {
-          el.append(h('div', { class: 'big num dim' }, '–'), waiting(env.live ? 'Listening… tempo appears after a few beats.' : env.idle));
+          el.append(h('div', { class: 'big num dim' }, '–'), waiting(env.live ? 'Listening… tempo appears after a few beats.' : 'Nothing playing yet.'));
           return;
         }
         const src =
@@ -44,7 +44,7 @@ export const tempoCard: CardModule = {
           el.append(
             h(
               'p',
-              { class: 'sub', title: `${d.tempoJudged ? 'Clock stability: the worse of clock jitter and tempo accuracy.' : 'Clock stability: clock jitter only; tempo accuracy needs the tempo set on the device.'} ${d.stability ? VERDICT_EXPLANATIONS[d.stability.verdict] : ''}` },
+              { class: 'sub', title: `Clock stability: the worse of clock jitter and tempo accuracy. ${d.stability ? VERDICT_EXPLANATIONS[d.stability.verdict] : ''}` },
               'Clock ',
               h('strong', {}, verdictWord(d.stability)),
               d.jitterMs !== null ? h('span', { class: 'num dim' }, ` · jitter ${fixed(d.jitterMs, 2)} ms`) : '',
@@ -61,7 +61,6 @@ export const tempoCard: CardModule = {
         clockPort: s.clock.port,
         stability: s.clock.stability,
         jitterMs: s.clock.jitterMs,
-        tempoJudged: s.clock.tempoAccuracy !== null,
       }),
     );
     return { el, update };

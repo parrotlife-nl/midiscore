@@ -17,7 +17,7 @@ export const repeatsCard: CardModule = {
       (d, views, env) => {
         el.replaceChildren();
         if (!d.channels.length && d.loopBars === null) {
-          el.append(waiting(env.live ? 'Listening… loops show after two passes.' : env.idle));
+          el.append(waiting(env.live ? 'Listening… loops show after two passes.' : 'Nothing playing yet.'));
           return;
         }
         const bars = (n: number | null) => (n === null ? '–' : `${n} bar${n === 1 ? '' : 's'}`);

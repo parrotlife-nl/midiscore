@@ -19,7 +19,7 @@ export const keyCard: CardModule = {
       ({ best, runnerUp }, views, env) => {
         el.replaceChildren();
         if (!best) {
-          el.append(h('div', { class: 'big dim' }, '–'), waiting(env.live ? 'Listening… the key needs a few bars of pitched notes.' : env.idle));
+          el.append(h('div', { class: 'big dim' }, '–'), waiting(env.live ? 'Listening… the key needs a few bars of pitched notes.' : 'Nothing playing yet.'));
           return;
         }
         const modes = views.mode !== 'mm';

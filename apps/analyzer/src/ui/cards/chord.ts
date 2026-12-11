@@ -25,7 +25,7 @@ export const chordCard: CardModule = {
       ({ now, recent }, views, env) => {
         el.replaceChildren();
         if (!now) {
-          el.append(h('div', { class: 'big dim' }, '–'), waiting(env.live ? 'Listening… a chord appears when two or more notes sound together.' : env.idle));
+          el.append(h('div', { class: 'big dim' }, '–'), waiting(env.live ? 'Listening… a chord appears when two or more notes sound together.' : 'Nothing playing yet.'));
           return;
         }
         el.append(h('div', { class: `big ${sureClass(now.confidence)}`, title: now.numeral ? `Roman numeral ${pretty(now.numeral)} in the current key.` : 'No key yet, so no Roman numeral.' }, ...label(now, views.show)));
