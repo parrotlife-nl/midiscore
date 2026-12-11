@@ -43,7 +43,10 @@ describe('mtrun.schema.json', () => {
     const ok = runFile(run);
     const cmp = comparisonFile([run, run]);
     expect(schemaProblems({ ...ok, schemaVersion: 2 }, SCHEMA)).toEqual(['/schemaVersion: must be 1']);
-    expect(schemaProblems({ ...ok, kind: 'score-project' }, SCHEMA)[0]).toMatch(/^\/kind: must be one of/);
+    expect(schemaProblems({ ...ok, kind: 'score-project' }, SCHEMA)).toEqual([
+      '/kind: must be one of "timing-run", "timing-comparison"',
+      '(root): matches none of the allowed forms',
+    ]);
     expect(schemaProblems({ ...ok, run: undefined }, SCHEMA)).toEqual(['/run: expected object, got undefined']);
     const badRaw = { ...ok, run: { ...run, raw: { kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 } } };
     expect(schemaProblems(badRaw, SCHEMA)).toEqual(['/run/raw: matches none of the allowed forms']);
