@@ -95,6 +95,6 @@ export function sessionModel(events: EngineInput[], opts: SessionMidiOptions): M
     const body = byPort.get(port)!;
     return { events: [...head, ...body], end: body.length ? body[body.length - 1].tick : 0 };
   });
-  const end = Math.max(0, ...tracks.map((t) => t.end));
+  const end = Math.max(0, ...tracks.map((t) => t.end), ...conductor.map((e) => e.tick));
   return { format: 1, division: { ppq: PPQ }, tracks: [{ events: conductor, end }, ...tracks], chunks: [] };
 }

@@ -7,7 +7,7 @@ import { analyzeEvents, fileToInputs, type EngineInput, type Snapshot } from '..
 import { barFigures, barsCsv, barsExport, barsJson } from '../src/export/bars';
 import { exportName, markersExport, markersJson } from '../src/export/files';
 import { PPQ, sessionModel, timeline, type SessionMidiOptions, type SessionTiming } from '../src/export/midi';
-import { ExportMenu, markerBarStart, type ExportSource } from '../src/ui/export';
+import { ExportMenu, markerTime, type ExportSource } from '../src/ui/export';
 import { Markers } from '../src/ui/markers';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`${process.cwd()}/tests/fixtures/midas/${name}.mid`));
@@ -74,6 +74,24 @@ describe('session as a MIDI file', () => {
     const back = times(file, t0)[0];
     events.forEach((e, i) => expect(Math.abs(back[i].t - e.t)).toBeLessThanOrEqual(tickMs / 2 + 1e-9));
   });
+
+  test('SysEx survives the trip; a message before the first bar line goes to tick 0; markers extend the conductor track', () => {
+    const grid = { originMs: 1000, beatMs: 500, beatsPerBar: 4, source: 'clock' as const };
+    const sysex = [0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7];
+    const events: EngineInput[] = [
+      { port: 'a', t: 2999, bytes: [0xb0, 7, 100] },
+      { port: 'a', t: 3000, bytes: [0x90, 60, 90] },
+      { port: 'a', t: 3100, bytes: sysex },
+      { port: 'a', t: 3500, bytes: [0x80, 60, 0] },
+    ];
+    const timing = { grid, meter: null, bpm: 120 };
+    const model = sessionModel(events, { title: 'x', timing, portName: (p: string) => p, startMs: 3000, markers: [{ t: 9000, text: 'late' }] });
+    const { file } = readMidiFile(writeMidiFile(model));
+    const track = file.tracks[1].events.filter((e) => e.ev.type !== 'trackName');
+    expect(track.map((e) => [e.tick, e.ev.type])).toEqual([[0, 'controller'], [0, 'noteOn'], [384, 'sysEx'], [1920, 'noteOff']]);
+    expect(Array.from((track[2].ev as { data: ArrayLike<number> }).data)).toEqual(sysex.slice(1));
+    expect(file.tracks[0].end).toBe(12 * PPQ);
+  });
 });
 
 describe('event log as midicsv', () => {
@@ -97,7 +115,8 @@ describe('event log as midicsv', () => {
 describe('analysis bar by bar', () => {
   const events = session('a12-slash-chords');
   const figures = barFigures(events, {});
-  const x = barsExport(figures, events[0].t, 'a12-slash-chords.mid', new Date('2026-12-12T10:00:00Z'));
+  const t0 = timeline(events, timingOf(analyzeEvents(events))).t0;
+  const x = barsExport(figures, t0, 'a12-slash-chords.mid', new Date('2026-12-12T10:00:00Z'));
 
   test('one row per bar with tempo, meter, key and the chords of the fixture', () => {
     expect(x).toMatchObject({ app: 'miditools', kind: 'analyzer-bars', schemaVersion: 1, created: '2026-12-12T10:00:00.000Z', keyWindowBars: 4 });
@@ -106,7 +125,8 @@ describe('analysis bar by bar', () => {
       expect(b.bpm).toBeCloseTo(90, 0);
       expect(b.meter).toBe('4/4');
     }
-    expect(x.bars[0].startS).toBeCloseTo(0, 1);
+    expect(x.bars[0].startS).toBeCloseTo(0, 2);
+    expect(x.bars.every((b) => b.startS >= 0)).toBe(true);
     expect(x.bars[1].startS).toBeCloseTo((60 / 90) * 4, 1);
     expect(x.bars.map((b) => b.chords[0]?.symbol)).toEqual(['C', 'C/E', 'F/A', 'G/B', 'C', 'C/E', 'F/A', 'G/B']);
     expect(x.bars[7].key).toMatchObject({ tonic: 'C', mode: 'major' });
@@ -123,7 +143,7 @@ describe('analysis bar by bar', () => {
     const rows = csv.slice(1).trim().split('\r\n');
     expect(rows).toHaveLength(9);
     const head = rows[0].split(',');
-    expect(head.slice(0, 7)).toEqual(['Bar', 'Starts at (seconds)', 'Tempo (BPM)', 'Meter', 'Key (over 4 bars)', 'Key certainty (%)', 'Chords (beat: chord)']);
+    expect(head.slice(0, 7)).toEqual(['Bar', 'Starts at (seconds from the first bar line)', 'Tempo (BPM)', 'Meter', 'Key (over 4 bars)', 'Key certainty (%)', 'Chords (beat: chord)']);
     const voice = x.bars[0].voices[0].name;
     expect(head.slice(7)).toEqual([
       `${voice}: notes`,
@@ -155,10 +175,11 @@ describe('markers and file names', () => {
     expect(back.markers[0].snapshot.key.best.name).toBe(snap.key.best!.name);
   });
 
-  test('marker bars start on their stored grid', () => {
+  test('markers go on their bar line in the file’s grid, not the grid stored with them', () => {
     const snap = analyzeEvents(session('a12-slash-chords'));
-    const m = new Markers().drop({ ...snap, position: { bar: 3, beat: 2 } })!;
-    expect(markerBarStart(m)).toBeCloseTo(snap.grid!.originMs + 2 * 4 * snap.grid!.beatMs, 6);
+    const m = new Markers().drop({ ...snap, position: { bar: 3, beat: 2 }, grid: { ...snap.grid!, originMs: 0 } })!;
+    expect(markerTime(m, snap.grid)).toBeCloseTo(snap.grid!.originMs + 2 * 4 * snap.grid!.beatMs, 6);
+    expect(markerTime(m, null)).toBe(m.t);
   });
 
   test('file names carry the local date and time', () => {

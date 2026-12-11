@@ -4,10 +4,10 @@
  */
 import { download, writeMidiCsv, writeMidiFile } from '@miditools/core';
 import { h } from '@miditools/ui';
-import type { EngineInput, EngineOptions, Snapshot } from '../engine';
+import type { EngineInput, EngineOptions, Grid, Snapshot } from '../engine';
 import { barFigures, barsCsv, barsExport, barsJson } from '../export/bars';
 import { exportName, markersExport, markersJson } from '../export/files';
-import { fileEvent, sessionModel, type SessionMidiOptions } from '../export/midi';
+import { fileEvent, sessionModel, timeline, type SessionMidiOptions, type SessionTiming } from '../export/midi';
 import { markerLabel, type Marker } from './markers';
 import { Popover } from './popover';
 
@@ -24,10 +24,12 @@ export interface ExportSource {
   say(text: string, err?: boolean): void;
 }
 
-/** Where a marker's bar begins on the session timeline: its own stored grid knows the bar lines around it. */
-export function markerBarStart(m: Marker): number {
-  const g = m.snapshot.grid;
-  return g ? g.originMs + (m.bar - 1) * g.beatsPerBar * g.beatMs : m.t;
+/**
+ * Where a marker goes in the file: on its bar line in the grid the file's notes are placed with (the session's
+ * final one), so the marker lands on the same bar a sequencer shows; without a grid, at the moment it was dropped.
+ */
+export function markerTime(m: Marker, grid: Grid | null): number {
+  return grid ? grid.originMs + (m.bar - 1) * grid.beatsPerBar * grid.beatMs : m.t;
 }
 
 const markerText = (m: Marker) => (m.note ? `${markerLabel(m)}: ${m.note}` : markerLabel(m));
@@ -46,12 +48,12 @@ export class ExportMenu {
 
   constructor(private src: ExportSource) {
     const list = h('ul', { class: 'export-list' });
-    const item = (id: ItemId, label: string, run: () => void) => {
+    const item = (id: ItemId, label: string, run: () => void | Promise<void>) => {
       const reason = h('span', { class: 'export-why', id: `export-why-${id}` });
       const button = h('button', { class: 'btn small', type: 'button', 'aria-describedby': reason.id }, label);
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
         try {
-          run();
+          await run();
         } catch (e) {
           this.src.say(`Export failed: ${e instanceof Error ? e.message : String(e)}`, true);
         }
@@ -100,26 +102,44 @@ export class ExportMenu {
     this.src.say(`Saved ${name}.`);
   }
 
+  private timing(): SessionTiming {
+    const s = this.src.snapshot();
+    return { grid: s.grid, meter: s.meter, bpm: s.tempo.bpm };
+  }
+
   /** One file model for both the MIDI file and the midicsv log, so the CSV is exactly the exported file. */
   private model() {
-    const s = this.src.snapshot();
+    const timing = this.timing();
     const opts: SessionMidiOptions = {
       title: this.src.name(),
-      timing: { grid: s.grid, meter: s.meter, bpm: s.tempo.bpm },
+      timing,
       portName: (p) => this.src.portName(p),
-      markers: this.src.markers().map((m) => ({ t: markerBarStart(m), text: markerText(m) })),
+      markers: this.src.markers().map((m) => ({ t: markerTime(m, timing.grid), text: markerText(m) })),
     };
     return sessionModel(this.src.events(), opts);
   }
 
-  private bars(kind: 'csv' | 'json') {
-    const figures = barFigures(this.src.events(), this.src.options());
-    if (!figures.length) {
-      this.src.say('No bars to export: the analysis found no beat in this session.', true);
-      return;
+  /** The bar-by-bar run replays the whole session in a fresh engine: the item says so before the page waits on it. */
+  private async bars(kind: 'csv' | 'json') {
+    const it = this.items[kind === 'csv' ? 'barsCsv' : 'barsJson'];
+    const label = it.button.textContent;
+    it.button.disabled = true;
+    it.button.textContent = 'Preparing…';
+    try {
+      // One frame first, so "Preparing…" is drawn before the work holds the page.
+      await new Promise((r) => setTimeout(r, 0));
+      const events = this.src.events();
+      const figures = barFigures(events, this.src.options());
+      if (!figures.length) {
+        this.src.say('No bars to export: the analysis found no beat in this session.', true);
+        return;
+      }
+      const x = barsExport(figures, timeline(events, this.timing()).t0, this.src.name());
+      if (kind === 'csv') this.save(barsCsv(x), 'csv', 'text/csv');
+      else this.save(barsJson(x), 'json', 'application/json');
+    } finally {
+      it.button.textContent = label;
+      it.button.disabled = false;
     }
-    const x = barsExport(figures, this.start(), this.src.name());
-    if (kind === 'csv') this.save(barsCsv(x), 'csv', 'text/csv');
-    else this.save(barsJson(x), 'json', 'application/json');
   }
 }

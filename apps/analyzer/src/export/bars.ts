@@ -24,7 +24,7 @@ export interface BarsExport {
 
 export interface BarRow {
   bar: number;
-  /** Seconds from the first message of the session. */
+  /** Seconds from the exported MIDI file's tick 0 (the first bar line). */
   startS: number;
   bpm: number | null;
   meter: string;
@@ -44,6 +44,7 @@ export function barFigures(events: EngineInput[], options: Partial<EngineOptions
 // `+ 0`: a rounded −0 becomes 0, as it reads back from the JSON.
 const round = (v: number | null, digits: number) => (v === null || !Number.isFinite(v) ? null : Number(v.toFixed(digits)) + 0);
 
+/** `startMs`: the time of the MIDI export's tick 0, so bar times match the file. */
 export function barsExport(bars: BarFigures[], startMs: number, name: string, created = new Date()): BarsExport {
   return {
     app: 'miditools',
@@ -94,7 +95,7 @@ export function barsCsv(x: BarsExport): string {
   for (const b of x.bars) for (const v of b.voices) if (!voices.some((w) => w.voice === v.voice)) voices.push({ voice: v.voice, name: v.name });
   const head = [
     'Bar',
-    'Starts at (seconds)',
+    'Starts at (seconds from the first bar line)',
     'Tempo (BPM)',
     'Meter',
     `Key (over ${x.keyWindowBars} bars)`,
