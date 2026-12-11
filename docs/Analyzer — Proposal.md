@@ -75,7 +75,7 @@ The engine turns the incoming stream into numbers the cards display. It is separ
 | Repetition | Similarity between bars (notes compared per step); the shortest repeating length is the loop length; % identical. Chord cycle length from the progression. |
 | Density, range, polyphony | Notes per bar, lowest/highest note, maximum notes at once, per channel. |
 | Velocity | Distribution per voice; how dynamic vs flat the playing is. |
-| Clock stability | Interval spread of incoming clock pulses (P50/P99 jitter) and tempo drift. |
+| Clock stability | Clock jitter as *Core and conventions* §4.4 defines it (P99 of phase residuals after a line fit; the live row), tempo drift, and interval spread as extra information. |
 | Activity | Messages per second per channel and per type (notes, CC, clock, other). |
 
 ### 6.1 Several MIDI inputs
