@@ -103,7 +103,7 @@
               },
               "numeral": {
                 "type": "string",
-                "pattern": "^[b#]?(i|ii|iii|iv|v|vi|vii|I|II|III|IV|V|VI|VII)(maj7|maj9|o7|o|\\+|sus2|sus4|add9|64|65|43|42|6|7|9|11|13|b5|#5|b9|#9|#11|b13)*(/[b#]?(i|ii|iii|iv|v|vi|vii|I|II|III|IV|V|VI|VII))?$",
+                "pattern": "^[b#]?(i|ii|iii|iv|v|vi|vii|I|II|III|IV|V|VI|VII)(maj7|maj9|o7|o|\\+|sus2|sus4|add9|64|65|43|42|6|7|2|9|11|13|b5|#5|b9|#9|#11|b13)*(/[b#]?(i|ii|iii|iv|v|vi|vii|I|II|III|IV|V|VI|VII))?$",
                 "description": "Case marks quality (i7 = minor seventh, no m); viio = diminished, viio7 = diminished seventh, vii7b5 = half-diminished; accidentals ASCII b/# (bVII)."
               }
             }

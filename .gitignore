@@ -9,3 +9,7 @@ dist/
 
 # copied from node_modules by `npm run vendor`
 public/vendor/
+
+# Playwright
+test-results/
+playwright-report/

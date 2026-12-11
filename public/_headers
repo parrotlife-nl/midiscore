@@ -1,0 +1,6 @@
+# Cross-origin isolation for the spike's comparison page only (Core spec §8, §10).
+# One rule: Cloudflare's * also matches the empty string, so it covers /spike/isolated/ itself, and a second
+# rule for the same path would join the values ("same-origin, same-origin"), which browsers reject.
+/spike/isolated/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

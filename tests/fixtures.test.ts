@@ -13,18 +13,18 @@ import type { TranscriptionSettings } from '../src/model/settings';
 
 const ROOT = decodeURIComponent(new URL('./fixtures', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
 const join = (...parts: string[]) => parts.join('/');
-/** Files in tests/fixtures/ that are not cases: helpers and docs. raw/ holds live logs that are not SMF cases. */
+/** Files in tests/fixtures/ that are not cases: helpers and docs. raw/ (top level only) holds live logs, which are JSON but not SMF cases. */
 const NOT_CASES = new Set(['build.ts', 'README.md', 'expected.schema.json']);
-const SKIP_DIRS = new Set(['raw']);
 
 function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    if (e.isDirectory()) return SKIP_DIRS.has(e.name) && dir === ROOT ? [] : walk(join(dir, e.name));
-    return [join(dir, e.name).slice(ROOT.length + 1)];
-  });
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name).slice(ROOT.length + 1)],
+  );
 }
 
-const files = walk(ROOT).filter((f) => !NOT_CASES.has(f));
+const all = walk(ROOT).filter((f) => !NOT_CASES.has(f));
+const rawLogs = all.filter((f) => f.startsWith('raw/'));
+const files = all.filter((f) => !f.startsWith('raw/'));
 const has = new Set(files);
 const isPerformance = (f: string) => f.endsWith('.take.mid') || f.endsWith('.expected.mid');
 const inputs = files.filter((f) => f.endsWith('.mid') && !isPerformance(f));
@@ -70,6 +70,17 @@ function validate(v: unknown, s: Schema, path = '$'): string[] {
   return errs;
 }
 
+/** Rules JSON Schema can't express (comparing two properties): an empty range or a section ending before it starts. */
+function crossFieldErrors(exp: Record<string, unknown>): string[] {
+  const errs: string[] = [];
+  for (const [k, v] of Object.entries(exp)) {
+    const r = v as { min?: unknown; max?: unknown };
+    if (typeof r?.min === 'number' && typeof r?.max === 'number' && r.min > r.max) errs.push(`${k}: min > max`);
+  }
+  for (const sec of (exp.sections as { from: number; to: number }[] | undefined) ?? []) if (sec.from > sec.to) errs.push(`sections: from ${sec.from} > to ${sec.to}`);
+  return errs;
+}
+
 const readExpected = (f: string) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')) as { case: string; expect: Record<string, unknown> };
 
 describe('fixture convention (Core spec §5.5)', () => {
@@ -86,13 +97,21 @@ describe('fixture convention (Core spec §5.5)', () => {
     expect(has.has(`${base(f)}.mid`)).toBe(true);
     expect(parseMidi(readFileSync(join(ROOT, f))).tracks.length).toBeGreaterThan(0);
   });
+  test.each(rawLogs)('%s is a JSON live log', (f) => {
+    expect(f).toMatch(/^raw\/[^/]+\.json$/);
+    expect(() => JSON.parse(readFileSync(join(ROOT, f), 'utf8'))).not.toThrow();
+  });
   test.each(files.filter((f) => f.endsWith('.expected.json')))('%s validates and names its case', (f) => {
     const doc = readExpected(f);
     expect(validate(doc, schema)).toEqual([]);
-    // JSON Schema can't compare two properties; a section ending before it starts is a typo.
-    for (const sec of (doc.expect.sections as { from: number; to: number }[] | undefined) ?? []) expect(sec.from, 'section from > to').toBeLessThanOrEqual(sec.to);
+    expect(crossFieldErrors(doc.expect)).toEqual([]);
     expect(doc.case).toBe(base(f).split('/').pop());
     expect(has.has(`${base(f)}.mid`)).toBe(true);
+  });
+  test('cross-field rules catch empty ranges and backwards sections', () => {
+    expect(crossFieldErrors({ a: { min: 3, max: 1 } })).toEqual(['a: min > max']);
+    expect(crossFieldErrors({ sections: [{ from: 1, to: 8 }, { from: 9, to: 4 }] })).toEqual(['sections: from 9 > to 4']);
+    expect(crossFieldErrors({ a: { min: 1, max: 1 }, sections: [{ from: 2, to: 2 }] })).toEqual([]);
   });
   test('the validator rejects malformed documents', () => {
     expect(validate({ case: 'x', description: 'd', source: 'generated', expect: { a: { value: 1 } } }, schema)).not.toEqual([]);
@@ -108,7 +127,7 @@ describe('fixture convention (Core spec §5.5)', () => {
       meter: '7/8',
       meter_grouping: [2, 2, 3],
       sections: [{ from: 1, to: 8, key: { tonic: 'D', mode: 'dorian' } }],
-      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 3, beat: 3, symbol: 'Bm7b5', numeral: 'vii7b5' }, { bar: 4, beat: 3, symbol: 'Bdim7', numeral: 'viio7' }, { bar: 5, beat: 1, symbol: 'C/G', numeral: 'I64' }, { bar: 5, beat: 3, symbol: 'G7/B', numeral: 'V65' }, { bar: 6, beat: 1, symbol: 'G7/D', numeral: 'V43' }, { bar: 6, beat: 3, symbol: 'G7/F', numeral: 'V42' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
+      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 3, beat: 3, symbol: 'Bm7b5', numeral: 'vii7b5' }, { bar: 4, beat: 3, symbol: 'Bdim7', numeral: 'viio7' }, { bar: 5, beat: 1, symbol: 'C/G', numeral: 'I64' }, { bar: 5, beat: 3, symbol: 'G7/B', numeral: 'V65' }, { bar: 6, beat: 1, symbol: 'G7/D', numeral: 'V43' }, { bar: 6, beat: 3, symbol: 'G7/F', numeral: 'V42' }, { bar: 7, beat: 1, symbol: 'G/F', numeral: 'V2' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
       ghost_velocity_lt: 40,
       accent_velocity_gte: 100,
       ghosts: { snare: 6 },
@@ -143,7 +162,14 @@ function matches(want: unknown, got: unknown): boolean {
     if ('tolerance' in w) return typeof got === 'number' && Math.abs(got - w.value) <= w.tolerance;
     if ('min' in w || 'max' in w) return typeof got === 'number' && got >= (w.min ?? -Infinity) && got <= (w.max ?? Infinity);
   }
-  return JSON.stringify(want) === JSON.stringify(got);
+  return canonical(want) === canonical(got);
+}
+
+/** Key order is not meaningful in expected values ({tonic, mode} equals {mode, tonic}). */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
 }
 
 describe('Score transcription against score/*.expected.json', () => {
