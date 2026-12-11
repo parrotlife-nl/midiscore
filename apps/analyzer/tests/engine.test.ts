@@ -5,7 +5,7 @@ import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '.
 import { ROOT, stream, streamFile } from './helpers';
 import { chordSymbol, keyGuess, keySig, numeral } from '../src/engine/theory';
 import { MODE_STEPS } from '../src/engine/mode';
-import { TEMPLATES, vocabulary } from '@miditools/core';
+import { parseNumeral, TEMPLATES, vocabulary } from '@miditools/core';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`${ROOT}/tests/fixtures/midas/${name}.mid`));
 
@@ -277,7 +277,8 @@ describe('names come from the shared vocabulary', () => {
     expect(chordSymbol(9, 'm7', null, { tonicPc: 9, mode: 'minor' })).toBe('A' + vocab.chords.m7.ascii);
     expect(chordSymbol(11, 'm7b5', null, { tonicPc: 0, mode: 'major' })).toBe('Bm7b5');
     // Every chord kind the engine detects is written as the vocabulary says.
-    for (const { kind } of TEMPLATES) expect(vocab.chords[kind]?.numeral, kind).toBeDefined();
+    // ... and reads back in the vocabulary's own numeral convention.
+    for (const { kind } of TEMPLATES) expect(parseNumeral(numeral(7, kind, null, { tonicPc: 0, mode: 'major' })), kind).not.toBeNull();
     expect(numeral(11, 'm7b5', null, { tonicPc: 0, mode: 'major' })).toBe('vii7b5');
     expect(numeral(7, '7', null, { tonicPc: 0, mode: 'major' })).toBe('V7');
     expect(numeral(9, 'm7', null, { tonicPc: 0, mode: 'major' })).toBe('vi7');

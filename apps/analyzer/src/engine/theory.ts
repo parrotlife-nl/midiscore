@@ -90,8 +90,10 @@ export function numeral(rootPc: number, kind: string, bassPc: number | null, key
     }
   }
   const written = vocabulary().chords[kind]?.numeral;
-  const roman = written?.case === 'lower' ? ROMAN[deg].toLowerCase() : ROMAN[deg];
-  let quality = written?.suffix ?? '';
+  // A kind the vocabulary doesn't know would be written wrongly without notice.
+  if (!written) throw new Error(`The vocabulary has no numeral for chord kind "${kind}"`);
+  const roman = written.case === 'lower' ? ROMAN[deg].toLowerCase() : ROMAN[deg];
+  let quality = written.suffix;
   const tpl = TEMPLATES.find((t) => t.kind === kind);
   if (tpl && bassPc !== null && bassPc !== rootPc) {
     const iv = (bassPc - rootPc + 12) % 12;
