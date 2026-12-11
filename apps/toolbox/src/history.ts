@@ -2,7 +2,7 @@
  * A file's history (proposal §8): the original plus a list of steps with an undo cursor. The result is always
  * recomputed from the original, so switching a step off or removing one replays everything after it.
  */
-import { runStep } from './ops';
+import { runAnyStep } from './edit';
 import type { NamedFile, OpResult, Step } from './types';
 
 export interface HistoryResult {
@@ -52,6 +52,10 @@ export class History {
     if (s.off) delete s.off;
     else s.off = true;
   }
+  /** The last active step, if any. */
+  get last(): Step | undefined {
+    return this.all[this.cursor - 1];
+  }
   /** Replaces an active step, e.g. after its options were changed. */
   update(index: number, step: Step): void {
     this.active(index);
@@ -84,7 +88,7 @@ export class History {
       }
       this.cache.length = i;
       try {
-        const r = runStep(files, steps[i]);
+        const r = runAnyStep(files, steps[i]);
         this.cache[i] = { key, outputs: r.outputs, result: r };
         files = r.outputs;
         perStep.push(r);

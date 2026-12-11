@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vocabulary.schema.json",
+  "title": "Miditools music vocabulary",
+  "description": "Names every tool shares (Core spec §5.4): modes with intervals, the Roman-numeral convention, chord suffixes, swing presets and voice ids.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "modes", "numerals", "chords", "swing", "voices"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "vocabulary" },
+    "schemaVersion": { "const": 1 },
+    "modes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "intervals", "musicxml"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "intervals": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 11 }, "minItems": 5, "maxItems": 12, "description": "Semitones above the tonic, ascending, starting at 0." },
+          "musicxml": { "enum": ["major", "minor", "ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian"], "description": "The MusicXML <mode> written on export." },
+          "same_as": { "$ref": "#/$defs/id", "description": "Same scale under another name (minor = aeolian)." }
+        }
+      }
+    },
+    "numerals": {
+      "type": "object",
+      "required": ["degrees", "case", "accidentals", "suffixes", "secondary_separator"],
+      "additionalProperties": false,
+      "properties": {
+        "degrees": { "type": "array", "items": { "type": "string", "pattern": "^[IV]+$" }, "minItems": 7, "maxItems": 7 },
+        "case": {
+          "type": "object",
+          "required": ["upper", "lower"],
+          "additionalProperties": false,
+          "properties": { "upper": { "type": "string" }, "lower": { "type": "string" } }
+        },
+        "accidentals": {
+          "type": "object",
+          "required": ["flat", "sharp"],
+          "additionalProperties": false,
+          "properties": { "flat": { "type": "string" }, "sharp": { "type": "string" } }
+        },
+        "suffixes": {
+          "type": "object",
+          "description": "Suffix → meaning; a numeral carries any sequence of them after the degree.",
+          "additionalProperties": { "type": "string" }
+        },
+        "secondary_separator": { "type": "string" },
+        "examples": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "chords": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["intervals", "ascii", "standard", "jazz"],
+        "additionalProperties": false,
+        "properties": {
+          "intervals": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 23 }, "minItems": 3 },
+          "ascii": { "type": "string", "description": "Suffix in files and fixtures (Am7, Bm7b5)." },
+          "standard": { "type": "string", "description": "Suffix shown in the standard chord style." },
+          "jazz": { "type": "string", "description": "Suffix shown in the jazz chord style." }
+        }
+      }
+    },
+    "swing": {
+      "type": "object",
+      "required": ["match_tolerance_pct", "presets"],
+      "additionalProperties": false,
+      "properties": {
+        "match_tolerance_pct": { "type": "number", "minimum": 0 },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "pct"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "name": { "type": "string" },
+              "pct": { "type": "number", "minimum": 50, "maximum": 80, "description": "Long note's share of a swung pair, straight = 50 (Core spec §4.5)." }
+            }
+          }
+        }
+      }
+    },
+    "voices": {
+      "type": "object",
+      "required": ["alt_suffix", "drums", "melodic"],
+      "additionalProperties": false,
+      "properties": {
+        "alt_suffix": { "type": "string", "description": "Appended to a drum voice id for the instrument's alternate sound (kick_alt)." },
+        "drums": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/id" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["name", "gm_note"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "gm_note": { "type": "integer", "minimum": 35, "maximum": 81 }
+            }
+          }
+        },
+        "melodic": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/id" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" } }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+  }
+}
