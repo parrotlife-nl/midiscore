@@ -4,4 +4,5 @@ import './tokens.css';
 
 export * from './dom';
 export * from './pianoroll';
+export * from './shelf';
 export * from './storage';
