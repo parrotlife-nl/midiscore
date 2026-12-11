@@ -89,6 +89,8 @@ describe('fixture convention (Core spec §5.5)', () => {
   test.each(files.filter((f) => f.endsWith('.expected.json')))('%s validates and names its case', (f) => {
     const doc = readExpected(f);
     expect(validate(doc, schema)).toEqual([]);
+    // JSON Schema can't compare two properties; a section ending before it starts is a typo.
+    for (const sec of (doc.expect.sections as { from: number; to: number }[] | undefined) ?? []) expect(sec.from, 'section from > to').toBeLessThanOrEqual(sec.to);
     expect(doc.case).toBe(base(f).split('/').pop());
     expect(has.has(`${base(f)}.mid`)).toBe(true);
   });
@@ -106,7 +108,7 @@ describe('fixture convention (Core spec §5.5)', () => {
       meter: '7/8',
       meter_grouping: [2, 2, 3],
       sections: [{ from: 1, to: 8, key: { tonic: 'D', mode: 'dorian' } }],
-      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 3, beat: 3, symbol: 'Bm7b5', numeral: 'vii7b5' }, { bar: 4, beat: 3, symbol: 'Bdim7', numeral: 'viio7' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
+      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 3, beat: 3, symbol: 'Bm7b5', numeral: 'vii7b5' }, { bar: 4, beat: 3, symbol: 'Bdim7', numeral: 'viio7' }, { bar: 5, beat: 1, symbol: 'C/G', numeral: 'I64' }, { bar: 5, beat: 3, symbol: 'G7/B', numeral: 'V65' }, { bar: 6, beat: 1, symbol: 'G7/D', numeral: 'V43' }, { bar: 6, beat: 3, symbol: 'G7/F', numeral: 'V42' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
       ghost_velocity_lt: 40,
       accent_velocity_gte: 100,
       ghosts: { snare: 6 },

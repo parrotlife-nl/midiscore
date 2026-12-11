@@ -17,9 +17,9 @@ Shared keys settled with MIDAS (#9); the schema checks their shape:
 | `swing_grid` | Pair size the swing applies to, `"8th"` or `"16th"`; one value or one per voice (`{ "hats": "16th" }`). |
 | `offset_ms` | Push/pull in ms, measured from the **swung** grid, so swing and push/pull are independent. Tolerance ±2 ms. |
 | `tempo_bpm` | Tolerance ±0.5 BPM. |
-| `flam_ms` (flam spacing) | Tolerance ±2 ms. |
+| flam spacing | Tolerance ±2 ms (key name set by the first case that uses it). |
 | `meter`, `meter_grouping` | `"7/8"` with the intended grouping `[2, 2, 3]`. |
-| `key` | `{ "tonic": "D", "mode": "dorian" }`, MusicXML mode names. Key and mode cases carry **no** key-signature event in the `.mid`; the answer is only here. |
+| `key` | `{ "tonic": "D", "mode": "dorian" }`, MusicXML mode names. Key and mode cases, and every Analyzer harmony case, carry **no** key-signature event in the `.mid`; the answer is only here. |
 | `chords` | Every change on any beat: `{ "bar": 1, "beat": 1, "symbol": "Am7", "numeral": "i7" }`. ASCII, shortest spelling (`Am7`, `Cmaj7`, `C/E`, `Bdim`, `Bm7b5`); numerals mark quality by case (`i7`, no `m`), `bVII`; diminished `viio`, diminished seventh `viio7`, half-diminished `vii7b5`. `numeral` is optional. |
 | `sections` | Bar ranges, 1-based, inclusive: `[{ "from": 1, "to": 8, ... }]`; per-section keys as needed. |
 | `ghost_velocity_lt`, `accent_velocity_gte` | Velocity thresholds (40 and 100), with `ghosts` and `accents` as counts, one number or one per voice. |
