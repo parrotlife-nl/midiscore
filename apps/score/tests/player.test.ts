@@ -17,7 +17,7 @@ function recorder(clock: VirtualClock) {
     direction: 'output',
     state: 'connected',
     send: (data, ts) => sent.push({ at: clock.now(), data: Array.from(data), ts }),
-    clear: () => clears++,
+    clear: () => (clears++, true),
   };
   return { port, sent, clears: () => clears };
 }
