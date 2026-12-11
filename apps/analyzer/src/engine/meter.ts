@@ -4,7 +4,8 @@
  * weighted by velocity with kicks and low notes counting more. The bar length is the period at which the streams
  * repeat best (agreement of each stream with itself one bar later, so accents and kick/snare placement count);
  * within a 12-step bar the strong positions tell 3/4 from 6/8, and in an odd x/8 bar they give the grouping.
- * Bar 1 starts at beat 0 of the grid (the clock's Start, or the estimate's first beat).
+ * Positions in the bar are counted from the current meter's first downbeat; a new bar length takes the phase of
+ * its strongest position, and starts at the first bar of the run of bars that repeat in it.
  */
 import type { Meter } from './types';
 
@@ -53,8 +54,12 @@ const TIE = 0.02;
 const MIN_OVERLAP = 24;
 /** A 12/8 or 5/4 bar needs its downbeat this much stronger than its middle; otherwise it is two short bars. */
 const LONG_DOWNBEAT = 1.2;
-/** Older bars count less: weight halves every 16 quarter notes, so a change of meter shows within a few bars. */
+/** Older bars count less: weight halves every 32 16ths (8 quarter notes), so a change of meter shows within a few bars. */
 const HALF_LIFE = 32;
+/** Bars that agree this well with the next one belong to the same run when finding where a new meter starts. */
+const RUN_AGREEMENT = 0.5;
+/** ... and across one odd bar (a fill), the bars either side of it must agree this well. */
+const FILL_AGREEMENT = 0.8;
 
 export const meterName = (m: Pick<Meter, 'count' | 'unit'>) => `${m.count}/${m.unit}`;
 export const meterKey = (m: Meter) => `${meterName(m)}${m.grouping ? `:${m.grouping.join('+')}` : ''}`;
@@ -62,13 +67,34 @@ export const meterKey = (m: Meter) => `${meterName(m)}${m.grouping ? `:${m.group
 export const quartersPerBeat = (m: Pick<Meter, 'unit'>) => 4 / m.unit;
 export const barQuarters = (m: Pick<Meter, 'count' | 'unit'>) => (m.count * 4) / m.unit;
 
+/** 16th steps (0-based) where a beat, or in x/8 a beat group, starts: 6/8 → [0, 6], 7/8 2+2+3 → [0, 4, 8]. */
+export function beatStarts(m: Meter): number[] {
+  if (m.unit === 4) return Array.from({ length: m.count }, (_, i) => i * 4);
+  const groups = m.grouping ?? new Array(m.count).fill(1);
+  const out: number[] = [];
+  let e = 0;
+  for (const g of groups) {
+    out.push(e * (16 / m.unit));
+    e += g;
+  }
+  return out;
+}
+
+export interface MeterReading {
+  meter: Meter;
+  /** 16th slot of the reading's first downbeat: the current one's when the bar length stays. */
+  anchor: number;
+}
+
 /**
  * The meter over the onsets of the window [fromSlot, toSlot) (16th slots from bar 1 beat 1), given the current
- * reading: another bar length must beat the current one by a margin, so ambiguous material keeps its reading.
+ * reading and the slot of its first downbeat: another bar length must beat the current one by a margin, so
+ * ambiguous material keeps its reading.
  */
-export function detectMeter(onsets: MeterOnset[], fromSlot: number, toSlot: number, current: Meter): Meter {
+export function detectMeter(onsets: MeterOnset[], fromSlot: number, toSlot: number, current: Meter, anchorSlot = 0): MeterReading {
   const span = toSlot - fromSlot;
-  if (span <= 0 || !onsets.length) return { ...current, confidence: 0 };
+  const none = { meter: { ...current, confidence: 0 }, anchor: anchorSlot };
+  if (span <= 0 || !onsets.length) return none;
   // Dense signal per stream: max salience per 16th slot.
   const ids = new Map<number, number>();
   const marks: number[] = [];
@@ -81,7 +107,7 @@ export function detectMeter(onsets: MeterOnset[], fromSlot: number, toSlot: numb
     marks.push(k * span + (s - fromSlot));
     first = Math.min(first, s);
   }
-  if (!marks.length) return { ...current, confidence: 0 };
+  if (!marks.length) return none;
   const sig = new Float64Array(ids.size * span);
   for (let i = 0, j = 0; i < onsets.length; i++) {
     const s = Math.round(onsets[i].pos * 4);
@@ -126,8 +152,17 @@ export function detectMeter(onsets: MeterOnset[], fromSlot: number, toSlot: numb
    * quarters. They count only with a downbeat stronger than the bar's middle and when each half of the window
    * needs the long bar (no shorter length explains it as well).
    */
+  const mod = (x: number, m: number) => ((x % m) + m) % m;
+  /** Slot phase of the downbeat for a bar of P 16ths: the current one's, else the strongest position. */
+  const phaseFor = (P: number): number => {
+    if (P === cur.steps) return mod(anchorSlot, P);
+    const p = fold(sig, ids.size, span, fromSlot, lo, P, 0);
+    const top = Math.max(...p);
+    const keep = mod(anchorSlot, P);
+    return p[keep] >= top - 1e-9 ? keep : p.indexOf(top);
+  };
   const longHolds = (L: number): boolean => {
-    const p = fold(sig, ids.size, span, fromSlot, lo, L);
+    const p = fold(sig, ids.size, span, fromSlot, lo, L, phaseFor(L));
     if (p[0] < LONG_DOWNBEAT * p[L / 2]) return false;
     const mid = lo + Math.floor(material / 2);
     for (const [a, b] of [[lo, mid], [mid, span]]) {
@@ -149,7 +184,8 @@ export function detectMeter(onsets: MeterOnset[], fromSlot: number, toSlot: numb
   const rPick = scored.find((x) => x.c === pick)!.r;
   const rival = Math.max(0, ...scored.filter((x) => x.c.steps % pick.steps !== 0 && pick.steps % x.c.steps !== 0).map((x) => x.r));
 
-  const profile = fold(sig, ids.size, span, fromSlot, lo, pick.steps);
+  const phase = phaseFor(pick.steps);
+  const profile = fold(sig, ids.size, span, fromSlot, lo, pick.steps, phase);
   let meter: Meter = { count: pick.count, unit: pick.unit, grouping: null, confidence: 0 };
   let inner = 1;
   if (pick.steps === 12) {
@@ -161,13 +197,41 @@ export function detectMeter(onsets: MeterOnset[], fromSlot: number, toSlot: numb
     inner = 0.5 + 0.5 * Math.min(1, Math.abs(compound - simple) / scale);
   } else if (pick.unit === 8) {
     meter.grouping = pick.count === 12 ? [3, 3, 3, 3] : grouping(profile, pick.count);
-  } else if (pick.steps === 16 && twoFour(onsets, fromSlot + lo, toSlot)) {
+  } else if (pick.steps === 16 && twoFour(onsets, fromSlot + lo, toSlot, phase)) {
     meter = { count: 2, unit: 4, grouping: null, confidence: 0 };
   }
   const enough = Math.min(1, material / (4 * pick.steps));
   const clear = Math.min(1, Math.max(0, rPick - rival) / 0.3);
   meter.confidence = round2(enough * Math.min(1, rPick) * (0.5 + 0.5 * clear) * inner);
-  return meter;
+  if (pick === cur) return { meter, anchor: anchorSlot };
+
+  // A new bar length starts at the first bar of the run that repeats in it, never before the current meter began.
+  const P = pick.steps;
+  const floor = Math.max(fromSlot + lo, anchorSlot);
+  /** Agreement of the bar at slot a with the bar at slot b. */
+  const barMatch = (a: number, b: number): number => {
+    let num = 0, den = 0;
+    for (let k = 0; k < ids.size; k++) {
+      for (let i = 0; i < P; i++) {
+        const x = sig[k * span + a - fromSlot + i];
+        const y = sig[k * span + b - fromSlot + i];
+        num += Math.min(x, y);
+        den += (x + y) / 2;
+      }
+    }
+    return den > 0 ? num / den : 0;
+  };
+  let d = phase + Math.floor((toSlot - P - phase) / P) * P;
+  while (d - P >= floor) {
+    if (barMatch(d - P, d) >= RUN_AGREEMENT) d -= P;
+    // One odd bar (a fill) inside the run: the bar before it still repeats the bar after it.
+    else if (d - 2 * P >= floor && barMatch(d - 2 * P, d) >= FILL_AGREEMENT) d -= 2 * P;
+    else break;
+  }
+  if (d < floor) d += Math.ceil((floor - d) / P) * P;
+  // The run reaches back to where the material starts: the new meter was there from the start.
+  if (d - floor < P && floor === anchorSlot) d = anchorSlot;
+  return { meter, anchor: d };
 }
 
 function barSteps(m: Meter): number {
@@ -177,12 +241,12 @@ function barSteps(m: Meter): number {
 }
 
 /** Salience per position in the bar, summed over streams and bars. */
-function fold(sig: Float64Array, streams: number, span: number, fromSlot: number, lo: number, steps: number): number[] {
+function fold(sig: Float64Array, streams: number, span: number, fromSlot: number, lo: number, steps: number, phase: number): number[] {
   const out = new Array(steps).fill(0);
   for (let k = 0; k < streams; k++) {
     for (let i = lo; i < span; i++) {
       const x = sig[k * span + i];
-      if (x) out[(((fromSlot + i) % steps) + steps) % steps] += x;
+      if (x) out[(((fromSlot + i - phase) % steps) + steps) % steps] += x;
     }
   }
   return out;
@@ -231,7 +295,7 @@ function compositions(n: number): number[][] {
  * 2/4 rather than 4/4: a 2/4 bar also repeats every 4 quarters, so only the accents tell them apart. Accents on
  * every half note and nowhere else, carried by more than the kick (a rock beat's kick on 1 and 3 is still 4/4).
  */
-function twoFour(onsets: MeterOnset[], fromSlot: number, toSlot: number): boolean {
+function twoFour(onsets: MeterOnset[], fromSlot: number, toSlot: number, phase: number): boolean {
   const halves = Math.floor((toSlot - fromSlot) / 8);
   if (halves < 4) return false;
   const hit = new Set<number>();
@@ -240,8 +304,8 @@ function twoFour(onsets: MeterOnset[], fromSlot: number, toSlot: number): boolea
     if (!o.accent) continue;
     const s = Math.round(o.pos * 4);
     if (s < fromSlot || s >= toSlot) continue;
-    if (s % 8 !== 0) return false;
-    hit.add(s / 8);
+    if ((((s - phase) % 8) + 8) % 8 !== 0) return false;
+    hit.add(Math.floor((s - phase) / 8));
     if (!o.kick) other = true;
   }
   return other && hit.size >= 0.75 * halves;

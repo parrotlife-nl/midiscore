@@ -15,11 +15,34 @@ export interface TimeMap {
   beatMs(t: number): number;
 }
 
-/** A TimeMap in the meter's beats. */
-export interface MeterMap extends TimeMap {
-  beatsPerBar: number;
+/** One stretch of a single meter, from a downbeat (in quarter notes) to the next stretch. */
+export interface MeterSegment {
+  fromQuarter: number;
+  /** Beats per bar. */
+  count: number;
   /** Quarter notes per counted beat (1/2 in x/8). */
   quarters: number;
+}
+
+/**
+ * A TimeMap in the meter's beats, piecewise when the meter changes: beats and bars count on across the changes
+ * (a bar cut short by a change is a bar), so earlier bars keep their numbers.
+ */
+export interface MeterMap extends TimeMap {
+  /** The quarter-note map underneath. */
+  base: TimeMap;
+  /** Bar (0-based) of a beat position. */
+  bar(beat: number): number;
+  /** Beat position of a bar's downbeat. */
+  barStart(bar: number): number;
+  /** Beats in a full bar of this bar's meter. */
+  barBeats(bar: number): number;
+  /** Quarter notes per counted beat in this bar. */
+  quarters(bar: number): number;
+  /** Bar index plus the share of that bar played at a beat position. */
+  barPos(beat: number): number;
+  /** Quarter note of the first bar line at or after a quarter note. */
+  nextBarLine(quarter: number): number;
 }
 
 const DEFAULT_PULSE_MS = 60000 / (120 * PULSES_PER_QUARTER);
@@ -39,8 +62,8 @@ export class ClockTrack {
   /** Every pulse time from this port, running or not (tempo and jitter use these). */
   readonly allPulses: number[] = [];
   running = false;
-  /** Bar length in quarters, so a new Start begins on a bar line of the current meter. */
-  barBeats = 4;
+  /** Next bar line (in quarters) at or after a quarter note, so a new Start begins on a bar line of the meter. */
+  barLine: (quarter: number) => number = (q) => Math.ceil(q / 4 - 1e-9) * 4;
   /** Pulse count of the latest segment at Stop, for Continue. */
   private stoppedAt: number | null = null;
   private spp: number | null = null;
@@ -84,7 +107,7 @@ export class ClockTrack {
     const end = this.stoppedAt ?? last.base + last.pulses.length / PULSES_PER_QUARTER;
     if (kind === 'continue') return this.spp !== null ? Math.max(end, this.spp / 4) : end;
     // A new Start keeps bar numbers rising: the song starts again at the next whole bar.
-    return Math.ceil(end / this.barBeats + 1e-9) * this.barBeats;
+    return this.barLine(end + 1e-6);
   }
 
   /** Usable as a grid once one segment has two pulses. */
@@ -168,15 +191,75 @@ export function linearMap(originMs: number, beatMs: number, source: 'estimate' |
   };
 }
 
-/** The quarter-note map counted in beats of `quarters` quarter notes, `beatsPerBar` to the bar. */
-export function meterMap(base: TimeMap, beatsPerBar: number, quarters: number, meterKey: string): MeterMap {
+interface Seg extends MeterSegment {
+  beat0: number;
+  bar0: number;
+}
+
+/** The quarter-note map counted in the meters' beats; `segments` start with one at quarter 0, in order. */
+export function meterMap(base: TimeMap, segments: MeterSegment[], meterKey: string): MeterMap {
+  const segs: Seg[] = [];
+  for (const m of segments) {
+    const prev = segs[segs.length - 1];
+    if (!prev) {
+      segs.push({ ...m, beat0: 0, bar0: 0 });
+      continue;
+    }
+    // The last beat and bar before a change may be cut short: they still count as one.
+    const beat0 = prev.beat0 + Math.ceil((m.fromQuarter - prev.fromQuarter) / prev.quarters - 1e-6);
+    segs.push({ ...m, beat0, bar0: prev.bar0 + Math.ceil((beat0 - prev.beat0) / prev.count - 1e-6) });
+  }
+  const byQuarter = (q: number) => {
+    let s = segs[0];
+    for (const x of segs) if (x.fromQuarter <= q + 1e-9) s = x;
+    return s;
+  };
+  const byBeat = (b: number) => {
+    let s = segs[0];
+    for (const x of segs) if (x.beat0 <= b + 1e-9) s = x;
+    return s;
+  };
+  const byBar = (bar: number) => {
+    let s = segs[0];
+    for (const x of segs) if (x.bar0 <= bar) s = x;
+    return s;
+  };
+  const bar = (b: number) => {
+    const s = byBeat(b);
+    return s.bar0 + Math.floor((b - s.beat0) / s.count + 1e-9);
+  };
+  const barStart = (n: number) => {
+    const s = byBar(n);
+    return s.beat0 + (n - s.bar0) * s.count;
+  };
   return {
     key: `${base.key}|${meterKey}`,
     source: base.source,
-    beatsPerBar,
-    quarters,
-    beat: (t) => base.beat(t) / quarters,
-    time: (beat) => base.time(beat * quarters),
-    beatMs: (t) => base.beatMs(t) * quarters,
+    base,
+    beat(t) {
+      const q = base.beat(t);
+      const s = byQuarter(q);
+      return s.beat0 + (q - s.fromQuarter) / s.quarters;
+    },
+    time(b) {
+      const s = byBeat(b);
+      const next = segs[segs.indexOf(s) + 1];
+      const q = s.fromQuarter + (b - s.beat0) * s.quarters;
+      return base.time(next ? Math.min(q, next.fromQuarter) : q);
+    },
+    beatMs: (t) => base.beatMs(t) * byQuarter(base.beat(t)).quarters,
+    bar,
+    barStart,
+    barBeats: (n) => byBar(n).count,
+    quarters: (n) => byBar(n).quarters,
+    barPos(b) {
+      const n = bar(b);
+      return n + (b - barStart(n)) / byBar(n).count;
+    },
+    nextBarLine(q) {
+      const s = byQuarter(q);
+      const len = s.count * s.quarters;
+      return s.fromQuarter + Math.ceil((q - s.fromQuarter) / len - 1e-9) * len;
+    },
   };
 }

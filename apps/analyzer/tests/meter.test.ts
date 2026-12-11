@@ -78,6 +78,7 @@ describe('meter from the notes', () => {
     expect(s.grid!.beatMs).toBeCloseTo(Q / 2, 6);
     expect(s.tempo.bpm!).toBeCloseTo(BPM, 3);
     expect(s.groove.steps).toBe(12);
+    expect(s.groove.beats).toEqual([0, 6]);
     const snare = s.groove.voices.find((v) => v.note === 38)!;
     expect(snare.hits.flatMap((h, i) => (h ? [i + 1] : []))).toEqual([7]);
     expect(s.position!.bar).toBe(8);
@@ -97,6 +98,7 @@ describe('meter from the notes', () => {
     expect(name(seven)).toBe('7/8');
     expect(seven.meter!.grouping).toEqual([3, 2, 2]);
     expect(seven.groove.steps).toBe(14);
+    expect(seven.groove.beats).toEqual([0, 6, 10]);
     expect(seven.position).toEqual({ bar: 8, beat: 6 });
     expect(seven.repeats.loopBars).toBe(1);
     const five = final(bars(8, 2.5, (q0) => [...note(q0, 36, 110, 10), ...note(q0 + 1, 38, 100, 10), ...[0, 1, 2, 3, 4].flatMap((e) => note(q0 + e / 2, 42, 70, 10))]));
@@ -127,7 +129,7 @@ describe('meter from the notes', () => {
   });
 
   test('no notes, no evidence: 4/4 at no confidence; no grid, no meter', () => {
-    expect(detectMeter([], 0, 64, FOUR_FOUR)).toEqual({ ...FOUR_FOUR, confidence: 0 });
+    expect(detectMeter([], 0, 64, FOUR_FOUR)).toEqual({ meter: { ...FOUR_FOUR, confidence: 0 }, anchor: 0 });
     const s = new AnalysisEngine().snapshot(0);
     expect(s.meter).toBeNull();
   });
@@ -163,6 +165,8 @@ describe('meter hysteresis', () => {
       const run = streamFile(new Uint8Array(readFileSync(`${CASES}/${f}.mid`)), true);
       expect(readouts(run.events)).toEqual(['4/4', want]);
     }
+    // 7/8 grouped 2+2+3: beats on steps 1, 5 and 9.
+    expect(streamFile(new Uint8Array(readFileSync(`${CASES}/a04-seven-eight.mid`)), true).final.groove.beats).toEqual([0, 4, 8]);
   });
 
   test('a steady 4/4 groove never leaves 4/4', () => {
@@ -170,14 +174,37 @@ describe('meter hysteresis', () => {
     expect(readouts(events)).toEqual(['4/4']);
   });
 
-  test('a meter change mid-session: 4/4 for 8 bars, then 3/4 takes over within 6 bars of 3/4', () => {
+  describe('a meter change mid-session: 8 bars of 4/4, then 3/4 from quarter 32', () => {
     const four = (q0: number) => [...note(q0, 36, 110, 10), ...note(q0 + 1, 38, 100, 10), ...note(q0 + 2, 36, 110, 10), ...note(q0 + 3, 38, 100, 10)];
     const three = (q0: number) => [...note(q0, 36, 110, 10), ...note(q0 + 1, 38, 100, 10), ...note(q0 + 2, 38, 100, 10)];
     const notes = [...Array.from({ length: 8 }, (_, i) => four(i * 4)).flat(), ...Array.from({ length: 24 }, (_, i) => three(32 + i * 3)).flat()];
     const events = [...clock(32 + 72), ...notes].sort((a, b) => a.t - b.t);
-    const at: number[] = [];
-    expect(readouts(events, at)).toEqual(['4/4', '3/4']);
-    expect(at[1]).toBeLessThanOrEqual(32 + 6 * 3);
+
+    test('3/4 takes over once, after winning for two of its bars, within 7 bars of 3/4', () => {
+      const at: number[] = [];
+      expect(readouts(events, at)).toEqual(['4/4', '3/4']);
+      expect(at[1]).toBeGreaterThanOrEqual(32 + 2 * 3);
+      expect(at[1]).toBeLessThanOrEqual(32 + 7 * 3);
+    });
+
+    test('the 4/4 bars keep their numbers; 3/4 bars count on from bar 9 on the first 3/4 downbeat', () => {
+      // Quarter 92 is the 21st 3/4 downbeat: bar 8 + 21 = 29.
+      const run = stream(events, { window: '16' }, [31.5 * Q, 92.2 * Q]);
+      const [before, after] = run.marks;
+      expect(name(before)).toBe('4/4');
+      expect(before.position).toEqual({ bar: 8, beat: 4 });
+      expect(name(after)).toBe('3/4');
+      expect(after.position).toEqual({ bar: 29, beat: 1 });
+      expect(after.windowBars).toEqual({ from: 14, to: 29 });
+      expect(after.groove.steps).toBe(12);
+      expect(after.groove.beats).toEqual([0, 4, 8]);
+      const steps = (n: number) => after.groove.voices.find((v) => v.note === n)!.hits.flatMap((h, i) => (h ? [i + 1] : []));
+      expect(steps(36)).toEqual([1]);
+      expect(steps(38)).toEqual([5, 9]);
+      expect(after.repeats.loopBars).toBe(1);
+      // 104 quarters: 8 bars of 4/4 and 24 of 3/4, so the end is the downbeat of bar 33.
+      expect(run.final.position).toEqual({ bar: 33, beat: 1 });
+    });
   });
 });
 
@@ -186,14 +213,14 @@ describe('detectMeter', () => {
 
   test('a 3/4 reading needs three bars of material', () => {
     const waltz = (n: number) => Array.from({ length: n }, (_, b) => [on(b * 3, 1, 1), on(b * 3 + 1, 0.5, 2), on(b * 3 + 2, 0.5, 2)]).flat();
-    expect(detectMeter(waltz(2), 0, 24, FOUR_FOUR).count).toBe(4);
-    expect(detectMeter(waltz(4), 0, 48, FOUR_FOUR).count).toBe(3);
+    expect(detectMeter(waltz(2), 0, 24, FOUR_FOUR).meter.count).toBe(4);
+    expect(detectMeter(waltz(4), 0, 48, FOUR_FOUR).meter.count).toBe(3);
   });
 
   test('ambiguous material keeps the current reading', () => {
     // Even quarter notes repeat at every bar length.
     const even = Array.from({ length: 48 }, (_, i) => on(i));
-    expect(detectMeter(even, 0, 192, FOUR_FOUR).count).toBe(4);
-    expect(detectMeter(even, 0, 192, { count: 3, unit: 4, grouping: null, confidence: 0.8 }).count).toBe(3);
+    expect(detectMeter(even, 0, 192, FOUR_FOUR).meter.count).toBe(4);
+    expect(detectMeter(even, 0, 192, { count: 3, unit: 4, grouping: null, confidence: 0.8 }).meter.count).toBe(3);
   });
 });

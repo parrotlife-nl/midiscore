@@ -4,11 +4,11 @@
  * changes under earlier notes (the tempo estimate improves, another clock port is chosen, an option changes),
  * the derived state is rebuilt from the raw notes, so live input and a file give the same results.
  */
-import { FLAM_WINDOW_MS, RETRIGGER_FILTER_MS, recogniseChords, STEPS, type SoundingNote } from '@miditools/core';
+import { FLAM_WINDOW_MS, PULSES_PER_QUARTER, RETRIGGER_FILTER_MS, recogniseChords, STEPS, type SoundingNote } from '@miditools/core';
 import { clockFigures, NO_CLOCK, type ClockFigures } from './clock';
 import { DRUM_CHANNEL, drumName, relatedDrums } from './drums';
 import { ClockTrack, clockMap, lastAtOrBefore, linearMap, meterMap, type MeterMap, type TimeMap } from './grid';
-import { barQuarters, detectMeter, FOUR_FOUR, meterKey, quartersPerBeat, type MeterOnset } from './meter';
+import { barQuarters, beatStarts, detectMeter, FOUR_FOUR, meterKey, quartersPerBeat, type MeterOnset } from './meter';
 import { detectMode, type ModeCandidate } from './mode';
 import { loopLength, similarity } from './repeats';
 import { estimateTempo, type Onset } from './tempo';
@@ -44,8 +44,8 @@ const ESTIMATE_EVERY_MS = 1000;
 const ESTIMATE_ONSETS = 800;
 /** Meter detection looks at the last 64 quarter notes (16 bars of 4/4), once per quarter note. */
 const METER_WINDOW = 64;
-/** A new meter must win this many evaluations in a row before the readout (and the grid) changes. */
-const METER_WINS = 3;
+/** A new meter must win every evaluation over this many of its bars before the readout (and the grid) changes. */
+const METER_WIN_BARS = 2;
 
 interface Voice {
   id: string;
@@ -155,7 +155,7 @@ class Derived {
         voices: new Map(),
         hits: [],
         pattern: new Set(),
-        chords: new Array(this.map.beatsPerBar).fill(''),
+        chords: new Array(this.map.barBeats(this.bars.length)).fill(''),
         groove: new Map(),
         flams: [],
       });
@@ -187,8 +187,11 @@ export class AnalysisEngine {
   private clockCache: { key: string; figures: ClockFigures } | null = null;
   private tempoHistory: { t: number; bpm: number }[] = [];
   private jitterHistory: { t: number; ms: number }[] = [];
+  /** The current meter, with its live confidence. */
   private meter: Meter = FOUR_FOUR;
-  private meterPending: { key: string; wins: number } | null = null;
+  /** Meters in force from a downbeat (quarter note) on; the last is the current one. */
+  private meterSegs: { fromQ: number; meter: Meter }[] = [{ fromQ: 0, meter: FOUR_FOUR }];
+  private meterPending: { key: string; since: number; wins: number; meter: Meter; anchorQ: number } | null = null;
   /** Next quarter note at which the meter is evaluated. */
   private meterNext = 1;
   /** Quarter positions of notes on the grid `meterBase`, filled as needed. */
@@ -238,7 +241,7 @@ export class AnalysisEngine {
     let t = this.tracks.get(port);
     if (!t) {
       this.tracks.set(port, (t = new ClockTrack()));
-      t.barBeats = barQuarters(this.meter);
+      t.barLine = (q) => this.barLine(q);
     }
     return t;
   }
@@ -305,14 +308,20 @@ export class AnalysisEngine {
     }
   }
 
+  /** Clock pulses in a bar of the current meter (84 in 7/8). */
+  private barPulses(): number {
+    return Math.round(barQuarters(this.meter) * PULSES_PER_QUARTER);
+  }
+
   /** One tempo point per beat and one jitter point per bar of the chosen clock. */
   private pulseHistory(pulses: number[], n: number): void {
     if (n >= 25 && n % 24 === 1) {
       const ms = (pulses[n - 1] - pulses[n - 25]) / 24;
       this.tempoHistory.push({ t: pulses[n - 1], bpm: 60000 / (ms * 24) });
     }
-    if (n >= 96 && n % 96 === 0) {
-      const f = clockFigures(pulses.slice(n - 96, n), this.options.precisionFloorMs, this.options.nominalBpm);
+    const bar = this.barPulses();
+    if (n >= bar && n % bar === 0) {
+      const f = clockFigures(pulses.slice(n - bar, n), this.options.precisionFloorMs, this.options.nominalBpm);
       if (f.jitterMs !== null) this.jitterHistory.push({ t: pulses[n - 1], ms: f.jitterMs });
     }
   }
@@ -358,6 +367,25 @@ export class AnalysisEngine {
     }
     const upto = Math.floor(base.beat(settledT) + 1e-6);
     for (; this.meterNext <= upto; this.meterNext++) this.evaluateMeter(base, this.meterNext);
+    // The sequence stopped: nothing can flicker any more, so a meter that kept winning to the end is the reading.
+    if (this.flush && this.meterPending && this.meterPending.wins >= 2) this.acceptMeter(this.meterPending.meter, this.meterPending.anchorQ);
+  }
+
+  /** The meter from a downbeat on; one that starts on the current stretch's first downbeat replaces it. */
+  private acceptMeter(m: Meter, anchorQ: number): void {
+    const last = this.meterSegs[this.meterSegs.length - 1];
+    if (anchorQ <= last.fromQ + 1e-9) last.meter = m;
+    else this.meterSegs.push({ fromQ: anchorQ, meter: m });
+    this.meter = m;
+    this.meterPending = null;
+  }
+
+  /** First bar line (quarters) at or after q in the meter in force there. */
+  private barLine(q: number): number {
+    let seg = this.meterSegs[0];
+    for (const s of this.meterSegs) if (s.fromQ <= q + 1e-9) seg = s;
+    const len = barQuarters(seg.meter);
+    return seg.fromQ + Math.ceil((q - seg.fromQ) / len - 1e-9) * len;
   }
 
   private evaluateMeter(base: TimeMap, k: number): void {
@@ -379,23 +407,24 @@ export class AnalysisEngine {
         kick,
       });
     }
-    const m = detectMeter(onsets, 4 * from, 4 * k, this.meter);
+    const anchor = this.meterSegs[this.meterSegs.length - 1].fromQ;
+    const { meter: m, anchor: slot } = detectMeter(onsets, 4 * from, 4 * k, this.meter, Math.round(anchor * 4));
     const key = meterKey(m);
     if (key === meterKey(this.meter)) {
       this.meter = m;
+      this.meterSegs[this.meterSegs.length - 1].meter = m;
       this.meterPending = null;
       return;
     }
-    // Hysteresis (proposal §6): a new meter must win several quarter notes in a row before the grid follows.
-    const wins = this.meterPending?.key === key ? this.meterPending.wins + 1 : 1;
-    this.meterPending = { key, wins };
-    if (wins < METER_WINS) {
+    // Hysteresis (proposal §6): a new meter must win at every quarter note for two of its bars before the grid
+    // follows; it then starts at the first downbeat of the material it won on.
+    const p = this.meterPending?.key === key ? this.meterPending : { key, since: k, wins: 0, meter: m, anchorQ: slot / 4 };
+    this.meterPending = { ...p, wins: p.wins + 1, meter: m, anchorQ: slot / 4 };
+    if (k - p.since < METER_WIN_BARS * barQuarters(m)) {
       this.meter = { ...this.meter, confidence: Math.min(this.meter.confidence, 1 - m.confidence) };
       return;
     }
-    this.meter = m;
-    this.meterPending = null;
-    for (const tr of this.tracks.values()) tr.barBeats = barQuarters(m);
+    this.acceptMeter(m, this.meterPending.anchorQ);
   }
 
   // ---- derived state -------------------------------------------------------------------------------------
@@ -406,8 +435,12 @@ export class AnalysisEngine {
     if (!base) return null;
     const lag = this.flush ? 0 : FLAM_WINDOW_MS.upper;
     if (base.source !== 'none') this.updateMeter(base, h - lag);
-    const m = base.source === 'none' ? FOUR_FOUR : this.meter;
-    const map = meterMap(base, m.count, quartersPerBeat(m), meterKey(m));
+    const segs = base.source === 'none' ? [{ fromQ: 0, meter: FOUR_FOUR }] : this.meterSegs;
+    const map = meterMap(
+      base,
+      segs.map((x) => ({ fromQuarter: x.fromQ, count: x.meter.count, quarters: quartersPerBeat(x.meter) })),
+      segs.map((x) => `${x.fromQ}:${meterKey(x.meter)}`).join(','),
+    );
     let d = this.derived;
     if (!d || d.map.key !== map.key) d = this.derived = new Derived(map);
     // The clock map object is rebuilt each call (new segments), its positions are not.
@@ -420,7 +453,8 @@ export class AnalysisEngine {
     }
     while (d.nextBeat + 1 <= settled) {
       this.evaluateBeat(d, d.nextBeat++, h);
-      if (d.nextBeat % map.beatsPerBar === 0) this.evaluateKey(d, d.nextBeat / map.beatsPerBar - 1);
+      const b = map.bar(d.nextBeat);
+      if (map.barStart(b) === d.nextBeat) this.evaluateKey(d, b - 1);
     }
     return d;
   }
@@ -442,15 +476,18 @@ export class AnalysisEngine {
     const pos = map.beat(n.on);
     d.onPos[i] = pos;
     // 16ths per counted beat: 4 in x/4, 2 in x/8.
-    const spb = 4 * map.quarters;
-    const steps = map.beatsPerBar * spb;
-    const step16 = Math.round(pos * spb);
-    const step = ((step16 % steps) + steps) % steps;
-    // From the rounded step, so a downbeat played a hair early still belongs to its bar.
-    const barIdx = Math.max(0, Math.floor(step16 / steps));
+    const spb = 4 * map.quarters(map.bar(pos));
+    // From the rounded 16th, so a downbeat played a hair early still belongs to its bar.
+    const posR = Math.round(pos * spb) / spb;
+    const rawBar = map.bar(posR);
+    const steps = map.barBeats(rawBar) * spb;
+    const step = Math.min(steps - 1, Math.max(0, Math.round((posR - map.barStart(rawBar)) * spb)));
+    const barIdx = Math.max(0, rawBar);
+    // Timing works in quarter notes whatever the meter.
+    const quarter = map.base.beat(n.on);
+    const quarterMs = map.base.beatMs(n.on);
     if (d.firstBar < 0) d.firstBar = barIdx;
     const bar = d.bar(barIdx);
-    const beatMs = map.beatMs(n.on);
     let grace = false;
     if (voice.drums) {
       for (let j = i + 1; j < this.notes.length; j++) {
@@ -459,13 +496,12 @@ export class AnalysisEngine {
         if (gap > FLAM_WINDOW_MS.upper) break;
         if (m.v !== n.v || gap < FLAM_WINDOW_MS.lower || !relatedDrums(m.pitch, n.pitch)) continue;
         grace = true;
-        const mainBar = d.bar(Math.max(0, Math.floor(map.beat(m.on) / map.beatsPerBar)));
+        const mainBar = d.bar(Math.max(0, map.bar(map.beat(m.on))));
         mainBar.flams.push({ v: n.v, note: m.pitch, spacing: gap });
         break;
       }
     }
-    // Timing works in quarter notes whatever the meter.
-    bar.hits.push({ note: n, pos: pos * map.quarters, beatMs: beatMs / map.quarters, grace });
+    bar.hits.push({ note: n, pos: quarter, beatMs: quarterMs, grace });
     if (!grace) {
       bar.pattern.add((n.v * 128 + n.pitch) * 64 + step);
       if (voice.drums) {
@@ -473,7 +509,7 @@ export class AnalysisEngine {
         let g = bar.groove.get(gk);
         if (!g) bar.groove.set(gk, (g = new Float64Array(steps * 3)));
         g[step * 3] += n.vel;
-        g[step * 3 + 1] += ((pos * spb - step16) / spb) * beatMs;
+        g[step * 3 + 1] += ((quarter * 4 - Math.round(quarter * 4)) / 4) * quarterMs;
         g[step * 3 + 2] += 1;
       }
     }
@@ -514,18 +550,21 @@ export class AnalysisEngine {
   }
 
   private spread(d: Derived, n: Note, p0: number, p1: number, seconds: number, add: (bar: Bar, pc: number, w: number) => void): void {
-    const bpb = d.map.beatsPerBar;
+    const map = d.map;
     const len = Math.max(p1 - p0, 1e-9);
-    const b0 = Math.max(0, Math.floor(p0 / bpb));
-    const b1 = Math.max(b0, Math.floor((p1 - 1e-9) / bpb));
+    const b0 = Math.max(0, map.bar(p0));
+    const b1 = Math.max(b0, map.bar(p1 - 1e-9));
     for (let b = b0; b <= b1; b++) {
-      const overlap = Math.min(p1, (b + 1) * bpb) - Math.max(p0, b * bpb);
+      const overlap = Math.min(p1, map.barStart(b + 1)) - Math.max(p0, map.barStart(b));
       if (overlap > 0 || b0 === b1) add(d.bar(b), n.pitch % 12, (b0 === b1 ? 1 : overlap / len) * seconds);
     }
   }
 
   private evaluateBeat(d: Derived, k: number, h: number): void {
     const map = d.map;
+    const barN = map.bar(k);
+    const slot = k - map.barStart(barN);
+    const down = slot === 0;
     const hNow = map.beat(h);
     const sounding: SoundingNote[] = [];
     const keep: number[] = [];
@@ -540,26 +579,26 @@ export class AnalysisEngine {
       sounding.push({ pitch: n.pitch, start: Math.max(p0, k) * TICKS, end: p1 * TICKS, w: 1 });
       if (p0 <= k + 0.05) lowestAtStart = Math.min(lowestAtStart, n.pitch);
       // Held into a new bar: part of that bar's pattern like a note struck on its downbeat.
-      if (k % map.beatsPerBar === 0 && p0 < k - EPS) d.bar(k / map.beatsPerBar).pattern.add((n.v * 128 + n.pitch) * 64);
+      if (down && p0 < k - EPS) d.bar(barN).pattern.add((n.v * 128 + n.pitch) * 64);
     }
     d.harmony = keep;
     if (!sounding.length) return;
-    const bar = d.bar(Math.floor(k / map.beatsPerBar));
-    if (k % map.beatsPerBar === 0) {
+    const bar = d.bar(barN);
+    if (down) {
       // Phrase starts (every 4 bars from the first): the chord or bass there is strong evidence for home.
-      if ((Math.floor(k / map.beatsPerBar) - d.firstBar) % 4 === 0) d.phraseBar.add(Math.floor(k / map.beatsPerBar));
+      if ((barN - d.firstBar) % 4 === 0) d.phraseBar.add(barN);
     }
     const lowest = lowestAtStart < Infinity ? lowestAtStart : Math.min(...sounding.map((s) => s.pitch));
     bar.bass[lowest % 12]++;
     d.cumBass[lowest % 12]++;
-    if (k % map.beatsPerBar === 0 && d.phraseBar.has(Math.floor(k / map.beatsPerBar))) {
+    if (down && d.phraseBar.has(barN)) {
       bar.phraseBass[lowest % 12]++;
       d.cumPhraseBass[lowest % 12]++;
     }
     const found = recogniseChords(sounding, [{ start: k * TICKS, length: TICKS, beat: TICKS }], keySig(d.key));
     if (!found.length) {
       // No new symbol: the chord carries on if it is still sounding.
-      if (d.lastChord) bar.chords[k % map.beatsPerBar] = d.lastChord;
+      if (d.lastChord) bar.chords[slot] = d.lastChord;
       return;
     }
     const sym = found[found.length - 1].symbol;
@@ -568,16 +607,16 @@ export class AnalysisEngine {
     let id = `${rootPc}:${sym.kind}:${bassPc ?? ''}`;
     // Within a bar a moving bass under the same chord (Am, Am/C) or the same notes read from another bass note
     // (Dm7 over F = F6) is not a chord change; on a downbeat it is (C, then C/E).
-    if (k % map.beatsPerBar !== 0 && d.lastChord && id !== d.lastChord) {
+    if (!down && d.lastChord && id !== d.lastChord) {
       const [r, kind] = d.lastChord.split(':');
       const prevPcs = chordPcs(Number(r), kind).sort().join();
       if ((Number(r) === rootPc && kind === sym.kind) || prevPcs === chordPcs(rootPc, sym.kind).sort().join()) id = d.lastChord;
     }
     const idRoot = Number(id.split(':')[0]);
-    bar.chords[k % map.beatsPerBar] = id;
+    bar.chords[slot] = id;
     bar.roots[idRoot]++;
     d.cumRoots[idRoot]++;
-    if (k % map.beatsPerBar === 0 && d.phraseBar.has(Math.floor(k / map.beatsPerBar))) {
+    if (down && d.phraseBar.has(barN)) {
       bar.phrase[idRoot]++;
       d.cumPhrase[idRoot]++;
     }
@@ -652,14 +691,14 @@ export class AnalysisEngine {
 
   /** Notes still held: their sounding part (up to the end of the range) into a pitch-class histogram. */
   private addOpen(d: Derived, pcs: Float64Array, fromBar: number, toBarExcl: number, harmonyOnly: boolean, perVoice?: Map<number, Float64Array>): void {
-    const bpb = d.map.beatsPerBar;
-    const hBeat = d.map.beat(this.latest);
-    const msPerBeat = d.map.beatMs(this.latest);
+    const map = d.map;
+    const hBeat = map.beat(this.latest);
+    const msPerBeat = map.beatMs(this.latest);
     for (const i of d.open) {
       const n = this.notes[i];
       if (harmonyOnly && !this.isHarmony(n.v)) continue;
-      const p0 = Math.max(d.onPos[i], fromBar * bpb);
-      const p1 = Math.min(hBeat, toBarExcl * bpb);
+      const p0 = Math.max(d.onPos[i], map.barStart(fromBar));
+      const p1 = Math.min(hBeat, map.barStart(toBarExcl));
       if (p1 <= p0) continue;
       const w = ((p1 - p0) * msPerBeat) / 1000;
       pcs[n.pitch % 12] += w;
@@ -681,21 +720,23 @@ export class AnalysisEngine {
     const d = this.advance(now);
     if (!d) return snap;
     const map = d.map;
-    const bpb = map.beatsPerBar;
     // Stopped on a bar line: that bar has not begun.
     const hBeat = map.beat(Math.max(now, this.latest)) - (this.flush ? 1e-6 : 0);
-    const curBar = Math.max(0, Math.floor(hBeat / bpb));
+    const curBar = Math.max(0, map.bar(hBeat));
+    const bpb = map.barBeats(curBar);
     const [from, to] = this.windowRange(d, curBar);
     const gridKnown = map.source !== 'none';
     const beatMs = map.beatMs(now);
     if (gridKnown) {
-      snap.grid = { originMs: now - map.beat(now) * beatMs, beatMs, beatsPerBar: bpb, source: map.source as 'clock' | 'estimate' };
+      // A uniform grid in the current meter, laid so its bar numbers agree with the bars around now.
+      const virtualBeat = curBar * bpb + map.beat(now) - map.barStart(curBar);
+      snap.grid = { originMs: now - virtualBeat * beatMs, beatMs, beatsPerBar: bpb, source: map.source as 'clock' | 'estimate' };
       snap.meter = { ...this.meter, grouping: this.meter.grouping ? [...this.meter.grouping] : null };
       snap.windowBars = { from: from + 1, to: to + 1 };
-      snap.position = { bar: curBar + 1, beat: Math.floor(hBeat - curBar * bpb) + 1 };
+      snap.position = { bar: curBar + 1, beat: Math.floor(hBeat - map.barStart(curBar)) + 1 };
     }
     if (map.source === 'estimate' && this.estimate) {
-      snap.tempo = { bpm: 60000 / this.estimate.beatMs, source: 'estimate', confidence: this.estimate.confidence, history: downsample(this.estimateHistory.filter((p) => p.t >= map.time(from * bpb))) };
+      snap.tempo = { bpm: 60000 / this.estimate.beatMs, source: 'estimate', confidence: this.estimate.confidence, history: downsample(this.estimateHistory.filter((p) => p.t >= map.time(map.barStart(from)))) };
     }
     const tracks = this.clockPort() ? this.tracks.get(this.clockPort()!) : undefined;
     snap.playing = (tracks?.running ?? false) || [...this.openNotes.values()].some((l) => l.length > 0) || now - this.lastNoteOn() < 2000;
@@ -708,10 +749,10 @@ export class AnalysisEngine {
       this.notesSection(snap, d, bars, from, to);
       if (gridKnown) {
         this.timingSection(snap, bars);
-        this.grooveSection(snap, bars, bpb * 4 * map.quarters);
+        this.grooveSection(snap, bars, bpb * 4 * map.quarters(curBar), beatStarts(this.meter));
         this.repeatSection(snap, d, from, to, curBar, hBeat);
       }
-      this.channelSection(snap, bars, gridKnown ? Math.max(1, Math.min(to + 1, hBeat / bpb) - from) : null);
+      this.channelSection(snap, bars, gridKnown ? Math.max(1, Math.min(to + 1, map.barPos(hBeat)) - from) : null);
       this.sectionCache = { key, notes: snap.notes, timing: snap.timing, groove: snap.groove, repeats: snap.repeats, channels: snap.channels };
     } else {
       const { notes, timing, groove, repeats, channels } = this.sectionCache;
@@ -753,9 +794,11 @@ export class AnalysisEngine {
     const pulses = tr.allPulses;
     snap.clock.running = tr.running;
     snap.clock.pulses = pulses.length;
-    const n = this.options.window === '4' ? 4 * 96 : this.options.window === '16' ? 16 * 96 : CLOCK_ALL_PULSES;
+    // Window bars in the current meter (a 7/8 bar is 84 pulses).
+    const bar = this.barPulses();
+    const n = this.options.window === '4' ? 4 * bar : this.options.window === '16' ? 16 * bar : CLOCK_ALL_PULSES;
     // Recomputed once per beat of new pulses (per bar over the whole session): they barely move in between.
-    const key = `${port}:${this.options.window}:${this.options.nominalBpm}:${Math.floor(pulses.length / (this.options.window === 'all' ? 96 : 24))}`;
+    const key = `${port}:${this.options.window}:${this.options.nominalBpm}:${bar}:${Math.floor(pulses.length / (this.options.window === 'all' ? bar : PULSES_PER_QUARTER))}`;
     if (this.clockCache?.key !== key) this.clockCache = { key, figures: pulses.length >= 3 ? clockFigures(pulses.slice(-n), this.options.precisionFloorMs, this.options.nominalBpm) : NO_CLOCK };
     const f = this.clockCache.figures;
     Object.assign(snap.clock, { jitterMs: f.jitterMs, jitter: f.jitter, tempoPpm: f.tempoPpm, tempoAccuracy: f.tempoAccuracy, stability: f.stability, intervalSpread: f.intervalSpread });
@@ -813,17 +856,17 @@ export class AnalysisEngine {
   }
 
   private chordSection(snap: Snapshot, d: Derived, from: number, to: number): void {
-    const bpb = d.map.beatsPerBar;
+    const map = d.map;
     const key = d.key;
     const ev = (c: ChordChange): ChordEvent => ({
-      bar: Math.floor(c.beat / bpb) + 1,
-      beat: (c.beat % bpb) + 1,
+      bar: map.bar(c.beat) + 1,
+      beat: c.beat - map.barStart(map.bar(c.beat)) + 1,
       t: c.t,
       symbol: chordSymbol(c.rootPc, c.kind, c.bassPc, key),
       numeral: key ? numeral(c.rootPc, c.kind, c.bassPc, key) : null,
       confidence: c.confidence,
     });
-    const inWindow = d.chords.filter((c) => c.beat >= from * bpb && c.beat < (to + 1) * bpb).slice(-RECENT_CHORDS);
+    const inWindow = d.chords.filter((c) => c.beat >= map.barStart(from) && c.beat < map.barStart(to + 1)).slice(-RECENT_CHORDS);
     snap.chords.recent = inWindow.map(ev);
     const last = d.chords[d.chords.length - 1];
     if (last) snap.chords.now = ev(last);
@@ -873,10 +916,13 @@ export class AnalysisEngine {
       });
   }
 
-  private grooveSection(snap: Snapshot, bars: Bar[], steps: number): void {
+  private grooveSection(snap: Snapshot, bars: Bar[], steps: number, beats: number[]): void {
     const sum = new Map<number, Float64Array>();
+    snap.groove.beats = beats;
     for (const bar of bars) {
       for (const [k, g] of bar.groove) {
+        // Bars of another meter (before a change) do not fit this bar's steps.
+        if (g.length !== steps * 3) continue;
         let acc = sum.get(k);
         if (!acc) sum.set(k, (acc = new Float64Array(g.length)));
         for (let i = 0; i < g.length; i++) acc[i] += g[i];
@@ -902,7 +948,7 @@ export class AnalysisEngine {
 
   private repeatSection(snap: Snapshot, d: Derived, from: number, to: number, curBar: number, hBeat: number): void {
     // Only complete bars: the current one is still being played, unless the sequence stopped in its last beat.
-    const done = this.flush && hBeat - curBar * d.map.beatsPerBar >= d.map.beatsPerBar - 1;
+    const done = this.flush && hBeat - d.map.barStart(curBar) >= d.map.barBeats(curBar) - 1;
     const last = Math.min(to, done ? curBar : curBar - 1);
     const first = Math.max(from, last - REPEAT_BARS + 1);
     if (last < first) return;
@@ -1007,7 +1053,7 @@ export function emptySnapshot(t = 0, window: WindowSize = DEFAULT_OPTIONS.window
     chords: { now: null, recent: [] },
     notes: { histogram: new Array(12).fill(0), perVoice: {}, outsideByCount: 0, outsideByDuration: 0, outside: [], total: 0 },
     timing: { voices: [] },
-    groove: { steps: 16, voices: [] },
+    groove: { steps: 16, beats: [0, 4, 8, 12], voices: [] },
     repeats: { loopBars: null, identical: null, chordCycleBars: null, similarity: [], firstBar: 1 },
     channels: [],
     activity: { perVoice: {}, clockPerSecond: 0, totals: { notes: 0, cc: 0, clock: 0, sysex: 0, other: 0 } },

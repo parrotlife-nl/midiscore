@@ -180,6 +180,8 @@ export interface GrooveVoice {
 export interface GrooveResult {
   /** 16ths per bar. */
   steps: number;
+  /** Steps (0-based) where a beat or beat group starts: [0, 4, 8, 12] in 4/4, [0, 6] in 6/8, [0, 4, 8] in 7/8 2+2+3. */
+  beats: number[];
   voices: GrooveVoice[];
 }
 
