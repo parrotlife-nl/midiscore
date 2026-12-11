@@ -7,5 +7,9 @@
     "directory": "./dist",
     "not_found_handling": "single-page-application"
   },
+  // Production is served only on the custom domain; pull requests get a
+  // pr-<n>-miditools.<subdomain>.workers.dev Version URL from CI.
+  "workers_dev": false,
+  "preview_urls": true,
   "routes": [{ "pattern": "miditools.parrotlife.nl", "custom_domain": true }]
 }
