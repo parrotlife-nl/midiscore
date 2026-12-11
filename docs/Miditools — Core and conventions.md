@@ -74,6 +74,7 @@ site/                start page
 - One interface for input and output. Web MIDI now; a native implementation (`midir`) in the desktop app later. Nothing outside `core` touches Web MIDI.
 - **Several inputs and outputs at once.** A voice is identified by **port + channel**.
 - SysEx is requested only by tools that need it (Librarian, Profiles' tester); the permission prompt is explained first.
+- Web MIDI is used only inside `packages/core` (enforced by the architecture test); the spike page is the one exception, because it measures raw Web MIDI.
 - Devices are recognised by **port name** in every tool; an Identity Request (SysEx) is sent only by the Librarian and Profiles.
 - **Simulated ports** with programmable behaviour: the demo sequencer (patterns, clock), a clock with tempo error, jitter, drift and dropped pulses, a loopback with a delay distribution and losses, a SysEx device that answers from fixtures.
 
@@ -81,7 +82,7 @@ site/                start page
 
 - **Master clock: `performance.now()` in milliseconds.** MIDI input timestamps and scheduled sends already use it. Audio is mapped onto it (`AudioContext.getOutputTimestamp`), never the other way round.
 - Judging and measuring always use timestamps on this timeline, never animation frames.
-- **Scheduled output:** clock, Start/Stop, notes and pings scheduled about 200 ms ahead and refilled from a worker. One scheduler for all tools.
+- **Scheduled output:** clock, Start/Stop, notes and pings scheduled about 200 ms ahead and refilled from a worker. One scheduler implementation in `core`, one instance per page.
 
 ### 4.3 Precision and setups
 
