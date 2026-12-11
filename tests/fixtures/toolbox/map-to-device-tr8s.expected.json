@@ -7,6 +7,7 @@
     "options": {
       "device": "tr8s",
       "from": "gm",
+      "close": false,
       "overrides": "40=38"
     },
     "notes_total": 6,
