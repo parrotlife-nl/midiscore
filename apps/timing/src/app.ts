@@ -11,7 +11,7 @@ import { AcceleratedClock, performanceClock } from './sim/clock';
 import { createSimulatedRig, type SimulatedRig } from './sim/rig';
 import type { MidiInputPort, MidiOutputPort, TimerClock } from './sim/types';
 import { requestPorts } from './sim/webmidi';
-import { comparisonFile, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
+import { comparisonFile, csvColumns, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
 import type { RunSummary } from './store/index';
 import type { Floor, Length, Run, RunPorts, Setup, TestId, TestSettings } from './types';
@@ -372,6 +372,7 @@ export class App {
       if (f) void f.text().then((t) => this.importText(t));
     });
     const csvOk = has && samplesCsv(this.exportRuns()) !== null;
+    const columns = csvOk ? csvColumns(this.exportRuns()) : null;
     menu.append(
       h('summary', { class: 'btn', 'aria-label': 'Export and import' }, 'Export'),
       h(
@@ -379,6 +380,13 @@ export class App {
         { class: 'menu-list', role: 'menu' },
         item('export-mtrun', cmp ? 'Comparison (.mtrun)' : 'Run (.mtrun)', () => this.exportMtrun(), !has),
         item('export-csv', 'Samples (CSV)', () => this.exportCsv(), !csvOk),
+        columns &&
+          h(
+            'div',
+            { class: 'menu-note', id: 'csv-columns' },
+            h('p', {}, 'One row per sample, times in ms:'),
+            h('ul', {}, ...columns.map((c) => h('li', {}, c))),
+          ),
         item('export-print', cmp ? 'Printable comparison' : 'Printable report', () => window.print(), !has),
         h('div', { class: 'menu-sep', role: 'separator' }),
         h('label', { for: 'import-file', class: 'menu-item', role: 'menuitem', tabindex: 0, onkeydown: ((e: KeyboardEvent) => {
@@ -812,6 +820,10 @@ export class App {
 
   renderPanel(): void {
     if (this.running) return; // the live view updates itself
+    // Compare holds its own numbers per run; the report card of an earlier run beside or below it would read as part of the comparison.
+    const comparing = this.view === 'compare' && this.compared.length > 0;
+    this.els.report.hidden = comparing;
+    this.els.panel.classList.toggle('wide', comparing);
     const top: HTMLElement[] = [];
     if (this.notice) top.push(h('div', { class: 'notice', role: 'note' }, this.notice));
     if (this.flash) top.push(h('div', { class: `notice${this.flash.warn ? ' warn' : ''}`, role: 'status', id: 'flash' }, this.flash.text));
