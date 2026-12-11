@@ -87,6 +87,10 @@ export class Scheduler {
   private queue = new TimeQueue<Entry>();
   private sources: { src: EventSource; handle: { cancelled: boolean } }[] = [];
   private used = new Set<MidiOutputPort>();
+  /** MIDI handed to ports with a future timestamp; stop(t) re-sends the part before t after clearing the ports. */
+  /** Time of the `at()` callback running now, so stop() from it ends at the callback's time, not early. */
+  private calling: number | null = null;
+  private inFlight: { t: number; output: MidiOutputPort; data: Uint8Array }[] = [];
   private sentListeners = new Set<(e: SentEvent) => void>();
 
   constructor(options: SchedulerOptions = {}) {
@@ -157,16 +161,32 @@ export class Scheduler {
     return () => this.sentListeners.delete(fn);
   }
 
-  /** Drop everything scheduled, clear what the outputs still hold where they support it, and stop ticking. */
-  stop() {
-    this.queue.clear();
-    this.batch.clear();
-    for (const s of this.sources) s.handle.cancelled = true;
+  /**
+   * End at `t` (default: now, or the callback's own time when called from an `at()` callback): nothing scheduled at or after `t` goes out, everything before it still does.
+   * Safe from an `at()` callback, which runs up to the look-ahead early: ports are cleared, because Web MIDI cannot
+   * take back single messages, and what was already handed over for before `t` is sent again.
+   * Notes still sounding at `t` are the caller's to end (note-offs or All Notes Off at `t`).
+   */
+  stop(t = this.calling ?? this.clock.now()) {
+    const before = (ev: ScheduledEvent) => ev.t < t;
+    this.queue.filter((e) => before(e.ev));
+    this.batch.filter((e) => before(e.ev));
+    // Sources end here; whatever they still have before `t` waits in the queue.
+    for (const s of this.sources) {
+      if (!s.handle.cancelled) for (const ev of s.src.pull(t)) if (before(ev)) this.queue.push(ev.t, { ev, handle: s.handle });
+      s.handle.cancelled = true;
+    }
     this.sources = [];
+    const now = this.clock.now();
+    const resend = this.inFlight.filter((e) => e.t > now && e.t < t);
     for (const o of this.used) o.clear();
-    this.used.clear();
-    this.ticks.stop();
-    this.ticking = false;
+    this.inFlight = [];
+    for (const e of resend) this.handOver(e.output, e.data, e.t);
+    if (!this.queue.size && !this.batch.size) {
+      this.used.clear();
+      this.ticks.stop();
+      this.ticking = false;
+    }
   }
 
   /** Hand over everything within the look-ahead. Runs on every tick; public so tests can drive it. */
@@ -175,7 +195,9 @@ export class Scheduler {
     this.refilling = true;
     try {
       this.stats.refills++;
-      const horizon = this.clock.now() + this.lookAheadMs;
+      const now = this.clock.now();
+      const horizon = now + this.lookAheadMs;
+      this.inFlight = this.inFlight.filter((e) => e.t > now);
       const batch = this.batch;
       do {
         this.again = false;
@@ -219,15 +241,27 @@ export class Scheduler {
     let sent: SentEvent;
     if ('output' in ev) {
       const data = ev.data instanceof Uint8Array ? ev.data : Uint8Array.from(ev.data);
-      this.used.add(ev.output);
-      if (late) ev.output.send(data);
-      else ev.output.send(data, ev.t);
+      if (late) {
+        this.used.add(ev.output);
+        ev.output.send(data);
+      } else this.handOver(ev.output, data, ev.t);
       sent = { t: ev.t, at: now, late, output: ev.output, data };
     } else {
-      ev.call(ev.t, late);
+      this.calling = ev.t;
+      try {
+        ev.call(ev.t, late);
+      } finally {
+        this.calling = null;
+      }
       sent = { t: ev.t, at: now, late };
     }
     for (const fn of this.sentListeners) fn(sent);
+  }
+
+  private handOver(output: MidiOutputPort, data: Uint8Array, t: number) {
+    this.used.add(output);
+    this.inFlight.push({ t, output, data });
+    output.send(data, t);
   }
 
   /** Something new was scheduled at `t`: start ticking, and hand it over now if it is already within reach. */

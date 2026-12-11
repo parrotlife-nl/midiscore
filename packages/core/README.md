@@ -35,7 +35,7 @@ const clock = s.midiClock([outA, outB], { bpm: 120 });       // 24 ppq
 clock.start(t); clock.setTempo(126, t2); clock.stop(t3);      // also continue(), songPosition(), run()
 s.onSent((e) => reference.push(e.t));                        // scheduled times, for measurements
 s.stats.late;                                                // events handed over after their time
-s.stop();                                                    // nothing further; clears queued output
+s.stop();                                                    // nothing from now on; s.stop(t) ends at t (also from an at() callback)
 ```
 
 `Metronome` (count-in of 1 or 2 bars, accent on beat 1) runs on a scheduler; the caller makes the sound.
