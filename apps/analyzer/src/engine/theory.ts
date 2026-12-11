@@ -6,13 +6,21 @@ import type { KeyGuess, ModeName } from './types';
 /** Major-key fifths for a tonic pitch class (F# over Gb, Db over C#), as core spells keys. */
 const MAJOR_FIFTHS_BY_PC = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
 const MINOR_FIFTHS_BY_PC = [-3, 4, -1, -6, 1, -4, 3, -2, 5, 0, -5, 2];
-/** Semitones from the parent major tonic up to the mode's tonic: the rotation of the major scale that gives the mode. */
-function modeOffset(mode: ModeName): number {
-  const major = MODE_STEPS.major;
-  const want = MODE_STEPS[mode].join();
-  for (const r of major) if (major.map((s) => (s - r + 12) % 12).sort((a, b) => a - b).join() === want) return r;
-  return 0;
-}
+/**
+ * Semitones from the parent major tonic up to the mode's tonic: the rotation of the major scale that gives the mode.
+ * Computed once; harmonic minor is no rotation of major and keySig handles it before looking here.
+ */
+const MODE_OFFSET = Object.fromEntries(
+  (Object.keys(MODE_STEPS) as ModeName[])
+    .filter((m) => m !== 'harmonic_minor')
+    .map((mode) => {
+      const major = MODE_STEPS.major;
+      const want = MODE_STEPS[mode].join();
+      const r = major.find((r) => major.map((s) => (s - r + 12) % 12).sort((a, b) => a - b).join() === want);
+      if (r === undefined) throw new Error(`Mode "${mode}" is not a rotation of the major scale`);
+      return [mode, r];
+    }),
+) as Partial<Record<ModeName, number>>;
 
 export interface Key {
   tonicPc: number;
@@ -24,7 +32,7 @@ export function keySig(k: Key | null): KeySig {
   if (!k) return { fifths: 0, mode: 'major' };
   if (k.mode === 'harmonic_minor') return { fifths: MINOR_FIFTHS_BY_PC[k.tonicPc], mode: 'minor' };
   if (k.mode === 'minor' || k.mode === 'aeolian') return { fifths: MINOR_FIFTHS_BY_PC[k.tonicPc], mode: 'minor' };
-  const parent = (k.tonicPc - modeOffset(k.mode) + 12) % 12;
+  const parent = (k.tonicPc - MODE_OFFSET[k.mode]! + 12) % 12;
   return { fifths: MAJOR_FIFTHS_BY_PC[parent], mode: 'major' };
 }
 
