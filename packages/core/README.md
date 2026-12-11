@@ -106,6 +106,23 @@ const out = writeMidiFile(file);                 // Uint8Array
   cut short, a broken event, a missing end marker, garbage between chunks).
 - Events without `running` get their own status byte, so events a tool creates never depend on what precedes them.
 
+## midicsv (`src/files/midicsv.ts`)
+
+Event logs as midicsv-style CSV (Core spec §4.7), the record format of midicsv and csvmidi, to and from the same
+model as the MIDI file reader.
+
+```ts
+const csv = writeMidiCsv(file);          // "0, 0, Header, 1, 2, 480\n1, 0, Start_track\n…"
+const model = readMidiCsv(csv);          // throws MidiCsvError naming the line on anything it can't read
+```
+
+- Every event survives the round trip except the running-status flag (written back as full status bytes) and
+  chunks other than the tracks; `readMidiCsv` gives `chunks: []`.
+- Strings are ASCII: `""` for a quote, `\\` for a backslash, `\ooo` octal for every other byte outside 32–126.
+- Note-off written as note-on velocity 0 stays `Note_on_c …, 0`; pitch bend is 0–16383 (8192 centre); SMPTE offset
+  and time signature fields are the raw bytes, as midicsv writes them.
+- Blank lines and lines starting with `#` or `;` are skipped.
+
 ## Device profiles and vocabulary (`src/profiles/`)
 
 Every tool reads device data only through these functions (Core spec §3, §5.3); the data lives in `profiles/`
