@@ -38,6 +38,8 @@ s.stats.late;                                                // events handed ov
 s.stop();                                                    // nothing from now on; s.stop(t) ends at t (also from an at() callback)
 ```
 
+When nothing is scheduled the worker is paused, not ended, so sparse one-off events reuse it; `s.stop()` ends it.
+
 `Metronome` (count-in of 1 or 2 bars, accent on beat 1) runs on a scheduler; the caller makes the sound.
 
 ### Simulated ports (`src/simulated/`)
@@ -46,11 +48,23 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 `{ kind: 'normal', mean, sd }`, `uniform`, `list` or `mixture` (for heavy tails).
 
 - `DemoSequencer`: a sequencer input (Start, clock, a 4-bar pattern).
-- `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop })`: clock with Start/Stop.
-- `createLoopback({ delay, loss })`: `{ output, input }`; what is sent comes back, respecting send timestamps.
+- `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop, extra })`: clock with Start/Stop.
+  `drop` and `extra` take `{ probability?, pulses? }`; an extra pulse goes halfway after pulse k. `dropped` and
+  `extras` list the pulse numbers; `idealTimes` the true pulse times.
+- `createLoopback({ delay, loss, byteMs, queueLimitBytes })`: `{ output, input, sent, lost, overflowed }`; what is
+  sent comes back, respecting send timestamps. `byteMs: DIN_BYTE_MS` (0.32) makes it a DIN cable: messages queue on
+  the wire, and with `queueLimitBytes` a message sent while more bytes wait is lost (`overflowed`, apart from `lost`).
 - `createSysexDevice({ rules, replyDelay })`: answers requests from a table (hex text, `??` wildcards); Identity
   Reply by default.
-- `createFollower({ offset, pulsesPerNote })`: follows clock sent to its output, plays notes on its input.
+- `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
+  plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
+  inside a beat keep the old tempo for that many beats after a tempo change.
+- `createFreeRunner({ bpm, tempoErrorPpm, jitter, startAt, channel, note })`: a device on its own clock, a note every
+  beat from `start(t)` (or `startAt` once someone listens); no clock input. Two drift apart by their ppm difference.
+
+Every simulated port also takes `sysex` (default false: SysEx throws an `InvalidAccessError`, like Web MIDI without
+the permission; `hub.add(port)` sets it to the hub's `sysex`) and, for inputs, `timestampGridMs` (floors delivered
+timestamps, e.g. 1 for the coarse stamps some browsers give).
 
 ### Tests in virtual time
 
