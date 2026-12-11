@@ -94,7 +94,7 @@ site/                start page
 
 ### 4.4 Statistics and verdicts
 
-- Percentiles over all samples, no smoothing first; jitter as P50/P99 of the absolute deviation, in ms.
+- Percentiles over all samples, no smoothing first. Each row below names its statistic; where a figure is a deviation (interval jitter, scheduling jitter), it is reported as P50/P99 of the absolute deviation, in ms.
 - **Verdict words, everywhere:** *tight / acceptable / loose*, plus the states *can't tell* (precision too coarse) and *short* (too few samples).
 - **One threshold table per measurement type** in one config file in `core`. Tools add rows, never their own words. Each row names its statistic:
 
