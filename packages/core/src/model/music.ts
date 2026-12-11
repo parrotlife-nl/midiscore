@@ -28,6 +28,12 @@ export const barTicks = (m: Meter) => (m.count * 1920) / m.unit;
 
 export const isCompound = (m: Meter) => m.unit >= 8 && m.count % 3 === 0;
 
+/** Beats per bar and beat length in ticks, as the metronome counts: 6/8, 9/8 and 12/8 count dotted quarters, 3/8 eighths. */
+export function beatsOf(m: { count: number; unit: number }): { beats: number; len: number } {
+  if (m.unit === 8 && m.count % 3 === 0 && m.count > 3) return { beats: m.count / 3, len: 720 };
+  return { beats: m.count, len: 1920 / m.unit };
+}
+
 /** Length of one beat in ticks (dotted quarter in compound meters). */
 export function beatTicks(m: Meter): number {
   if (isCompound(m)) return (3 * 1920) / m.unit;

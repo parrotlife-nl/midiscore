@@ -3,6 +3,7 @@
  * and extracts note on/off pairs (§5.1).
  */
 import { PPQ } from '../model/fraction';
+import type { TempoMap } from './tempo';
 import type { RawRecording, Meter } from '../model/raw';
 import { isClock, isContinue, isSongPosition, isStart } from '../model/raw';
 
@@ -20,7 +21,7 @@ export interface RawNote {
 export interface Timeline {
   toTicks(t: number): number;
   /** Tempo changes in ticks (bpm in quarters). First entry at 0. */
-  tempoMap: { at: number; bpm: number }[];
+  tempoMap: TempoMap;
   meterMap: { at: number; meter: Meter }[];
   keyMap: { at: number; fifths: number; mode: 'major' | 'minor' }[];
   /** Tick where the recording ends. */
