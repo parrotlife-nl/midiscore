@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as F from '../../../tests/fixtures/build';
-import { run, file } from '../../../tests/helpers';
-import { summarize, eventText, type ScoreModel } from '@miditools/notation';
+import { channelsOf, file, run } from '../../../tests/helpers';
+import { defaultSettings, eventText, summarize, transcribe, type ScoreModel } from '@miditools/notation';
 import * as C from '../src/editor/commands';
 
 const bar = (s: ScoreModel, pi = 0, mi = 0) => summarize(s).split('\n').filter((l) => /^\s+\d+\|/.test(l))[mi + pi * s.measures.length].replace(/^\s+\d+\|\s*/, '');
@@ -58,7 +58,7 @@ describe('editing (§5.5)', () => {
     expect(bar(s)).toBe('C#4:4 D#4:4 F#4:4 r4');
     const k = C.setKey(s, { fifths: -5, mode: 'major' });
     expect(bar(k)).toBe('Db4:4 Eb4:4 Gb4:4 r4');
-    expect(C.setClef(k, k.parts[0].id, 'bass').parts[0].staves[0].clefs[0].clef).toBe('bass');
+    expect(C.setClef(k, k.parts[0].id, 0, 'bass').parts[0].staves[0].clefs[0].clef).toBe('bass');
   });
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
@@ -84,5 +84,28 @@ describe('editing (§5.5)', () => {
     expect(bar(merged, 0, 2)).toBe('r1'.replace('r1', bar(edited, 0, 2)));
     const forced = C.mergeRetranscribed(edited, fresh, 0, 5, true);
     expect(bar(forced, 0, 2)).toBe('[F3 A3 C4 E4]:1');
+  });
+
+  test('grand staff: the lower staff is selected, navigated and edited like any other', () => {
+    const raw = file(F.smf([72, 48, 76, 43].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 }))));
+    const chans = channelsOf(raw).map((c) => ({ ...c, grandStaff: true }));
+    const s = transcribe(raw, chans, { ...defaultSettings(), key: { fifths: 0, mode: 'major' } }).score;
+    const [upper, lower] = s.parts[0].staves;
+    expect(lower).toBeDefined();
+    const low = lower.measures[0].voices[0].events.find((e) => e.kind === 'note')!;
+    const loc = C.locate(s, low.id)!;
+    expect([loc.pi, loc.si]).toEqual([0, 1]);
+    // Up a semitone, on the lower staff.
+    const up = C.changePitch(s, low.id, 1);
+    const moved = up.parts[0].staves[1].measures[0].voices[0].events.find((e) => e.id === low.id);
+    expect(moved?.kind === 'note' && moved.notes[0].pitch).toBe(49);
+    // Delete makes a rest there; the upper staff is untouched.
+    const del = C.deleteNote(s, low.id);
+    expect(del.parts[0].staves[1].measures[0].voices[0].events.some((e) => e.id === low.id)).toBe(false);
+    expect(del.parts[0].staves[0]).toEqual(upper);
+    // Alt+Down from the upper staff reaches the lower one; the clef is per staff.
+    const top = upper.measures[0].voices[0].events[0];
+    expect(C.locate(s, C.staffNeighbour(s, top.id, 1)!)?.si).toBe(1);
+    expect(C.setClef(s, s.parts[0].id, 1, 'treble8vb').parts[0].staves.map((x) => x.clefs[0].clef)).toEqual([upper.clefs[0].clef, 'treble8vb']);
   });
 });
