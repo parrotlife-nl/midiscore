@@ -90,28 +90,3 @@ export function perform(score: ScoreModel): Performance {
   });
   return { notes, barStarts, end, tempo, spans, clicks };
 }
-
-/** Tick → milliseconds with a tempo map. */
-export function tickToMs(tick: number, tempo: { at: number; bpm: number }[]): number {
-  let ms = 0;
-  for (let i = 0; i < tempo.length; i++) {
-    const a = tempo[i].at;
-    const b = i + 1 < tempo.length ? tempo[i + 1].at : Infinity;
-    if (tick <= a) break;
-    const seg = Math.min(tick, b) - a;
-    ms += (seg * 60000) / (tempo[i].bpm * 480);
-  }
-  return ms;
-}
-
-export function msToTick(ms: number, tempo: { at: number; bpm: number }[]): number {
-  let acc = 0;
-  for (let i = 0; i < tempo.length; i++) {
-    const a = tempo[i].at;
-    const b = i + 1 < tempo.length ? tempo[i + 1].at : Infinity;
-    const segMs = ((b - a) * 60000) / (tempo[i].bpm * 480);
-    if (ms <= acc + segMs) return a + ((ms - acc) * tempo[i].bpm * 480) / 60000;
-    acc += segMs;
-  }
-  return 0;
-}

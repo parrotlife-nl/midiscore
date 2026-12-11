@@ -10,6 +10,7 @@ export * from './files/midifile';
 export * from './files/midiwrite';
 export * from './timeline/timing';
 export * from './timeline/bars';
+export * from './timeline/tempo';
 export * from './theory/spelling';
 export * from './theory/chords';
 export * from './theory/quantize';

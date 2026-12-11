@@ -2,8 +2,8 @@
  * Playback (proposal §5.6): plays the score model (so edits are heard) or the raw recording, to the built-in synth or
  * a MIDI output port, with a cursor callback.
  */
-import type { MidiOutputPort, Synth } from '@miditools/core';
-import { msToTick, tickToMs, type PlayNote, type Performance } from '@miditools/notation';
+import { msToTick, tickToMs, type MidiOutputPort, type Synth } from '@miditools/core';
+import type { PlayNote, Performance } from '@miditools/notation';
 
 export interface PlayOptions {
   fromTick: number;
