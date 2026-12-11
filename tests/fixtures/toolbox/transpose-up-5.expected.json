@@ -1,0 +1,16 @@
+{
+  "case": "transpose-up-5",
+  "description": "Transpose a melody up 5 semitones; the drum track stays where it is.",
+  "source": "generated",
+  "expect": {
+    "op": "transpose",
+    "options": {
+      "semitones": 5
+    },
+    "notes_total": 6,
+    "notes_out": 6,
+    "changed": {
+      "min": 1
+    }
+  }
+}

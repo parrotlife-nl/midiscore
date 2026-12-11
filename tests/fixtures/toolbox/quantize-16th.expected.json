@@ -1,0 +1,17 @@
+{
+  "case": "quantize-16th",
+  "description": "Quantize starts to 1/16 at full strength; lengths stay.",
+  "source": "generated",
+  "expect": {
+    "op": "quantize",
+    "options": {
+      "grid": "1/16",
+      "strength": 100
+    },
+    "notes_total": 5,
+    "notes_out": 5,
+    "changed": {
+      "min": 1
+    }
+  }
+}

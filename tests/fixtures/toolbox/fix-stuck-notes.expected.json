@@ -1,0 +1,14 @@
+{
+  "case": "fix-stuck-notes",
+  "description": "Notes without a note-off end where the same note starts again, or at the end of the track.",
+  "source": "generated",
+  "expect": {
+    "op": "fixStuckNotes",
+    "options": {},
+    "notes_total": 4,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    }
+  }
+}
