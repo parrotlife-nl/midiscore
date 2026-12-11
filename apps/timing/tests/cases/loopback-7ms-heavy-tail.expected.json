@@ -4,9 +4,10 @@
   "expected": {
     "sent": 500,
     "lost": 0,
-    "median": { "value": 7.03, "tolerance": 0.1 },
-    "p99": { "value": 12, "tolerance": 1.5 },
-    "spread": { "value": 5, "tolerance": 1.5 },
+    "median": { "value": 7, "tolerance": 0.1 },
+    "p99": { "value": 13, "tolerance": 1.5 },
+    "spread": { "value": 6, "tolerance": 1.5 },
+    "tailBeyondP99Ms": { "value": 23, "tolerance": 15 },
     "verdict": "loose"
   }
 }

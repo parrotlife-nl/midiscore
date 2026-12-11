@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mtrun.schema.json",
+  "title": "Miditools Timing run or comparison (.mtrun)",
+  "description": "One Timing test run (kind timing-run) or a comparison of 2–4 runs of one test (kind timing-comparison), with every raw timestamp so a run can be analysed again (Timing §9, §10). Times are milliseconds on the performance.now() timeline of the browser that measured them. Readers re-analyse `raw` on import; `result` and `judgement` are what the analysis gave when the file was written.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "created"],
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "enum": ["timing-run", "timing-comparison"] },
+    "schemaVersion": { "const": 1 },
+    "created": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}" },
+    "run": { "$ref": "#/$defs/run" },
+    "runs": { "type": "array", "minItems": 2, "maxItems": 4, "items": { "$ref": "#/$defs/run" } }
+  },
+  "additionalProperties": false,
+  "anyOf": [
+    { "properties": { "kind": { "const": "timing-run" } }, "required": ["run"] },
+    { "properties": { "kind": { "const": "timing-comparison" } }, "required": ["runs"] }
+  ],
+  "$defs": {
+    "ms": { "type": "number", "description": "Milliseconds." },
+    "testId": { "enum": ["self-test", "clock-stability", "clock-follow", "round-trip", "drift", "own-clock"] },
+    "port": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": { "id": { "type": "string" }, "name": { "type": "string", "description": "Devices are recognised by port name (Core spec §4.1)." } }
+    },
+    "settings": {
+      "type": "object",
+      "required": ["length"],
+      "additionalProperties": false,
+      "properties": {
+        "length": { "enum": ["quick", "default", "long"] },
+        "bpm": { "type": "number", "minimum": 1 },
+        "noteEvery": { "enum": ["16th", "beat"] },
+        "tempoStep": { "type": "boolean" },
+        "loadPerSecond": { "type": "number", "minimum": 0 },
+        "driftClock": { "enum": ["timing", "device-a", "free-run"] },
+        "driftSplit": { "enum": ["ports", "channels"] }
+      }
+    },
+    "floor": {
+      "type": "object",
+      "required": ["inputMs"],
+      "additionalProperties": false,
+      "description": "The precision floor the run was judged with, per direction (Timing §7).",
+      "properties": { "inputMs": { "type": "number", "minimum": 0 }, "outputMs": { "type": "number", "minimum": 0 } }
+    },
+    "msList": { "type": "array", "items": { "$ref": "#/$defs/ms" } },
+    "rawClock": {
+      "type": "object",
+      "required": ["kind", "pulses", "transport"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "clock" },
+        "pulses": { "$ref": "#/$defs/msList", "description": "Every 0xF8 timestamp, in arrival order." },
+        "transport": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["t", "type"],
+            "additionalProperties": false,
+            "properties": { "t": { "$ref": "#/$defs/ms" }, "type": { "enum": ["start", "stop", "continue"] } }
+          }
+        }
+      }
+    },
+    "rawPings": {
+      "type": "object",
+      "required": ["kind", "pings", "loadPerSecond", "unmatched"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "pings" },
+        "pings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["sent", "note", "velocity", "returned"],
+            "additionalProperties": false,
+            "properties": {
+              "sent": { "$ref": "#/$defs/ms", "description": "Scheduled send time." },
+              "note": { "type": "integer", "minimum": 0, "maximum": 127 },
+              "velocity": { "type": "integer", "minimum": 1, "maximum": 127 },
+              "returned": { "type": ["number", "null"], "description": "Matched return time; null when the ping was lost." }
+            }
+          }
+        },
+        "loadPerSecond": { "type": "number", "minimum": 0 },
+        "unmatched": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rawFollow": {
+      "type": "object",
+      "required": ["kind", "clockSent", "startSent", "notes", "noteEvery"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "follow" },
+        "clockSent": { "$ref": "#/$defs/msList", "description": "Scheduled send time of every clock pulse." },
+        "startSent": { "$ref": "#/$defs/ms" },
+        "tempoStepAt": { "$ref": "#/$defs/ms" },
+        "notes": { "$ref": "#/$defs/msList", "description": "Note On times received from the follower." },
+        "noteEvery": { "enum": ["16th", "beat"] }
+      }
+    },
+    "rawDrift": {
+      "type": "object",
+      "required": ["kind", "a", "b", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "drift" },
+        "a": { "$ref": "#/$defs/msList", "description": "Note On times from device A." },
+        "b": { "$ref": "#/$defs/msList", "description": "Note On times from device B." },
+        "mode": { "enum": ["timing", "device-a", "free-run"] }
+      }
+    },
+    "verdict": { "enum": ["tight", "acceptable", "loose", "cant-tell", "short"] },
+    "judgement": {
+      "type": "object",
+      "required": ["verdict", "reason", "parts", "stoppedEarly"],
+      "additionalProperties": false,
+      "properties": {
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "reason": { "type": "string" },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["measurement", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "measurement": { "type": "string" },
+              "result": { "type": "object", "required": ["verdict", "reason"], "properties": { "verdict": { "$ref": "#/$defs/verdict" }, "reason": { "type": "string" } } }
+            }
+          }
+        },
+        "advice": { "type": "string" },
+        "stoppedEarly": { "type": "boolean" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["id", "test", "settings", "setupId", "setupName", "ports", "browser", "floor", "date", "durationMs", "stoppedEarly", "hiddenDuringRun", "raw", "result", "judgement"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "test": { "$ref": "#/$defs/testId" },
+        "settings": { "$ref": "#/$defs/settings" },
+        "setupId": { "type": "string" },
+        "setupName": { "type": "string", "description": "The setup's name when the run was made." },
+        "ports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "input": { "$ref": "#/$defs/port" }, "output": { "$ref": "#/$defs/port" }, "inputB": { "$ref": "#/$defs/port" } }
+        },
+        "browser": { "type": "string" },
+        "floor": { "$ref": "#/$defs/floor" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}" },
+        "durationMs": { "type": "number", "minimum": 0 },
+        "stoppedEarly": { "type": "boolean" },
+        "hiddenDuringRun": { "type": "boolean", "description": "The tab was hidden during the run, which makes it invalid (Timing §16)." },
+        "raw": {
+          "description": "Every timestamp needed to analyse the run again; null for a self-test without samples.",
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/rawClock" }, { "$ref": "#/$defs/rawPings" }, { "$ref": "#/$defs/rawFollow" }, { "$ref": "#/$defs/rawDrift" }]
+        },
+        "result": {
+          "type": "object",
+          "required": ["test"],
+          "description": "The analysis result when the file was written (shape per test in Timing's types); readers recompute it from raw.",
+          "properties": { "test": { "$ref": "#/$defs/testId" } }
+        },
+        "judgement": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/judgement" }] }
+      }
+    }
+  }
+}

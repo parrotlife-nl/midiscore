@@ -120,12 +120,29 @@ export function allNotesOff(output: MIDIOutput): void {
 }
 
 /**
+ * Opens a port unless it already is. Firefox's open() on an open port never settled in the spike run, which hung
+ * every check after the first; a timeout turns any such hang into a message instead.
+ */
+async function openPort(port: MIDIPort): Promise<void> {
+  if (port.connection === 'open') return;
+  let timer = 0;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(`"${port.name ?? port.id}" did not open within 2 seconds. Close other programs using it, then reload the page.`)), LOOPBACK_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([port.open(), timeout]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
  * Sends one probe and waits for it to come back. Returns the round trip in ms.
  * Throws a plain-language error when nothing arrives, which almost always means a cable or port mix-up.
  */
 export async function requireLoopback(pair: Pair, ctx: RunCtx): Promise<number> {
-  await pair.input.open();
-  await pair.output.open();
+  await openPort(pair.input);
+  await openPort(pair.output);
   return new Promise<number>((resolve, reject) => {
     let sent = 0;
     const handler = (e: Event) => {

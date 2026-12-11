@@ -7,7 +7,7 @@ import { analyzeClock, classifyPulses } from '../analysis/clock';
 import { floorFor } from '../analysis';
 import type { ClockRaw, Length } from '../types';
 import type { Progress, RunContext, Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, LEAD_MS, runScheduler, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, LEAD_MS, timedRun } from './common';
 
 /** No pulse this long after the start: show 'no-clock' (or 'loopback-not-connected' for own clock). */
 const NO_CLOCK_MS = 2000;
@@ -89,7 +89,7 @@ export const clockStabilityRunner: Runner = (ctx) =>
 export function ownClockSession(ctx: RunContext, startAt: number) {
   const raw: ClockRaw = { kind: 'clock', pulses: [], transport: [] };
   const off = ctx.input?.addListener((m) => collect(raw, m.data, m.timeStamp));
-  const scheduler = ctx.output ? runScheduler(ctx.clock) : null;
+  const scheduler = ctx.output ? ctx.scheduler : null;
   const midiClock = scheduler && ctx.output ? scheduler.midiClock(ctx.output, { bpm: ctx.settings.bpm ?? 120 }) : null;
   midiClock?.start(startAt);
   return {
