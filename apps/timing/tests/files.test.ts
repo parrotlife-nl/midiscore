@@ -32,7 +32,7 @@ describe('.mtrun', () => {
     expect(doc).toMatchObject({ app: 'miditools', kind: 'timing-run', schemaVersion: 1, created: '2026-12-02T00:00:00.000Z' });
     // A stale result in the file is replaced by the analysis of its raw timestamps.
     const stale = { ...doc, run: { ...run, result: { ...run.result, median: 99 } as Run['result'] } };
-    const back = parseMtrun(JSON.stringify(stale));
+    const back = await parseMtrun(JSON.stringify(stale));
     expect(back.kind).toBe('timing-run');
     expect(back.runs[0]!.result).toEqual(run.result);
     expect(back.runs[0]!.raw).toEqual(run.raw);
@@ -40,33 +40,33 @@ describe('.mtrun', () => {
 
   test('a comparison keeps its runs in order', async () => {
     const runs = [await caseRun('loopback-2ms'), await caseRun('loopback-7ms-heavy-tail', 'Hub')];
-    const back = parseMtrun(JSON.stringify(comparisonFile(runs)));
+    const back = await parseMtrun(JSON.stringify(comparisonFile(runs)));
     expect(back.kind).toBe('timing-comparison');
     expect(back.runs.map((r) => r.setupName)).toEqual(['Direct', 'Hub']);
   });
 
-  test('other files and versions are refused with a clear message', () => {
-    const msg = (text: string) => {
+  test('other files and versions are refused with a clear message', async () => {
+    const msg = async (text: string) => {
       try {
-        parseMtrun(text);
+        await parseMtrun(text);
       } catch (e) {
         expect(e).toBeInstanceOf(MtrunError);
         return (e as Error).message;
       }
       throw new Error('not refused');
     };
-    expect(msg('not json')).toMatch(/not JSON/);
-    expect(msg('{"app":"other"}')).toBe('This file is not a Miditools file.');
-    expect(msg('{"app":"miditools","kind":"score-project","schemaVersion":1}')).toMatch(/“score-project” file, not a Timing run/);
-    expect(msg('{"app":"miditools","kind":"timing-run","schemaVersion":2,"run":{}}')).toMatch(/format version 2; this version of Timing reads version 1 only/);
-    expect(msg('{"app":"miditools","kind":"timing-comparison","schemaVersion":1,"runs":[{"id":"x"}]}')).toMatch(/damaged/);
+    expect(await msg('not json')).toMatch(/not JSON/);
+    expect(await msg('{"app":"other"}')).toBe('This file is not a Miditools file.');
+    expect(await msg('{"app":"miditools","kind":"score-project","schemaVersion":1}')).toMatch(/“score-project” file, not a Timing run/);
+    expect(await msg('{"app":"miditools","kind":"timing-run","schemaVersion":2,"run":{}}')).toMatch(/format version 2; this version of Timing reads version 1 only/);
+    expect(await msg('{"app":"miditools","kind":"timing-comparison","schemaVersion":1,"runs":[{"id":"x"}]}')).toMatch(/damaged/);
   });
 
   test('a run with malformed raw data is refused as damaged, not with a script error', async () => {
     const run = await caseRun('loopback-2ms');
-    const refused = (raw: unknown) => {
+    const refused = async (raw: unknown) => {
       try {
-        parseMtrun(JSON.stringify({ ...runFile(run), run: { ...run, raw } }));
+        await parseMtrun(JSON.stringify({ ...runFile(run), run: { ...run, raw } }));
       } catch (e) {
         expect(e).toBeInstanceOf(MtrunError);
         return (e as Error).message;
@@ -74,13 +74,13 @@ describe('.mtrun', () => {
       throw new Error('not refused');
     };
     const damaged = /damaged: the measured timestamps of a run cannot be read/;
-    expect(refused({ kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 })).toMatch(damaged);
-    expect(refused({ kind: 'pings', pings: [{ sent: 'x', note: 60, velocity: 1, returned: null }], loadPerSecond: 0, unmatched: 0 })).toMatch(damaged);
-    expect(refused({ kind: 'clock', pulses: [1, 2, null], transport: [] })).toMatch(damaged);
-    expect(refused({ kind: 'nonsense' })).toMatch(damaged);
+    expect(await refused({ kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 })).toMatch(damaged);
+    expect(await refused({ kind: 'pings', pings: [{ sent: 'x', note: 60, velocity: 1, returned: null }], loadPerSecond: 0, unmatched: 0 })).toMatch(damaged);
+    expect(await refused({ kind: 'clock', pulses: [1, 2, null], transport: [] })).toMatch(damaged);
+    expect(await refused({ kind: 'nonsense' })).toMatch(damaged);
     // A run stopped before its first ping is well-formed: it imports.
     const empty = { kind: 'pings', pings: [], loadPerSecond: 0, unmatched: 0 };
-    expect(() => parseMtrun(JSON.stringify({ ...runFile(run), run: { ...run, raw: empty } }))).not.toThrow();
+    await expect(parseMtrun(JSON.stringify({ ...runFile(run), run: { ...run, raw: empty } }))).resolves.toMatchObject({ kind: 'timing-run' });
   });
 });
 

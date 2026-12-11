@@ -5,7 +5,9 @@
  */
 import { clockTicks, performanceClock, Scheduler, type MidiClock, type TimerClock } from '@miditools/core';
 import { AcceleratedClock } from '../sim/accelerated';
-import type { Length, TestId } from '../types';
+import { inlineAnalyser, type Analysed } from '../analysis/analyser';
+import type { AnalyseContext } from '../analysis/index';
+import type { Length, RawData, TestId } from '../types';
 import type { Progress, RunContext, RunHandle, RunOutcome } from './api';
 
 export const PROGRESS_MS = 250;
@@ -28,7 +30,7 @@ export interface RunBody {
   progress(elapsedMs: number): Omit<Progress, 'elapsedMs' | 'totalMs'>;
   /** Unhook ports and stop sending; called once, before finish. */
   cleanup(): void;
-  finish(stoppedEarly: boolean, elapsedMs: number): Pick<RunOutcome, 'raw' | 'result' | 'judgement'>;
+  finish(stoppedEarly: boolean, elapsedMs: number): Promise<Pick<RunOutcome, 'raw' | 'result' | 'judgement'>>;
 }
 
 export function timedRun(ctx: RunContext, test: TestId, setup: (control: RunControl) => RunBody): RunHandle {
@@ -52,8 +54,8 @@ export function timedRun(ctx: RunContext, test: TestId, setup: (control: RunCont
     try {
       body.cleanup();
       const elapsed = clock.now() - t0;
-      const out = body.finish(stoppedEarly, elapsed);
-      resolve({ test, ...out, durationMs: elapsed, stoppedEarly });
+      ctx.onAnalysing?.();
+      body.finish(stoppedEarly, elapsed).then((out) => resolve({ test, ...out, durationMs: elapsed, stoppedEarly }), reject);
     } catch (e) {
       reject(e);
     }
@@ -90,6 +92,13 @@ export function decimate(points: [number, number][]): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i < MAX_POINTS - 1; i++) out.push(points[Math.floor(i * step)]!);
   out.push(points[points.length - 1]!);
+  return out;
+}
+
+/** The final statistics of a run's raw data, through the context's analyser (inline without one). */
+export async function analysed(ctx: RunContext, test: TestId, raw: RawData, actx: Omit<AnalyseContext, 'settings' | 'floor'> & Partial<Pick<AnalyseContext, 'floor'>>): Promise<Analysed> {
+  const out = await (ctx.analyser ?? inlineAnalyser)(test, raw, { settings: ctx.settings, floor: actx.floor ?? ctx.floor, stoppedEarly: actx.stoppedEarly, deviceName: actx.deviceName });
+  if (!out) throw new Error(`Timing: ${test} cannot be analysed from ${raw.kind} data`);
   return out;
 }
 
