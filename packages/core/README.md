@@ -38,6 +38,8 @@ s.stats.late;                                                // events handed ov
 s.stop();                                                    // nothing from now on; s.stop(t) ends at t (also from an at() callback)
 ```
 
+When nothing is scheduled the worker is paused, not ended, so sparse one-off events reuse it; `s.stop()` ends it.
+
 `stop(t)` drops everything scheduled at or after `t`. What was already handed to a port (up to the 200 ms
 look-ahead) can only be recalled where the port can clear its queue: `clear()` returns false where it cannot
 (Chrome has no `MIDIOutput.clear()`), and those messages still go out. Ending notes that sound at `t` and a
@@ -51,14 +53,62 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 `{ kind: 'normal', mean, sd }`, `uniform`, `list` or `mixture` (for heavy tails).
 
 - `DemoSequencer`: a sequencer input (Start, clock, a 4-bar pattern).
-- `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop })`: clock with Start/Stop.
-- `createLoopback({ delay, loss })`: `{ output, input }`; what is sent comes back, respecting send timestamps.
+- `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop, extra })`: clock with Start/Stop.
+  `drop` and `extra` take `{ probability?, pulses? }`; an extra pulse goes halfway after pulse k. `dropped` and
+  `extras` list the pulse numbers; `idealTimes` the true pulse times.
+- `createLoopback({ delay, loss, byteMs, queueLimitBytes })`: `{ output, input, sent, lost, overflowed }`; what is
+  sent comes back, respecting send timestamps. `byteMs: DIN_BYTE_MS` (0.32) makes it a DIN cable: messages queue on
+  the wire, and with `queueLimitBytes` a message sent while more bytes wait is lost (`overflowed`, apart from `lost`).
 - `createSysexDevice({ rules, replyDelay })`: answers requests from a table (hex text, `??` wildcards); Identity
   Reply by default.
-- `createFollower({ offset, pulsesPerNote })`: follows clock sent to its output, plays notes on its input.
+- `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
+  plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
+  inside a beat keep the old tempo for that many beats after a tempo change.
+- `createFreeRunner({ bpm, tempoErrorPpm, jitter, startAt, channel, note })`: a device on its own clock, a note every
+  beat from `start(t)` (or `startAt` once someone listens); no clock input. Two drift apart by their ppm difference.
+
+Every simulated port also takes `sysex` (default false: SysEx throws an `InvalidAccessError`, like Web MIDI without
+the permission; `hub.add(port)` sets it to the hub's `sysex`) and, for inputs, `timestampGridMs` (floors delivered
+timestamps, e.g. 1 for the coarse stamps some browsers give).
 
 ### Tests in virtual time
 
 Pass one `VirtualClock` to the scheduler (`clock`, `ticks: clock.ticks()`) and to every simulated port (`clock`),
 then `clock.advanceTo(t)`: minutes of MIDI run instantly and the same way every time. Measure with core's statistics
 (`clockJitter`, `latencySpread`, `tempoAccuracy`, …). See `tests/clock-loopback.test.ts`.
+
+## Device profiles and vocabulary (`src/profiles/`)
+
+Every tool reads device data only through these functions (Core spec §3, §5.3); the data lives in `profiles/`
+(see `profiles/README.md`). Field names in profiles are the JSON's own (MIDI Guide columns, snake_case).
+
+```ts
+const profiles = profileLoader();                 // fetches /data/profiles/<PROFILES_VERSION>/, validates, caches
+const index = await profiles.index();             // id, maker, model, device_type, what is known, TODO count
+const tr8s = await profiles.profile('tr8s');      // 'gm' needs no fetch
+const p = profileOrDefault(assignment?.profile);  // General MIDI when a device has none
+
+ccName(p, 74);              // device name, else the General MIDI name (fallback = false: device only)
+ccType(p, 20);              // { type: 'offset', centre: 64 } | 'choice' with positions | 'switch' | 'level'
+programName(p, 38);         // 0-based Program Change value → name (General MIDI's 128)
+voiceNote(p, 'kick');       // 36; null for a melodic voice
+voiceForNote(p, 42);        // 'hihat_closed' (primary voices win over _alt)
+noteName(p, 60);            // voice name, else the MIDI Guide note row (GM drum map)
+drumVoices(p);              // [id, voice] with notes, in note order
+noteRange(p); polyphony(p); // engine facts; polyphony null when unknown (the setup's override wins)
+p.voices; p.engine; p.sequencer; p.storage; p.timing; p.controls; p.triggers; p.sources; profileTodos(p);
+```
+
+Voices are keyed by vocabulary ids (`kick`, `hihat_closed`, `bass`, `synth`; `kick_alt` for an alternate sound),
+each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, and its `controls` (name, `cc` or `nrpn`).
+
+**Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
+extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
+build time for `profiles/` (`scripts/profiles.ts`) and in the browser for user-made profiles. `validateExtension`,
+`validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
+message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
+`Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
+
+**Vocabulary** (`vocabulary()`, bundled): `vocabularyMode('dorian')` (intervals, MusicXML name; `harmonic_minor`
+exports as `minor`), `modePitchClasses`, `parseNumeral('vii7b5')`, `parseChordSymbol('Am7')`, `swingPreset(58)`,
+`gmNoteOfVoice('kick')`, `voiceOfGmNote(42)`, `isVocabularyVoice(id)`.
