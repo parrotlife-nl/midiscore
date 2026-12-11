@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "device-profile-index.schema.json",
+  "title": "Miditools device profile index",
+  "description": "index.json next to the resolved profiles under /data/profiles/<version>/: one entry per published profile, with what is known about it.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "version", "profiles"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "device-profile-index" },
+    "schemaVersion": { "const": 1 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "The profiles version, also the folder name." },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "manufacturer", "model", "file", "known", "todo"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$" },
+          "manufacturer": { "type": "string", "minLength": 1 },
+          "model": { "type": "string", "minLength": 1 },
+          "device_type": { "enum": ["drum_machine", "synth", "groovebox", "sampler", "other"] },
+          "file": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,15}\\.json$" },
+          "known": {
+            "type": "object",
+            "required": ["notes", "controls", "voices", "engine", "sequencer", "storage", "timing"],
+            "additionalProperties": false,
+            "properties": {
+              "notes": { "type": "boolean" },
+              "controls": { "type": "boolean" },
+              "voices": { "type": "boolean" },
+              "engine": { "type": "boolean" },
+              "sequencer": { "type": "boolean" },
+              "storage": { "type": "boolean" },
+              "timing": { "type": "boolean" }
+            }
+          },
+          "todo": { "type": "integer", "minimum": 0, "description": "Open TODO lines in the profile's notes." }
+        }
+      }
+    }
+  }
+}

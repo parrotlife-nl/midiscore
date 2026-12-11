@@ -7,6 +7,7 @@
 import envelopeSchema from '../../../../profiles/schemas/envelope.schema.json';
 import extensionSchema from '../../../../profiles/schemas/device-extension.schema.json';
 import profileSchema from '../../../../profiles/schemas/device-profile.schema.json';
+import indexSchema from '../../../../profiles/schemas/device-profile-index.schema.json';
 import vocabularySchema from '../../../../profiles/schemas/vocabulary.schema.json';
 
 type Schema = Record<string, unknown>;
@@ -16,6 +17,7 @@ const SCHEMAS: Record<string, Schema> = {
   'device-extension.schema.json': extensionSchema,
   'device-profile.schema.json': profileSchema,
   'vocabulary.schema.json': vocabularySchema,
+  'device-profile-index.schema.json': indexSchema,
 };
 
 const ANNOTATIONS = new Set(['$schema', '$id', '$defs', 'title', 'description', 'default', 'examples']);

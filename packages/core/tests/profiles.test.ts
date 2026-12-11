@@ -27,6 +27,7 @@ import {
   swingPreset,
   validateExtension,
   validateProfile,
+  validateProfileIndex,
   validateVocabulary,
   vocabulary,
   vocabularyMode,
@@ -277,6 +278,9 @@ describe('published profiles', () => {
     expect(PROFILES_PATH).toBe(`/data/profiles/${PROFILES_VERSION}/`);
     expect(PROFILES_VERSION).toBe(JSON.parse(read(join(ROOT, 'package.json'))).version);
     const index = profileIndex(all);
+    expect(validateProfileIndex(JSON.parse(out.get('index.json')!))).toEqual(index);
+    expect(() => validateProfileIndex({ ...index, schemaVersion: 2 })).toThrow(/schema version 2; this version of Miditools reads version 1 only/);
+    expect(() => validateProfileIndex({ ...index, profiles: [{ ...index.profiles[0], todo: -1 }] })).toThrow(ProfileError);
     expect(index.profiles.find((p) => p.id === 'tr8s')).toMatchObject({ device_type: 'drum_machine', known: { notes: true, controls: true, voices: true } });
   });
 

@@ -4,9 +4,9 @@
  */
 import gmData from '../../../../profiles/general-midi/general-midi.json';
 import { version } from '../../../../package.json';
-import { validateProfile } from './resolve';
+import { validateProfile, validateProfileIndex } from './resolve';
 import type { CcType, DeviceProfile, MidiGuideControl, ProfileIndex, ResolvedVoice } from './types';
-import { ProfileError, checkEnvelope } from './schema';
+import { ProfileError } from './schema';
 
 /** Version of the profile data, schemas and vocabulary: the repository's release version (Profiles proposal §9). */
 export const PROFILES_VERSION: string = version;
@@ -102,10 +102,7 @@ export function profileLoader(opts: { base?: string; fetch?: Fetch } = {}): Prof
   };
   return {
     index: () =>
-      (idx ??= load('index.json').then((v) => {
-        checkEnvelope(v, ['device-profile-index'], 1, 'Profile index');
-        return v as ProfileIndex;
-      })),
+      (idx ??= load('index.json').then((v) => validateProfileIndex(v))),
     profile(id) {
       if (id === GENERAL_MIDI_ID) return Promise.resolve(generalMidi());
       if (!/^[a-z][a-z0-9]{0,15}$/.test(id)) return Promise.reject(new ProfileError(`Not a profile id: ${id}`));

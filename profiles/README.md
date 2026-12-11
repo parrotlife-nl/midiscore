@@ -9,7 +9,7 @@ Device data, the music vocabulary and the schemas of Miditools' own files (Profi
 | `overrides/<Manufacturer>/<Device>.mtdevice` | Temporary corrections of MIDI Guide rows, each with its upstream pull request (none yet) | CC BY-SA 4.0 |
 | `general-midi/` | The built-in default profile, already in resolved form | CC0 1.0 |
 | `vocabulary/` | `vocabulary.json`: modes, numerals, chord suffixes, swing presets, voice ids | CC0 1.0 |
-| `schemas/` | JSON Schemas: envelope, device extension (`.mtdevice`), resolved device profile, vocabulary | CC0 1.0 |
+| `schemas/` | JSON Schemas: envelope, device extension (`.mtdevice`), resolved device profile, profile index (`index.json`), vocabulary | CC0 1.0 |
 
 Manufacturer and device names (folder and file names, `identity.manufacturer` and `identity.model`) match MIDI Guide's exactly, so an extension finds its CSV by path.
 

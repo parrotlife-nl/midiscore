@@ -4,7 +4,7 @@
  */
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
 import { ProfileError, schemaProblems, validateFile } from './schema';
-import type { DeviceExtension, DeviceProfile, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
+import type { DeviceExtension, DeviceProfile, ProfileIndex, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
 
@@ -26,6 +26,11 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
 /** Checks a resolved profile (a published file, General MIDI, or one resolved in the browser). */
 export function validateProfile(value: unknown, what = 'Device profile'): DeviceProfile {
   return validateFile<DeviceProfile>(value, 'device-profile.schema.json', ['device-profile'], what);
+}
+
+/** Checks a published index.json. */
+export function validateProfileIndex(value: unknown, what = 'Profile index'): ProfileIndex {
+  return validateFile<ProfileIndex>(value, 'device-profile-index.schema.json', ['device-profile-index'], what);
 }
 
 /** Profile id for a MIDI Guide device without an extension: lower-case letters and digits of the model, at most 16. */

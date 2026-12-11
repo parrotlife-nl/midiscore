@@ -91,7 +91,7 @@ each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, 
 **Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
 extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
 build time for `profiles/` (`scripts/profiles.ts`) and in the browser for user-made profiles. `validateExtension`,
-`validateProfile` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
+`validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
 
