@@ -103,14 +103,15 @@ site/                start page
 | Performance spread | Standard deviation of note offsets after removing the mean (push/pull) | Analyzer, Practice |
 | Clock jitter | P99 of absolute phase residuals (line fit through pulses); at least 1,000 pulses | Timing |
 | Clock jitter (live) | Same statistic; at least 240 pulses (10 beats), so a live readout leaves *short* quickly | Analyzer |
-| Tempo accuracy | Deviation of the measured tempo from the nominal tempo, in ppm | Analyzer, Timing |
+| Tempo accuracy | Deviation of the measured tempo from the nominal tempo, in ppm; at least 1,000 pulses | Timing |
+| Tempo accuracy (live) | Same statistic; at least 240 pulses | Analyzer |
 | Follow spread | P99 − P1 of offsets | Timing |
 | Latency median | Median of round-trip delays | Timing |
 | Latency spread | P99 − median of delays | Timing |
 | Drift offset | Mean offset (ms) | Timing |
 | Drift trend | Trend of the offset (ms per minute) | Timing |
 
-- A measurement judged on several rows (clock stability: clock jitter and tempo accuracy; latency: median and spread; drift: offset and trend) takes the worse verdict. Interval spread of clock pulses (P50/P99 of each interval against the median) is shown as extra information, never as the verdict.
+- A measurement judged on several rows (clock stability: clock jitter and tempo accuracy, each with its live row in Analyzer; latency: median and spread; drift: offset and trend) takes the worse verdict. Interval spread of clock pulses (P50/P99 of each interval against the median) is shown as extra information, never as the verdict.
 - Practice's per-note grades use their own words: *on / close / off / missed*, plus *extra* for a played note that matches nothing.
 - Close hits: the retrigger filter (default 8 ms) always stays below the flam window's lower bound (default 10 ms).
 
