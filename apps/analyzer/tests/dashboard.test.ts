@@ -323,6 +323,26 @@ describe('saving', () => {
     expect(written.at(-1)).toBe(serialiseDashboard({ layout, saved: [] }));
   });
 
+  test('after a delete, the queued change is dropped and only the write in flight finishes', async () => {
+    const gates: ReturnType<typeof deferred<void>>[] = [];
+    const kv: KeyValue = {
+      get: async () => undefined,
+      put: async () => {
+        const g = deferred<void>();
+        gates.push(g);
+        await g.promise;
+      },
+    };
+    const saver = new DashboardSaver(kv);
+    saver.save({ layout: defaultLayout(), saved: [] });
+    saver.save({ layout: moveBy(defaultLayout(), 'tempo', 1, 0).layout, saved: [] });
+    const done = saver.discard();
+    gates[0].resolve();
+    await done;
+    expect(saver.writes).toBe(1);
+    expect(gates).toHaveLength(1);
+  });
+
   test('leaving the page writes the latest change at once, and the busy flag follows the writes', async () => {
     const gates: { resolve: () => void; promise: Promise<void> }[] = [];
     const written: string[] = [];

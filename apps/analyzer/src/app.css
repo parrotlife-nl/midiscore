@@ -40,6 +40,11 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .inputs > summary::after { content: '▾'; color: var(--text-dim); margin-left: var(--s1); }
 .inputs-panel { position: absolute; top: calc(100% + var(--s1)); left: 0; min-width: 280px; background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); z-index: 5; }
 .inputs-panel p { margin: 0; }
+.settings { position: relative; }
+.settings-panel { position: absolute; top: calc(100% + var(--s1)); right: 0; width: 360px; max-width: calc(100vw - 2 * var(--s3)); background: var(--frame-1); border: 1px solid var(--line); padding: var(--s3); z-index: 5; }
+.settings-panel[hidden] { display: none; }
+.settings-title { font-size: var(--fs-label); font-weight: 600; color: var(--text-dim); margin: 0 0 var(--s2); }
+.settings-stored .mt-storage { padding: 0; }
 .inrow { display: flex; align-items: center; gap: var(--s2); }
 .inrow input { width: 14px; height: 14px; accent-color: var(--text-dim); margin: 0; }
 .chips { display: flex; gap: var(--s2); flex-wrap: wrap; }
