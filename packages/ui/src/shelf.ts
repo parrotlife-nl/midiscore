@@ -158,23 +158,34 @@ export function mountShelf(el: HTMLElement, opts: MountShelfOptions): ShelfView 
   };
 }
 
+export interface PutOnShelfOptions {
+  /** Button text; default "Put on shelf". */
+  label?: string;
+  /**
+   * Where the outcome is reported. Given, no status span is added next to the button, so a tool with a fixed bar
+   * (where appearing text would shift the layout) reports in its own status line. `error` is true for refusals.
+   */
+  say?: (text: string, error: boolean) => void;
+}
+
 /** A button in `el` that puts the file `make()` returns on the shelf and says so in plain words. */
-export function putOnShelfButton(el: HTMLElement, make: () => ShelfPut | null | Promise<ShelfPut | null>, label = 'Put on shelf'): HTMLButtonElement {
-  const status = h('span', { class: 'mt-shelf-status', role: 'status' });
-  const button = h('button', { class: 'mt-shelf-btn', type: 'button' }, label);
+export function putOnShelfButton(el: HTMLElement, make: () => ShelfPut | null | Promise<ShelfPut | null>, opts: PutOnShelfOptions = {}): HTMLButtonElement {
+  const button = h('button', { class: 'mt-shelf-btn', type: 'button' }, opts.label ?? 'Put on shelf');
+  const status = opts.say ? null : h('span', { class: 'mt-shelf-status', role: 'status' });
+  const say = opts.say ?? ((text: string) => (status!.textContent = text));
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
       const input = await make();
       if (!input) return;
       const entry = await shelfPut(input);
-      status.textContent = `"${entry.name}" is on the shelf.`;
+      say(`"${entry.name}" is on the shelf.`, false);
     } catch (e) {
-      status.textContent = errorText(e);
+      say(errorText(e), true);
     } finally {
       button.disabled = false;
     }
   });
-  el.append(button, status);
+  el.append(button, ...(status ? [status] : []));
   return button;
 }
