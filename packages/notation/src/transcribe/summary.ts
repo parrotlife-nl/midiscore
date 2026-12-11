@@ -18,10 +18,11 @@ export function summarize(score: ScoreModel): string {
   const m0 = score.measures[0];
   lines.push(`meter ${m0.meter.count}/${m0.meter.unit} key ${m0.key?.fifths}${m0.key?.mode?.[0]} tempo ${m0.tempo} bars ${score.measures.length}${score.meta.swing ? ` swing ${score.meta.swing}` : ''}`);
   for (const p of score.parts) {
-    const st = p.staves[0];
-    lines.push(`${p.name} (${st.clefs[0].clef})`);
-    st.measures.forEach((m, i) => {
-      lines.push(`  ${i + 1}| ${m.voices[0].events.map(eventText).join(' ')}`);
+    p.staves.forEach((st, k) => {
+      lines.push(`${p.name}${p.staves.length > 1 ? ` staff ${k + 1}` : ''} (${st.clefs[0].clef})`);
+      st.measures.forEach((m, i) => {
+        lines.push(`  ${i + 1}| ${m.voices[0].events.map(eventText).join(' ')}`);
+      });
     });
   }
   if (score.harmony.length) lines.push('chords ' + score.harmony.map((h) => `${h.measure + 1}@${h.at.n}/${h.at.d}:${chordText(h.symbol, 'standard')}`).join(' '));
