@@ -31,6 +31,6 @@
   "notes": [
     "Polyphony depends on the patches' load on the DSP, so the profile gives none; set it per setup.",
     "TODO: cc_types for bipolar and switch controls, note range, clock behaviour and the Identity Reply from the Virus TI manual.",
-    "TODO: sequencer: the Virus TI has an arpeggiator but no pattern sequencer; confirm before leaving the section out."
+    "No step sequencer, only an arpeggiator (Virus TI Snow Parameter Reference, pp. 49–50)."
   ]
 }
