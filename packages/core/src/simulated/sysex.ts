@@ -81,10 +81,10 @@ export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice
   const compiled = rules.map((r) => ({ test: matcher(r.match), reply: r.reply }));
   const drawDelay = sampler(options.replyDelay ?? 5, seededRandom(options.seed ?? 1));
   const gap = options.gapMs ?? 0;
-  const input = new SimulatedInput({ id: `${base}-in`, name, clock: options.clock });
+  const input = new SimulatedInput({ ...options, id: `${base}-in`, name });
   const requests: { t: number; data: Uint8Array }[] = [];
   let lastReply = -Infinity;
-  const output = new SimulatedOutput({ id: `${base}-out`, name, clock: options.clock }, (data, t) => {
+  const output = new SimulatedOutput({ ...options, id: `${base}-out`, name }, (data, t) => {
     requests.push({ t, data });
     const rule = compiled.find((r) => r.test(data));
     if (!rule) return;

@@ -199,7 +199,7 @@ export class Scheduler {
         // Callbacks may schedule events or add sources within the look-ahead.
       } while (this.again || this.queue.peekTime() < horizon);
       if (!this.queue.size && !this.sources.length) {
-        this.ticks.stop();
+        this.ticks.pause();
         this.ticking = false;
       }
     } finally {

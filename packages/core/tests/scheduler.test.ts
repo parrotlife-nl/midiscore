@@ -86,7 +86,7 @@ describe('Scheduler', () => {
     const { clock, scheduler, out } = setup();
     let fired = false;
     // A tick source that never ticks: the page was frozen.
-    const frozen = new Scheduler({ clock, ticks: { start() {}, stop() {} } });
+    const frozen = new Scheduler({ clock, ticks: { start() {}, pause() {}, stop() {} } });
     frozen.send(out.port, [0x90, 60, 1], 1500);
     frozen.at(1510, (_t, late) => (fired = late));
     clock.advanceTo(1600);

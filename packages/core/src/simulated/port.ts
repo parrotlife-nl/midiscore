@@ -15,6 +15,21 @@ export interface SimulatedPortOptions {
   clock?: TimerClock;
   id?: string;
   name?: string;
+  /**
+   * Whether SysEx may pass, as if the tool had asked for it (Core spec §4.1). Default false: sending or emitting a
+   * SysEx message then throws an InvalidAccessError, like Web MIDI. MidiHub.add sets it to the hub's `sysex`.
+   */
+  sysex?: boolean;
+  /**
+   * Inputs: floor delivered timestamps to this grid, ms (1 = the coarse stamps some browsers and OSes give), so the
+   * precision self-test can be exercised. Default: exact timestamps.
+   */
+  timestampGridMs?: number;
+}
+
+/** Web MIDI's answer to SysEx on access granted without it. */
+function refuseSysex(data: ArrayLike<number>, sysex: boolean, port: string) {
+  if (!sysex && data[0] === 0xf0) throw new DOMException(`${port}: SysEx was not requested`, 'InvalidAccessError');
 }
 
 type Outgoing = { data: Uint8Array; after?: () => void };
@@ -31,6 +46,8 @@ export class SimulatedInput implements MidiInputPort {
   readonly id: string;
   readonly name: string;
   readonly clock: TimerClock;
+  sysex: boolean;
+  readonly timestampGridMs: number;
   private listeners = new Set<MidiMessageListener>();
   private outbox = new TimeQueue<Outgoing>();
   private timer: { t: number; cancel: () => void } | null = null;
@@ -39,6 +56,9 @@ export class SimulatedInput implements MidiInputPort {
     this.id = options.id;
     this.name = options.name;
     this.clock = options.clock ?? performanceClock;
+    this.sysex = !!options.sysex;
+    this.timestampGridMs = options.timestampGridMs ?? 0;
+    if (!(this.timestampGridMs >= 0)) throw new RangeError(`${this.name}: timestampGridMs must be >= 0 (got ${options.timestampGridMs})`);
   }
 
   get listening() {
@@ -46,24 +66,33 @@ export class SimulatedInput implements MidiInputPort {
   }
 
   addListener(fn: MidiMessageListener): () => void {
+    const first = !this.listeners.size;
     this.listeners.add(fn);
+    if (first) this.active();
     return () => {
       if (this.listeners.delete(fn) && !this.listeners.size) this.idle();
     };
   }
+
+  /** The first listener arrived. */
+  protected active() {}
 
   /** The last listener went away. */
   protected idle() {}
 
   /** Queue a message for time `t`; `after` runs right after it is delivered (to generate the next one lazily). */
   emitAt(t: number, data: ArrayLike<number>, after?: () => void) {
+    refuseSysex(data, this.sysex, this.name);
     this.outbox.push(t, { data: Uint8Array.from(data), after });
     this.arm();
   }
 
   /** Deliver a message now, ahead of anything queued. */
   protected deliver(t: number, data: ArrayLike<number>) {
-    const msg = { data: Uint8Array.from(data), timeStamp: t };
+    const g = this.timestampGridMs;
+    // The epsilon keeps a time already on the grid from being floored a step down by float error.
+    const timeStamp = g > 0 ? Math.floor(t / g + 1e-9) * g : t;
+    const msg = { data: Uint8Array.from(data), timeStamp };
     for (const fn of [...this.listeners]) fn(msg);
   }
 
@@ -119,6 +148,7 @@ export class SimulatedOutput implements MidiOutputPort {
   readonly id: string;
   readonly name: string;
   readonly clock: TimerClock;
+  sysex: boolean;
   private pending = new Set<() => void>();
 
   constructor(
@@ -128,9 +158,11 @@ export class SimulatedOutput implements MidiOutputPort {
     this.id = options.id;
     this.name = options.name;
     this.clock = options.clock ?? performanceClock;
+    this.sysex = !!options.sysex;
   }
 
   send(data: ArrayLike<number>, timestamp?: number) {
+    refuseSysex(data, this.sysex, this.name);
     const bytes = Uint8Array.from(data);
     const now = this.clock.now();
     if (timestamp === undefined || timestamp <= now) {
