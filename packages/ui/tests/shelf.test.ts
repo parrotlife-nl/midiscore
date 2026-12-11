@@ -93,6 +93,34 @@ describe('shelf panel', () => {
     expect((await shelfList())[0]!.name).toBe('New name');
   });
 
+  it('names every button for its file and keeps focus where the user is', async () => {
+    await shelfPut({ name: 'First', source: 'toolbox', data: smf() });
+    await shelfPut({ name: 'Second', source: 'score', data: smf() });
+    mount();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const labels = [...rows()[0]!.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual(['Open Second', 'Rename Second', 'Remove Second']);
+
+    // Remove asks, with Keep focused; Keep puts focus back on that row's Remove.
+    button(rows()[0]!, 'Remove').click();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Keep Second');
+    button(rows()[0]!, 'Keep').click();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove Second');
+
+    // Renaming ends on that row's Rename button.
+    button(rows()[0]!, 'Rename').click();
+    const input = el.querySelector<HTMLInputElement>('.mt-shelf-input')!;
+    input.value = 'Second, renamed';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Rename Second, renamed'));
+
+    // Removing moves focus to the next file's Open.
+    button(rows()[0]!, 'Remove').click();
+    button(rows()[0]!, 'Remove').click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(1));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Open First');
+  });
+
   it('refreshes when the shelf changes and applies the filter', async () => {
     mount({ filter: (e) => e.source === 'librarian' });
     await vi.waitFor(() => expect(message().textContent).toMatch(/No files on the shelf that this tool can open/));
