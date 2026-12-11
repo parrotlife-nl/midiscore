@@ -11,6 +11,7 @@ import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard, defaultLayout } from './dashboard';
 import { drawAnalyzerRoll, type RollNote } from './roll';
+import { hasNotes, idleText, noNotesNotice } from './states';
 
 type Transport = 'idle' | 'recording' | 'playing';
 
@@ -285,7 +286,7 @@ export class App {
 
   /** An opened file that holds MIDI but no notes (only tempo, CC or SysEx): say so instead of "nothing playing". */
   private fileWithoutNotes(): boolean {
-    return this.source === 'file' && !!this.file && !this.file.events.some((e) => (e.bytes[0] & 0xf0) === 0x90 && (e.bytes[2] ?? 0) > 0);
+    return this.source === 'file' && !!this.file && !hasNotes(this.file.events);
   }
 
   private clockLost(source: string | null): boolean {
@@ -327,7 +328,7 @@ export class App {
     if (this.fileWithoutNotes())
       parts.push({
         key: 'nonotes',
-        node: () => h('p', {}, h('strong', {}, `No notes in ${this.file!.name}. `), 'It holds MIDI, but no notes to analyse (only tempo, controllers or SysEx, for example). Open another file or record from an input.'),
+        node: () => noNotesNotice(this.file!.name),
       });
     if (this.transport === 'idle' && !this.source)
       parts.push({
@@ -398,7 +399,7 @@ export class App {
         this.rollDirty = true;
       },
       live: this.transport !== 'idle',
-      idle: this.fileWithoutNotes() ? 'No notes in this file.' : 'Nothing playing yet.',
+      idle: idleText(this.source === 'file' ? this.file : null),
     };
   }
 
