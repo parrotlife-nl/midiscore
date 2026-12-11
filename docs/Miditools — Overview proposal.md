@@ -81,7 +81,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 - Built on MIDI Guide (the open CC, NRPN and note dataset), plus a small extension for what it doesn't cover: voices, engine facts, storage recipes, timing hints.
 - Browse devices, test a profile on the real device, make your own, contribute back.
-- Also the home of the shared formats (schemas, music vocabulary) and the source of MIDAS's device profiles.
+- Also the home of the shared formats (schemas, music vocabulary).
 - Details: *Profiles — Proposal*.
 
 ## 10. What all tools share
