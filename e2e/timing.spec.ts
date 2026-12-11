@@ -70,3 +70,61 @@ test('a run with the tab hidden is marked invalid', async ({ page }) => {
   await expect(card).toContainText('Stopped early');
   await expect(page.getByRole('button', { name: /Clock stability/ })).toContainText('(invalid)');
 });
+
+test('round trips on two setups: compare, export .mtrun and import it back', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/timing/?simspeed=20');
+  const card = page.getByRole('region', { name: 'Report card' });
+  const verdict = /Tight|Acceptable|Loose|Short|or /;
+
+  // Setup 1: round trip through the simulated loopback.
+  await page.getByRole('button', { name: /Round-trip latency/ }).click();
+  await page.getByLabel('Input', { exact: true }).selectOption({ label: 'Simulated loopback' });
+  await page.getByLabel('Output', { exact: true }).selectOption({ label: 'Simulated loopback' });
+  await page.getByLabel('Length').selectOption('quick');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
+
+  // Setup 2, named, same test again.
+  await page.locator('#setup-new').click();
+  await page.locator('#setup-name').fill('Through the hub');
+  await page.locator('#setup-name').press('Enter');
+  await expect(card).toContainText('No round-trip latency run for this setup yet');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(card.locator('.verdict-word')).toHaveText(verdict, { timeout: 45_000 });
+
+  // Compare from the report card: the run list opens with this run picked; pick the other one.
+  await card.getByRole('button', { name: 'Compare', exact: true }).click();
+  const rows = page.locator('.runs-table tbody tr');
+  await expect(rows).toHaveCount(2);
+  for (const box of await rows.locator('input[type="checkbox"]').all()) await box.check();
+  await page.locator('#compare-picked').click();
+  const compare = page.getByRole('region', { name: 'Compare' });
+  await expect(compare.locator('.compare-line')).toContainText(/Through the hub|My setup/);
+  await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
+  await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
+
+  // Export the comparison from the top bar.
+  await page.locator('#export-menu summary').click();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#export-mtrun').click()]);
+  expect(file.suggestedFilename()).toMatch(/^Timing Round-trip latency compare 2 runs .*\.mtrun$/);
+  const path = await file.path();
+
+  // Delete one of the two runs, then import the file: it comes back and the comparison opens again.
+  await compare.getByRole('button', { name: 'Back to runs' }).click();
+  await rows.first().getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(rows).toHaveCount(1);
+  await page.locator('#import-file').setInputFiles(path);
+  await expect(page.locator('#flash')).toContainText('Imported 2 runs (1 already here)');
+  await expect(compare.locator('.compare-line')).toBeVisible();
+  await page.locator('#nav-runs').click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByRole('region', { name: 'Storage' })).toContainText('in 2 runs');
+
+  // A file that is not an .mtrun is refused with a clear message.
+  await page.locator('#import-file').setInputFiles({ name: 'other.mtrun', mimeType: 'application/json', buffer: Buffer.from('{"app":"miditools","kind":"timing-run","schemaVersion":9}') });
+  await expect(page.locator('#flash')).toContainText('format version 9');
+  expect(errors).toEqual([]);
+});
