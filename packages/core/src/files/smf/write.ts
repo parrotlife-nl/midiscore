@@ -47,11 +47,14 @@ class Bytes {
   }
 }
 
-/** Text read from a file is Latin-1 (one byte per character); text typed by a user may need UTF-8. */
-function textBytes(s: string): ArrayLike<number> {
+/**
+ * The bytes a text event stores. Text read from a file is Latin-1 (one byte per character) and goes back as it
+ * came; text typed by a user with a character beyond Latin-1 ("Ü→", an emoji) is written as UTF-8.
+ */
+export function textBytes(s: string): number[] {
   const out: number[] = [];
   for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
-  return out.some((c) => c > 255) ? new TextEncoder().encode(s) : out;
+  return out.some((c) => c > 255) ? Array.from(new TextEncoder().encode(s)) : out;
 }
 
 function metaBytes(e: EventData): [number, ArrayLike<number>] | null {

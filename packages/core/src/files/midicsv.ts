@@ -4,10 +4,13 @@
  *
  * Every event of the model survives a round trip except two things midicsv has no record for: the running-status
  * flag on channel events (written back as full status bytes) and chunks other than the header and tracks.
- * Strings are written in ASCII only: `"` is doubled, `\` is doubled, and every other byte outside 32–126 is a
- * three-digit octal escape (`\351`), so the file means the same in any text encoding.
+ * Strings are the text event's bytes as the MIDI file writer stores them (Latin-1, or UTF-8 for text beyond Latin-1)
+ * written in ASCII only: `"` is doubled, `\` is doubled, and every other byte outside 32–126 is a three-digit octal
+ * escape (`\351`), so the file means the same in any text encoding. Reading gives those bytes one per character,
+ * as `readMidiFile` does.
  */
 import type { Division, EventData, MidiFileModel, TEvent, Track } from './smf/types';
+import { textBytes } from './smf/write';
 
 /** A line that is not a midicsv record we can read, with its 1-based line number. */
 export class MidiCsvError extends Error {
@@ -30,14 +33,14 @@ const TEXT_TYPES = Object.fromEntries(Object.entries(TEXT_RECORDS).map(([k, v]) 
 const SMPTE_BITS: Record<number, number> = { 24: 0, 25: 1, 29: 2, 30: 3 };
 const SMPTE_RATES = [24, 25, 29, 30] as const;
 
+/** The text event's bytes, as the MIDI file writer stores them, in quotes with every non-ASCII byte escaped. */
 function quote(text: string): string {
   let s = '"';
-  for (const ch of text) {
-    const c = ch.charCodeAt(0);
-    if (ch === '"') s += '""';
-    else if (ch === '\\') s += '\\\\';
-    else if (c >= 32 && c <= 126) s += ch;
-    else s += '\\' + (c & 0xff).toString(8).padStart(3, '0');
+  for (const c of textBytes(text)) {
+    if (c === 0x22) s += '""';
+    else if (c === 0x5c) s += '\\\\';
+    else if (c >= 32 && c <= 126) s += String.fromCharCode(c);
+    else s += '\\' + c.toString(8).padStart(3, '0');
   }
   return s + '"';
 }
