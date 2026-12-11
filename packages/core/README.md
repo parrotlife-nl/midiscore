@@ -106,6 +106,31 @@ const out = writeMidiFile(file);                 // Uint8Array
   cut short, a broken event, a missing end marker, garbage between chunks).
 - Events without `running` get their own status byte, so events a tool creates never depend on what precedes them.
 
+## Setups (`src/setup/`)
+
+The shared setup model (Core spec §4.3): named combinations of ports and devices with what was measured on them.
+One record in the `setups` namespace holds every setup and the current one, so every tool sees the same list.
+
+```ts
+const s = newSetup('Studio');                          // browser and OS filled in; not saved yet
+s.ports = { input: { id, name }, output: { id, name } };
+s.devices = [{ alias: 'Bass', profile: 'tb3', port: s.ports.output, channel: 2 }];
+await saveSetup(s, { makeCurrent: true });
+
+const { setups, current } = await listSetups();        // oldest first
+const here = await currentSetup();                     // null when none is chosen
+await updateSetup(here.id, (x) => { x.roundTripMs = 1.9; });   // measurements: under a lock, across tabs
+onSetupChange(() => refresh());                        // this tab and others
+```
+
+- Who writes what: Timing the precision `floor` and `roundTripMs`, Practice `audioLatencyMs`; every live tool reads
+  them and `devices`. `ports` is keyed by role (`input`, `output`, and any a tool adds, as Timing's `inputB`).
+- Device `channel` is 1–16 as the device shows it; `alias` is unique within a setup; `polyphony` overrides the
+  profile.
+- Saving checks the record first (`profiles/schemas/setups.schema.json` plus unique ids and aliases), so a mistake
+  throws `SetupError` and stores nothing. Another schema version or a damaged record is refused with `SetupError`.
+- All reads return copies.
+
 ## Device profiles and vocabulary (`src/profiles/`)
 
 Every tool reads device data only through these functions (Core spec §3, §5.3); the data lives in `profiles/`
