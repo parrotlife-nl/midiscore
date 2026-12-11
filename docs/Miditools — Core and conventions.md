@@ -94,7 +94,7 @@ site/                start page
 
 ### 4.4 Statistics and verdicts
 
-- Percentiles over all samples, no smoothing first; jitter as P50/P99 of the absolute deviation, in ms. Same definitions as the MIDAS jitter gate, so numbers are comparable.
+- Percentiles over all samples, no smoothing first; jitter as P50/P99 of the absolute deviation, in ms.
 - **Verdict words, everywhere:** *tight / acceptable / loose*, plus the states *can't tell* (precision too coarse) and *short* (too few samples).
 - **One threshold table per measurement type** in one config file in `core`. Tools add rows, never their own words. Each row names its statistic:
 
@@ -112,7 +112,7 @@ site/                start page
 
 - One implementation each of key detection (major/minor first, with an optional mode stage), chord recognition, spelling, quantize (grid incl. triplets, strength, swing, window) and swing measurement.
 - Names come from the vocabulary file in `profiles/` (§5.4): mode names, numerals, chord suffixes, swing presets.
-- **Swing** is shown as a percentage and, where it matches, a preset name. Conversion to a delay in steps (as MIDAS stores it): percentage = (1 + delay) ÷ 2 × 100 (delay 0.16 ≈ 58%).
+- **Swing** is shown as a percentage and, where it matches, a preset name. Conversion to a delay in steps (if needed): percentage = (1 + delay) ÷ 2 × 100 (delay 0.16 ≈ 58%).
 
 ### 4.6 Sound
 
@@ -158,11 +158,11 @@ Result exports (analysis or take results as CSV or JSON) are plain exports, with
 
 ### 5.3 Device profiles
 
-Defined in the Profiles proposal: MIDI Guide data as the base, plus a Miditools extension for what MIDI Guide doesn't cover (engine fields, storage recipes, timing hints, display names). Every tool reads profiles through `core`; General MIDI is the built-in default profile. Profile ids are short, lower case, as in MIDAS (`tr8s`, `tb3`, `minilogue_xd`). Resolved profiles are published under `/data/profiles/<version>/`.
+Defined in the Profiles proposal. Every tool reads profiles through `core`; General MIDI is the built-in default profile. Profile ids are short, lower case. Resolved profiles are published under `/data/profiles/<version>/`.
 
 ### 5.4 Music vocabulary
 
-One data file in `profiles/vocabulary/`: scale and mode names with intervals (MusicXML mode names, plus MIDAS's extra scales), Roman-numeral and accidental convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes. Shared with MIDAS (see *Brief to MIDAS*).
+One data file in `profiles/vocabulary/`: scale and mode names with intervals (MusicXML mode names), Roman-numeral and accidental convention, chord-name suffixes, swing presets, drum voice ids with their General MIDI notes.
 
 ### 5.5 Test fixtures
 
@@ -230,7 +230,7 @@ A Tauri app in the same repository (`apps/desktop`) with native MIDI (`midir`), 
 | 8 | Synthesized built-in sound |
 | 9 | Shared shelf in `core` |
 | 10 | Standards first: SMF, MusicXML, `.syx`, midicsv, MIDI Guide |
-| 11 | Device data and its formats live in Miditools (Profiles tool); MIDAS syncs from it |
+| 11 | Device data and its formats live in Miditools Profiles tool |
 
 ## 14. Changes to the tool proposals
 
