@@ -1,4 +1,4 @@
-# Midiscore — DESIGN.md
+# Miditools — DESIGN.md
 
 The rules every piece of UI follows. Source: proposal §5.9. Review on screenshots, not code.
 
