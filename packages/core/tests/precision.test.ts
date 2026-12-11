@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { isQuantized, measureTimestampResolution, smallestReliableStep, type Clock } from '@miditools/core';
+
+/** A clock that advances `tick` ms per read and reports in steps of `resolution` ms. */
+function quantizedClock(tick: number, resolution: number, start = 1000): Clock {
+  let t = start;
+  return () => {
+    t += tick;
+    return Math.floor(t / resolution) * resolution;
+  };
+}
+
+/** A clock that replays a list of readings, then holds the last one. */
+function replay(readings: number[]): Clock {
+  let i = 0;
+  return () => readings[Math.min(i++, readings.length - 1)]!;
+}
+
+describe('smallestReliableStep', () => {
+  it('ignores rare steps far below the real resolution', () => {
+    const steps = [...Array.from({ length: 199 }, () => 0.1), 0.001];
+    expect(smallestReliableStep(steps)).toBeCloseTo(0.1, 9);
+  });
+
+  it('takes the 10th-percentile observed step', () => {
+    // sorted 1..10: index floor(9 × 0.1) = 0 → 1; 1..20: index 1 → 2
+    expect(smallestReliableStep([10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).toBe(1);
+    expect(smallestReliableStep(Array.from({ length: 20 }, (_, i) => i + 1))).toBe(2);
+  });
+
+  it('throws without positive steps', () => {
+    expect(() => smallestReliableStep([])).toThrow(RangeError);
+    expect(() => smallestReliableStep([0, 0])).toThrow(RangeError);
+  });
+});
+
+describe('isQuantized', () => {
+  it('recognises a 1 ms grid', () => {
+    expect(isQuantized([100, 101, 105], 1)).toBe(true);
+    expect(isQuantized([100, 100.4, 105], 1)).toBe(false);
+    expect(isQuantized([12345.6, 12345.7], 0.1)).toBe(true);
+    expect(isQuantized([1, 2], 0)).toBe(false);
+  });
+});
+
+describe('measureTimestampResolution', () => {
+  it('finds a 1 ms floor on a 1 ms clock', () => {
+    const r = measureTimestampResolution({ clock: quantizedClock(0.3, 1), crossOriginIsolated: false });
+    expect(r.floorMs).toBe(1);
+    expect(r.clockStepMs).toBe(1);
+    expect(r.method).toBe('performance-now');
+    expect(r.steps).toBe(200);
+    expect(r.samples).toBeGreaterThan(r.steps);
+    expect(r.crossOriginIsolated).toBe(false);
+    expect(r.inputQuantumMs).toBeUndefined();
+  });
+
+  it('finds a 5 µs floor on a cross-origin isolated clock', () => {
+    const r = measureTimestampResolution({
+      clock: quantizedClock(0.002, 0.005),
+      crossOriginIsolated: true,
+      browser: 'Test 1.0',
+    });
+    expect(r.floorMs).toBeCloseTo(0.005, 9);
+    expect(r.crossOriginIsolated).toBe(true);
+    expect(r.browser).toBe('Test 1.0');
+  });
+
+  it('stops at the time budget', () => {
+    let t = 0;
+    const r = measureTimestampResolution({ clock: () => (t += 10), budgetMs: 50 });
+    expect(r.steps).toBe(5);
+    expect(r.floorMs).toBe(10);
+  });
+
+  it('throws when the clock never advances', () => {
+    expect(() => measureTimestampResolution({ clock: () => 42, maxReads: 1000 })).toThrow(RangeError);
+  });
+
+  it('raises the floor to the grid of quantized MIDI input timestamps', () => {
+    const events = [100, 101, 101, 103, 104, 106, 107, 108, 110, 111, 112];
+    const r = measureTimestampResolution({ clock: quantizedClock(0.002, 0.005), eventTimestamps: events });
+    expect(r.method).toBe('performance-now+midi-input');
+    expect(r.inputQuantumMs).toBe(1);
+    expect(r.eventSamples).toBe(events.length);
+    expect(r.floorMs).toBe(1);
+  });
+
+  it('keeps the clock floor when input timestamps are not on a grid', () => {
+    const events = [100.013, 100.351, 100.702, 101.04, 101.377, 101.716, 102.059];
+    const r = measureTimestampResolution({ clock: quantizedClock(0.002, 0.005), eventTimestamps: events });
+    expect(r.inputQuantumMs).toBeUndefined();
+    expect(r.floorMs).toBeCloseTo(0.005, 9);
+  });
+
+  it('ignores fuzz steps when replaying a recorded clock', () => {
+    const readings: number[] = [0];
+    for (let i = 1; i <= 300; i++) readings.push(readings[i - 1]! + (i % 100 === 0 ? 0.001 : 0.1));
+    const r = measureTimestampResolution({ clock: replay(readings), targetSteps: 300 });
+    expect(r.floorMs).toBeCloseTo(0.1, 9);
+  });
+
+  it('runs on the real performance.now()', () => {
+    const r = measureTimestampResolution();
+    expect(r.floorMs).toBeGreaterThan(0);
+    expect(r.floorMs).toBeLessThan(20);
+  });
+});
