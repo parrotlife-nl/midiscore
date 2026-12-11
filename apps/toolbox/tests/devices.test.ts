@@ -1,4 +1,5 @@
 /** Device awareness (proposal §9, §16 device checks) with the real resolved profiles from profiles/. */
+import { writeMidiFile } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import type { DeviceProfile, ProfileLoader } from '@miditools/core';
 import { ProfileCache, stepDevices } from '../src/devices';
@@ -8,7 +9,6 @@ import { deviceFindings } from '../src/ops/device';
 import { bindVariables, variables } from '../src/recipes/recipe';
 import { runBatch, runRecipe } from '../src/recipes/run';
 import { STARTERS } from '../src/recipes/starters';
-import { writeMidi } from '../src/smf/write';
 import type { MidiFileModel, NamedFile, OpContext, Recipe, Step, TEvent } from '../src/types';
 import { meter, named, note, tempo } from './helpers';
 import { byId, ctx } from './profiles';
@@ -16,7 +16,7 @@ import { byId, ctx } from './profiles';
 const conductor = (): TEvent[] => [named('Tempo'), tempo(0, 120), meter(0, 4, 4)];
 function file(tracks: TEvent[][], end = 1920): NamedFile {
   const sort = (evs: TEvent[]) => evs.map((e, i) => ({ e, i })).sort((a, b) => a.e.tick - b.e.tick || a.i - b.i).map((x) => x.e);
-  return { name: 'song', file: { format: 1, division: { ppq: 480 }, tracks: [conductor(), ...tracks].map((t) => ({ events: sort(t), end })) } };
+  return { name: 'song', file: { format: 1, division: { ppq: 480 }, tracks: [conductor(), ...tracks].map((t) => ({ events: sort(t), end })), chunks: [] } };
 }
 const track = (name: string, ch: number, list: [t: number, len: number, p: number][]) => [named(name), ...list.flatMap(([t, len, p]) => note(t, len, ch, p))];
 const pitches = (f: MidiFileModel, ti: number) => pairNotes(f).filter((n) => n.track === ti).sort((a, b) => a.start - b.start || a.pitch - b.pitch).map((n) => n.pitch);
@@ -191,7 +191,7 @@ describe('device recipes', () => {
       profile: (id) => (id === 'tr8s' ? Promise.resolve(byId('tr8s')) : Promise.reject(new Error(`Could not load ${id}.json (HTTP 404)`))),
     };
     const recipe = (device: string): Recipe => ({ app: 'miditools', kind: 'recipe', schemaVersion: 1, created: '2026-12-11T00:00:00Z', name: 'fit', steps: [{ op: 'fitToDevice', device }] });
-    const files = [{ name: 'a.mid', bytes: writeMidi(drums().file) }, { name: 'b.mid', bytes: writeMidi(drums().file) }];
+    const files = [{ name: 'a.mid', bytes: writeMidiFile(drums().file) }, { name: 'b.mid', bytes: writeMidiFile(drums().file) }];
 
     const cache = new ProfileCache(loader);
     await cache.ensure(stepDevices(recipe('tr8s').steps));
