@@ -133,7 +133,8 @@ describe('round trip', () => {
             expect(skipped, e).toEqual([]);
             n++;
           }
-    expect(n).toBeGreaterThan(50);
+    // Exact, so a fixture the walk misses (or a new one) shows up here; update it when fixtures are added.
+    expect(n).toBe(116);
   });
 });
 
@@ -215,6 +216,52 @@ describe('damaged files', () => {
     const { file, skipped } = readMidiFile(new Uint8Array([...header(0, 1, 480), ...chunk('MTrk', [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x00])]));
     expect(file.tracks[0].end).toBe(0x60);
     expect(skipped).toEqual(['Track 1 had no end marker; one was added.']);
+  });
+
+  test('a time value cut off in the middle is a cut-short track', () => {
+    // 0x81 0x80 announces more bytes of the delta time; the track ends before them.
+    const r = readMidiFile(new Uint8Array([...header(0, 1, 96), ...chunk('MTrk', [0x00, 0x90, 0x3c, 0x64, 0x81, 0x80])]));
+    expect(r.file.tracks[0].events).toHaveLength(1);
+    expect(r.skipped.join(' ')).toMatch(/Track 1 is cut short/);
+  });
+
+  test('a time value of five bytes is damage (the standard allows four)', () => {
+    const r = readMidiFile(new Uint8Array([...header(0, 1, 96), ...chunk('MTrk', [0x00, 0x90, 0x3c, 0x64, 0x81, 0x81, 0x81, 0x81, 0x00, 0x80, 0x3c, 0x00, ...EOT])]));
+    expect(r.file.tracks[0].events).toHaveLength(1);
+    expect(r.skipped.join(' ')).toMatch(/Track 1 has a broken time value/);
+  });
+
+  test('a four-byte time value is read in full', () => {
+    const r = readMidiFile(new Uint8Array([...header(0, 1, 96), ...chunk('MTrk', [0xff, 0xff, 0xff, 0x7f, 0x90, 0x3c, 0x64, ...EOT])]));
+    expect(r.skipped).toEqual([]);
+    expect(r.file.tracks[0].events[0].tick).toBe(0x0fffffff);
+  });
+
+  test('a track chunk that claims more bytes than the file has keeps its events', () => {
+    const body = [0x00, 0x90, 0x3c, 0x64, 0x10, 0x80, 0x3c, 0x00, ...EOT];
+    const bytes = [...header(0, 1, 96), ...ascii('MTrk'), ...u32(body.length + 100), ...body];
+    const r = readMidiFile(new Uint8Array(bytes));
+    expect(r.file.tracks[0].events).toHaveLength(2);
+    expect(r.file.tracks[0].end).toBe(0x10);
+  });
+
+  test('a track chunk shorter than its events is cut short there, and the next track is still found', () => {
+    const body = [0x00, 0x90, 0x3c, 0x64, 0x10, 0x80, 0x3c, 0x00, ...EOT];
+    const bytes = [...header(1, 2, 96), ...ascii('MTrk'), ...u32(6), ...body, ...chunk('MTrk', [0x00, 0x91, 0x40, 0x50, ...EOT])];
+    const r = readMidiFile(new Uint8Array(bytes));
+    expect(r.file.tracks[0].events).toHaveLength(1);
+    expect(r.file.tracks.at(-1)!.events[0].ev).toMatchObject({ type: 'noteOn', channel: 1, noteNumber: 0x40 });
+    expect(r.skipped.join(' ')).toMatch(/Track 1 is cut short/);
+  });
+
+  test('a header length other than 6 is reported', () => {
+    const track = chunk('MTrk', [0x00, 0x90, 0x3c, 0x64, ...EOT]);
+    const long = [...ascii('MThd'), ...u32(8), 0, 0, 0, 1, 0, 96, 0xaa, 0xbb, ...track];
+    const a = readMidiFile(new Uint8Array(long));
+    expect(a.skipped.join(' ')).toMatch(/2 extra bytes/);
+    expect(a.file.tracks[0].events).toHaveLength(1);
+    const short = [...ascii('MThd'), ...u32(4), 0, 0, 0, 1, 0, 96, ...track];
+    expect(readMidiFile(new Uint8Array(short)).skipped.join(' ')).toMatch(/says it is 4 bytes long/);
   });
 
   test('a file that is not MIDI is refused', () => {

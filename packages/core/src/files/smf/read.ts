@@ -190,6 +190,7 @@ export function readMidiFile(input: Uint8Array): ReadResult {
     format = 1;
   }
   if (hlen > 6) skipped.push(`The header has ${hlen - 6} extra bytes; they were ignored.`);
+  else if (hlen < 6) skipped.push(`The header says it is ${hlen} bytes long; a MIDI header is 6, and 6 were read.`);
   let division: Division;
   if (div & 0x8000) division = { fps: 256 - (div >> 8), ticksPerFrame: div & 0xff };
   else if (div === 0) {
