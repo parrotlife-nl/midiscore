@@ -1,0 +1,160 @@
+/**
+ * Fixture convention (Core spec §5.5) for every file under tests/fixtures/, plus Score's transcription checked
+ * against the expected values of the score cases.
+ */
+import { describe, expect, test } from 'vitest';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { env } from 'node:process';
+import { parseMidi } from 'midi-file';
+import { scoreCases } from './fixtures/build';
+import { file, run } from './helpers';
+import { chordText } from '../src/transcribe/chords';
+import type { TranscriptionSettings } from '../src/model/settings';
+
+const ROOT = decodeURIComponent(new URL('./fixtures', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
+const join = (...parts: string[]) => parts.join('/');
+/** Files in tests/fixtures/ that are not cases: helpers and docs. raw/ holds live logs that are not SMF cases. */
+const NOT_CASES = new Set(['build.ts', 'README.md', 'expected.schema.json']);
+const SKIP_DIRS = new Set(['raw']);
+
+function walk(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.isDirectory()) return SKIP_DIRS.has(e.name) && dir === ROOT ? [] : walk(join(dir, e.name));
+    return [join(dir, e.name).slice(ROOT.length + 1)];
+  });
+}
+
+const files = walk(ROOT).filter((f) => !NOT_CASES.has(f));
+const has = new Set(files);
+const isPerformance = (f: string) => f.endsWith('.take.mid') || f.endsWith('.expected.mid');
+const inputs = files.filter((f) => f.endsWith('.mid') && !isPerformance(f));
+const base = (f: string) => f.replace(/(\.take|\.expected)?\.mid$|\.expected\.json$/, '');
+
+type Schema = Record<string, unknown>;
+const schema = JSON.parse(readFileSync(join(ROOT, 'expected.schema.json'), 'utf8')) as Schema;
+
+/** Just the JSON Schema keywords expected.schema.json uses; an unknown keyword fails so the two can't drift apart. */
+function validate(v: unknown, s: Schema, path = '$'): string[] {
+  const KNOWN = ['$schema', '$id', '$defs', '$ref', 'title', 'description', 'type', 'required', 'properties', 'additionalProperties', 'minProperties', 'anyOf', 'not', 'pattern', 'minLength', 'minimum'];
+  const unknown = Object.keys(s).filter((k) => !KNOWN.includes(k));
+  if (unknown.length) return [`${path}: validator does not know ${unknown.join(', ')}`];
+  if (typeof s.$ref === 'string') return validate(v, (schema.$defs as Record<string, Schema>)[s.$ref.replace('#/$defs/', '')], path);
+  const errs: string[] = [];
+  const typeOf = (x: unknown) => (x === null ? 'null' : Array.isArray(x) ? 'array' : Number.isInteger(x) ? 'integer' : typeof x);
+  if (s.type) {
+    const types = ([] as string[]).concat(s.type as string | string[]);
+    const t = typeOf(v);
+    if (!types.includes(t) && !(t === 'integer' && types.includes('number'))) return [`${path}: expected ${types.join('|')}, got ${t}`];
+  }
+  if (typeof v === 'string') {
+    if (typeof s.minLength === 'number' && v.length < s.minLength) errs.push(`${path}: shorter than ${s.minLength}`);
+    if (typeof s.pattern === 'string' && !new RegExp(s.pattern).test(v)) errs.push(`${path}: does not match ${s.pattern}`);
+  }
+  if (typeof v === 'number' && typeof s.minimum === 'number' && v < s.minimum) errs.push(`${path}: below ${s.minimum}`);
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    for (const k of (s.required as string[] | undefined) ?? []) if (!(k in o)) errs.push(`${path}: missing ${k}`);
+    if (typeof s.minProperties === 'number' && Object.keys(o).length < s.minProperties) errs.push(`${path}: fewer than ${s.minProperties} properties`);
+    const props = (s.properties as Record<string, Schema> | undefined) ?? {};
+    for (const [k, x] of Object.entries(o)) {
+      if (props[k]) errs.push(...validate(x, props[k], `${path}.${k}`));
+      else if (s.additionalProperties === false) errs.push(`${path}: unexpected ${k}`);
+      else if (s.additionalProperties && typeof s.additionalProperties === 'object') errs.push(...validate(x, s.additionalProperties as Schema, `${path}.${k}`));
+    }
+  }
+  if (s.anyOf && !(s.anyOf as Schema[]).some((sub) => validate(v, sub, path).length === 0)) errs.push(`${path}: matches none of anyOf`);
+  if (s.not && validate(v, s.not as Schema, path).length === 0) errs.push(`${path}: matches a forbidden form`);
+  return errs;
+}
+
+const readExpected = (f: string) => JSON.parse(readFileSync(join(ROOT, f), 'utf8')) as { case: string; expect: Record<string, unknown> };
+
+describe('fixture convention (Core spec §5.5)', () => {
+  test('there are cases', () => expect(inputs.length).toBeGreaterThan(0));
+  test('only case files sit in tests/fixtures/', () => {
+    expect(files.filter((f) => !/\.(mid|expected\.json)$/.test(f))).toEqual([]);
+  });
+  test.each(inputs)('%s has an expected.json and parses as SMF', (f) => {
+    expect(has.has(`${base(f)}.expected.json`)).toBe(true);
+    const m = parseMidi(readFileSync(join(ROOT, f)));
+    expect(m.tracks.length).toBeGreaterThan(0);
+  });
+  test.each(files.filter(isPerformance))('%s has its input .mid and parses as SMF', (f) => {
+    expect(has.has(`${base(f)}.mid`)).toBe(true);
+    expect(parseMidi(readFileSync(join(ROOT, f))).tracks.length).toBeGreaterThan(0);
+  });
+  test.each(files.filter((f) => f.endsWith('.expected.json')))('%s validates and names its case', (f) => {
+    const doc = readExpected(f);
+    expect(validate(doc, schema)).toEqual([]);
+    expect(doc.case).toBe(base(f).split('/').pop());
+    expect(has.has(`${base(f)}.mid`)).toBe(true);
+  });
+  test('the validator rejects malformed documents', () => {
+    expect(validate({ case: 'x', description: 'd', source: 'generated', expect: { a: { value: 1 } } }, schema)).not.toEqual([]);
+    expect(validate({ case: 'x', description: 'd', source: 'generated', expect: { a: { min: 1, tolerance: 2 } } }, schema)).not.toEqual([]);
+    expect(validate({ case: 'X Y', description: 'd', source: 'generated', expect: { a: 1 } }, schema)).not.toEqual([]);
+    expect(validate({ case: 'x', description: 'd', source: 'generated', expect: {} }, schema)).not.toEqual([]);
+    expect(validate({ case: 'x', description: 'd', source: 'generated', expect: { a: { min: 1 }, b: { tonic: 'C' }, c: [1] } }, schema)).toEqual([]);
+  });
+});
+
+// Set FIXTURES_WRITE=1 to rewrite the score .mid files from tests/fixtures/build.ts after changing a builder.
+describe('score fixtures match their builders', () => {
+  test.each(Object.keys(scoreCases))('score/%s.mid', (name) => {
+    const bytes = scoreCases[name]();
+    const path = join(ROOT, 'score', `${name}.mid`);
+    if (env.FIXTURES_WRITE) writeFileSync(path, bytes);
+    expect(new Uint8Array(readFileSync(path))).toEqual(bytes);
+  });
+  test('every score .mid has a builder', () => {
+    expect(inputs.filter((f) => f.startsWith('score/')).map((f) => base(f).slice(6)).sort()).toEqual(Object.keys(scoreCases).sort());
+  });
+});
+
+const MAJOR_TONICS: Record<number, string> = { [-7]: 'Cb', [-6]: 'Gb', [-5]: 'Db', [-4]: 'Ab', [-3]: 'Eb', [-2]: 'Bb', [-1]: 'F', 0: 'C', 1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'B', 6: 'F#', 7: 'C#' };
+const MINOR_TONICS: Record<number, string> = { [-7]: 'Ab', [-6]: 'Eb', [-5]: 'Bb', [-4]: 'F', [-3]: 'C', [-2]: 'G', [-1]: 'D', 0: 'A', 1: 'E', 2: 'B', 3: 'F#', 4: 'C#', 5: 'G#', 6: 'D#', 7: 'A#' };
+
+function matches(want: unknown, got: unknown): boolean {
+  if (want && typeof want === 'object' && !Array.isArray(want)) {
+    const w = want as Record<string, number>;
+    if ('tolerance' in w) return typeof got === 'number' && Math.abs(got - w.value) <= w.tolerance;
+    if ('min' in w || 'max' in w) return typeof got === 'number' && got >= (w.min ?? -Infinity) && got <= (w.max ?? Infinity);
+  }
+  return JSON.stringify(want) === JSON.stringify(got);
+}
+
+describe('Score transcription against score/*.expected.json', () => {
+  const cases = files.filter((f) => f.startsWith('score/') && f.endsWith('.expected.json'));
+  test.each(cases)('%s', (f) => {
+    const doc = readExpected(f);
+    const bytes = new Uint8Array(readFileSync(join(ROOT, `${base(f)}.mid`)));
+    const raw = file(bytes);
+    // Same settings the app applies when a MIDI file is opened: meter and tempo from the file's start.
+    const patch: Partial<TranscriptionSettings> = {};
+    const m0 = raw.timing.meterMap?.find((m) => m.at === 0);
+    if (m0) patch.meter = m0.meter;
+    const t0 = raw.timing.tempoMap?.[0];
+    if (t0) patch.bpm = Math.round(t0.bpm * 10) / 10;
+    const { score } = run(raw, patch);
+    const m = score.measures[0];
+    const actual: Record<string, () => unknown> = {
+      tempo_bpm: () => m.tempo,
+      meter: () => `${m.meter.count}/${m.meter.unit}`,
+      bars: () => score.measures.length,
+      key: () => m.key && { tonic: (m.key.mode === 'minor' ? MINOR_TONICS : MAJOR_TONICS)[m.key.fifths], mode: m.key.mode },
+      notes_total: () => parseMidi(bytes).tracks.flat().filter((e) => e.type === 'noteOn' && e.velocity > 0).length,
+      // Straight is 50: the long note's share of a swung pair.
+      swing_pct: () => Math.round((score.meta.swing ?? 0.5) * 1000) / 10,
+      grid: () => m.grid,
+      clefs: () => score.parts.map((p) => p.staves[0].clefs[0].clef),
+      chords: () =>
+        score.harmony.map((h) => ({ bar: h.measure + 1, beat: 1 + (h.at.n / h.at.d) * score.measures[h.measure].meter.unit, symbol: chordText(h.symbol, 'standard') })),
+    };
+    const mismatches: string[] = [];
+    for (const [k, want] of Object.entries(doc.expect)) {
+      if (!actual[k]) mismatches.push(`${k}: Score has no reading for this key`);
+      else if (!matches(want, actual[k]())) mismatches.push(`${k}: want ${JSON.stringify(want)}, got ${JSON.stringify(actual[k]())}`);
+    }
+    expect(mismatches).toEqual([]);
+  });
+});

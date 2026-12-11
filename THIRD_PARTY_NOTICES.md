@@ -1,6 +1,6 @@
 # Third-party notices
 
-Midiscore itself is MIT licensed (see `LICENSE`). It ships the following
+Miditools itself is MIT licensed (see `LICENSE`). It ships the following
 third-party software to the browser.
 
 ## Verovio 6.4.1 — LGPL-3.0-only
@@ -9,7 +9,7 @@ Music engraving. <https://www.verovio.org> · source: <https://github.com/rism-d
 
 Verovio is served **unmodified, as separate files** (`vendor/verovio/verovio-module.mjs`
 and `vendor/verovio/verovio.mjs`, copied from the `verovio` npm package's `dist`
-folder) and loaded at runtime. It is not bundled into Midiscore's own code. To use
+folder) and loaded at runtime. It is not bundled into Miditools' own code. To use
 a different build of Verovio, replace those two files with your own build of the
 same interface; nothing else needs to change. The full LGPL-3.0 text is at
 <https://www.gnu.org/licenses/lgpl-3.0.txt> and in the Verovio source repository.

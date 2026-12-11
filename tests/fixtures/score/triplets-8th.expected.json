@@ -1,0 +1,14 @@
+{
+  "case": "triplets-8th",
+  "description": "One bar of 8th-note triplets at 100 BPM, played up to 6 ticks off the grid.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 100, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 1,
+    "notes_total": 12,
+    "grid": "8t",
+    "clefs": ["treble"]
+  },
+  "notes": "No key: five pitches cycling chromatically give no reliable key."
+}

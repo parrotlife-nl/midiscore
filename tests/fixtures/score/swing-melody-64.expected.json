@@ -1,0 +1,14 @@
+{
+  "case": "swing-melody-64",
+  "description": "A hand-played C major melody in 8ths with about 64% swing and up to 15 ticks of timing spread, 4 bars.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 120, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 4,
+    "key": { "tonic": "C", "mode": "major" },
+    "notes_total": 32,
+    "swing_pct": { "value": 64, "tolerance": 2 },
+    "clefs": ["treble"]
+  }
+}

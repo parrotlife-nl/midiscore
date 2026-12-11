@@ -1,4 +1,4 @@
-/** Midiscore application: state, transport, recording, transcription, score view, editing, export. */
+/** Score application: state, transport, recording, transcription, score view, editing, export. */
 import { MidiHub } from '../capture/midi';
 import { loadEngraver } from '../engrave/verovio-browser';
 import type { Engraver, Engraving } from '../engrave/engraver';
@@ -100,7 +100,7 @@ export class App {
   rec: Recording | null = null;
   countIn = true;
   /** Metronome: clicks along while recording and playing (the count-in always clicks). */
-  metronome = localStorage.getItem('midiscore.metronome') === '1';
+  metronome = localStorage.getItem('miditools.score.metronome') === '1';
   recordOnStart = true;
   startBar = 0;
   loop: { from: number; to: number } | null = null;
@@ -575,7 +575,7 @@ export class App {
 
   toggleMetronome() {
     this.metronome = !this.metronome;
-    localStorage.setItem('midiscore.metronome', this.metronome ? '1' : '0');
+    localStorage.setItem('miditools.score.metronome', this.metronome ? '1' : '0');
     if (this.player) this.player.metronome = this.metronome;
     if (this.metronome) this.ensureAudio();
     this.flash(this.metronome ? 'Metronome on: clicks while recording and playing.' : 'Metronome off.');
@@ -1489,12 +1489,12 @@ export class App {
   private renderAbout(root: HTMLElement) {
     root.append(
       h('div', { class: 'about' },
-        h('h2', {}, 'About Midiscore'),
+        h('h2', {}, 'About Miditools Score'),
         h('p', {}, 'Turns MIDI from sequencers, drum machines and keyboards into editable sheet music. Runs entirely in your browser; nothing is uploaded.'),
         h('p', { class: 'lbl' }, `Engraving: Verovio ${this.engraver?.version() ?? ''}`),
         h('h3', {}, 'Licences'),
         h('table', {},
-          h('tr', {}, h('td', {}, 'Midiscore'), h('td', {}, 'MIT')),
+          h('tr', {}, h('td', {}, 'Miditools'), h('td', {}, 'MIT')),
           h('tr', {}, h('td', {}, 'Verovio'), h('td', {}, 'LGPL-3.0. Loaded unmodified as a separate file. Source: ', h('a', { href: 'https://github.com/rism-digital/verovio', target: '_blank', rel: 'noopener' }, 'github.com/rism-digital/verovio'))),
           h('tr', {}, h('td', {}, 'jsPDF, svg2pdf.js, midi-file'), h('td', {}, 'MIT')),
         ),
@@ -1584,7 +1584,7 @@ export class App {
         } }, 'Try the demo sequencer'),
         h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open a MIDI file…'),
       ),
-      h('p', { class: 'lbl' }, 'You can also drop a .mid file or a Midiscore project anywhere on this page.'),
+      h('p', { class: 'lbl' }, 'You can also drop a .mid file or a Score project anywhere on this page.'),
     );
   }
 

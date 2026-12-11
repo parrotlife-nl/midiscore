@@ -1,0 +1,11 @@
+// The few Node APIs the tests use. @types/node is not installed because it would put Node globals in scope for src/,
+// which runs in the browser; module declarations add nothing global.
+declare module 'node:fs' {
+  export function readFileSync(path: string): Uint8Array;
+  export function readFileSync(path: string, encoding: 'utf8'): string;
+  export function writeFileSync(path: string, data: Uint8Array): void;
+  export function readdirSync(path: string, options: { withFileTypes: true }): { name: string; isDirectory(): boolean }[];
+}
+declare module 'node:process' {
+  export const env: Record<string, string | undefined>;
+}
