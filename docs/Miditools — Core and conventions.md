@@ -88,7 +88,7 @@ site/                start page
 - **Precision self-test** (implemented in `core`, shown in full in Timing), in two parts:
   - **Timestamp resolution** runs quietly the first time per browser and setup; the result, the **precision floor**, is shown by every live tool.
   - **Output scheduling jitter** needs a loopback cable, so it runs only in Timing (or when a loopback is present).
-- **Setup:** a named combination of ports, cables and interface, with browser, OS, precision floor, MIDI round-trip latency (measured in Timing), audio output latency (calibrated in Practice's tap test), and the **device assignments**: per device an alias, its profile, port, channel and a polyphony override (as in MIDAS's `config.yaml`).
+- **Setup:** a named combination of ports, cables and interface, with browser, OS, precision floor, MIDI round-trip latency (measured in Timing), audio output latency (calibrated in Practice's tap test), and the **device assignments**: per device an alias, its profile, port, channel and a polyphony override.
 - Practice may reuse Timing's MIDI-side figures; audio output latency always comes from Practice's tap test, because Timing measures no audio.
 - **Names:** channel names for a session ("Bass") live in the tool's project; voice display names belong to the device profile and are changed in Profiles.
 
