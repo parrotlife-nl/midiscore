@@ -14,9 +14,12 @@ const PAGES: Record<string, string> = {
   'site/index.html': 'index.html',
   'site/404.html': '404.html',
   'apps/score/index.html': 'score/index.html',
+  'spike/index.html': 'spike/index.html',
+  'spike/isolated/index.html': 'spike/isolated/index.html',
 };
 /** Entry (and chunk) name per page: the public folder, 'site' for the root. */
-const entryName = (url: string) => url.replace(/\/?index\.html$|\.html$/, '') || 'site';
+const entryName = (url: string) => url.replace(/\/?index\.html$|\.html$/, '').replace(/\//g, '-') || 'site';
+const moved = Object.entries(PAGES).filter(([src, url]) => src !== url);
 
 // Dev only: public path → source HTML, plus /score → /score/ like Cloudflare's trailing-slash handling.
 const routes = new Map<string, string>();
@@ -46,13 +49,33 @@ const pages: Plugin = {
   },
   writeBundle(options) {
     const out = options.dir ?? here('./dist');
-    for (const [src, url] of Object.entries(PAGES)) {
+    for (const [src, url] of moved) {
       const from = `${out}/${src}`;
       if (!existsSync(from)) continue;
       mkdirSync(dirname(`${out}/${url}`), { recursive: true });
       renameSync(from, `${out}/${url}`);
     }
-    for (const dir of new Set(Object.keys(PAGES).map((s) => s.split('/')[0]))) rmSync(`${out}/${dir}`, { recursive: true, force: true });
+    // The source folders (site/, apps/) are now empty in dist; public URLs never start with them.
+    for (const dir of new Set(moved.map(([src]) => src.split('/')[0]))) rmSync(`${out}/${dir}`, { recursive: true, force: true });
+  },
+};
+
+// Production gets these headers from public/_headers; this mirrors them for dev and preview.
+const isolateSpike: Connect.NextHandleFunction = (req, res, next) => {
+  if (req.url?.startsWith('/spike/isolated')) {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  }
+  next();
+};
+
+const spikeIsolation: Plugin = {
+  name: 'spike-isolation',
+  configureServer(server) {
+    server.middlewares.use(isolateSpike);
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use(isolateSpike);
   },
 };
 
@@ -62,7 +85,7 @@ export default defineConfig({
   // Absolute base: pages sit at different depths (/ and /score/) and share one assets folder.
   base: '/',
   appType: 'mpa',
-  plugins: [pages],
+  plugins: [pages, spikeIsolation],
   resolve: { alias: [alias('core'), alias('notation'), alias('ui')] },
   build: {
     target: 'es2022',

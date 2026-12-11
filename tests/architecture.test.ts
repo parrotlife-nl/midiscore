@@ -3,7 +3,7 @@
  * - core imports nothing else in the repository; notation and ui may import core only (not each other);
  * - apps import packages, never another app; nothing imports from an app or the start page;
  * - across areas, code imports a package by its bare name (`@miditools/core`), never a file inside it
- *   (`@miditools/core/...` or a relative path into another area). Tests may also use the shared helpers in tests/.
+ *   (`@miditools/core/...` or a relative path into another package, app or the start page); only tests use tests/.
  */
 import { describe, expect, test } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ function areaOf(path: string): string {
   return top;
 }
 
-const isTestFile = (path: string) => /(^|\/)tests\//.test(path);
+const isTestFile = (path: string) => /(^|\/)(tests|e2e)\//.test(path);
 
 function resolve(from: string, spec: string): string {
   const parts = from.split('/').slice(0, -1);
@@ -45,7 +45,8 @@ function violations(from: string, spec: string): string[] {
   } else if (spec.startsWith('.')) {
     const path = resolve(from, spec);
     const dst = areaOf(path);
-    if (dst !== src && !(dst === 'tests' && isTestFile(from))) out.push(`relative import into ${dst} (${spec}): use its package name`);
+    if (dst !== src && (PACKAGES.includes(dst) || dst.startsWith('app:') || dst === 'site')) out.push(`relative import into ${dst} (${spec}): use its package name`);
+    if (dst !== src && dst === 'tests' && !isTestFile(from)) out.push(`only tests may import from tests/ (${spec})`);
     target = dst;
   } else return out; // npm dependency or node: builtin
   if (target === src) return out;
@@ -74,7 +75,7 @@ function importsOf(path: string): string[] {
 
 describe('dependency rules (Core spec §3)', () => {
   const dirs = readdirSync(ROOT, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && ['packages', 'apps', 'site', 'tests', 'spike'].includes(e.name))
+    .filter((e) => e.isDirectory() && ['packages', 'apps', 'site', 'tests', 'e2e', 'spike'].includes(e.name))
     .map((e) => e.name);
   const files = dirs.flatMap((d) => listTs(d));
 

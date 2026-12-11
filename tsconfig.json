@@ -19,5 +19,5 @@
       "@miditools/ui": ["./packages/ui/src/index.ts"]
     }
   },
-  "include": ["packages", "apps", "site", "tests"]
+  "include": ["packages", "apps", "site", "spike", "tests"]
 }

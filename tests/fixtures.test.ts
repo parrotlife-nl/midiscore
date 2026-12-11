@@ -13,18 +13,18 @@ import type { TranscriptionSettings } from '@miditools/notation';
 
 const ROOT = decodeURIComponent(new URL('./fixtures', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
 const join = (...parts: string[]) => parts.join('/');
-/** Files in tests/fixtures/ that are not cases: helpers and docs. raw/ holds live logs that are not SMF cases. */
+/** Files in tests/fixtures/ that are not cases: helpers and docs. raw/ (top level only) holds live logs, which are JSON but not SMF cases. */
 const NOT_CASES = new Set(['build.ts', 'README.md', 'expected.schema.json']);
-const SKIP_DIRS = new Set(['raw']);
 
 function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    if (e.isDirectory()) return SKIP_DIRS.has(e.name) && dir === ROOT ? [] : walk(join(dir, e.name));
-    return [join(dir, e.name).slice(ROOT.length + 1)];
-  });
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name).slice(ROOT.length + 1)],
+  );
 }
 
-const files = walk(ROOT).filter((f) => !NOT_CASES.has(f));
+const all = walk(ROOT).filter((f) => !NOT_CASES.has(f));
+const rawLogs = all.filter((f) => f.startsWith('raw/'));
+const files = all.filter((f) => !f.startsWith('raw/'));
 const has = new Set(files);
 const isPerformance = (f: string) => f.endsWith('.take.mid') || f.endsWith('.expected.mid');
 const inputs = files.filter((f) => f.endsWith('.mid') && !isPerformance(f));
@@ -83,9 +83,18 @@ describe('fixture convention (Core spec §5.5)', () => {
     expect(has.has(`${base(f)}.mid`)).toBe(true);
     expect(parseMidi(readFileSync(join(ROOT, f))).tracks.length).toBeGreaterThan(0);
   });
+  test.each(rawLogs)('%s is a JSON live log', (f) => {
+    expect(f).toMatch(/^raw\/[^/]+\.json$/);
+    expect(() => JSON.parse(readFileSync(join(ROOT, f), 'utf8'))).not.toThrow();
+  });
   test.each(files.filter((f) => f.endsWith('.expected.json')))('%s validates and names its case', (f) => {
     const doc = readExpected(f);
     expect(validate(doc, schema)).toEqual([]);
+    // JSON Schema can't compare two properties; an empty range would make the case unpassable.
+    for (const [k, v] of Object.entries(doc.expect)) {
+      const r = v as { min?: unknown; max?: unknown };
+      if (typeof r?.min === 'number' && typeof r?.max === 'number') expect(r.min, `${k}: min > max`).toBeLessThanOrEqual(r.max);
+    }
     expect(doc.case).toBe(base(f).split('/').pop());
     expect(has.has(`${base(f)}.mid`)).toBe(true);
   });
@@ -120,7 +129,14 @@ function matches(want: unknown, got: unknown): boolean {
     if ('tolerance' in w) return typeof got === 'number' && Math.abs(got - w.value) <= w.tolerance;
     if ('min' in w || 'max' in w) return typeof got === 'number' && got >= (w.min ?? -Infinity) && got <= (w.max ?? Infinity);
   }
-  return JSON.stringify(want) === JSON.stringify(got);
+  return canonical(want) === canonical(got);
+}
+
+/** Key order is not meaningful in expected values ({tonic, mode} equals {mode, tonic}). */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
 }
 
 describe('Score transcription against score/*.expected.json', () => {
