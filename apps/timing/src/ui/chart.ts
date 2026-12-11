@@ -1,6 +1,7 @@
 /**
- * Canvas charts (Timing §9): offset over time with a rolling median, and a histogram with a log count axis.
- * Colours come from the design tokens; 30 minutes of clock (about 86,000 points) draws in one pass.
+ * Canvas charts (Timing §9): offset over time with a rolling median, a histogram with a log count axis, and
+ * overlaid cumulative distributions for compare. Colours come from the design tokens; 30 minutes of clock (about
+ * 86,000 points) draws in one pass. Without a 2D context (jsdom, a refused canvas) nothing is drawn.
  */
 import { h } from '@miditools/ui';
 
@@ -73,6 +74,28 @@ const fmtTick = (v: number, step: number) => {
   return v.toFixed(d);
 };
 
+/** One line of a CDF chart: sorted values, told apart by dash pattern and a letter label, never by colour alone. */
+export interface CdfSeries {
+  label: string;
+  /** Sorted ascending. */
+  sorted: readonly number[];
+  dash: readonly number[];
+}
+
+/** Dash patterns for up to four compared runs: solid, dashed, dotted, dash-dot. */
+export const DASHES: readonly (readonly number[])[] = [[], [7, 4], [2, 3], [9, 3, 2, 3]];
+
+/** At most `n` points of the CDF of sorted values: [value, fraction at or below]. */
+export function cdfPoints(sorted: readonly number[], n = 400): [number, number][] {
+  const len = sorted.length;
+  if (len === 0) return [];
+  const step = Math.max(1, Math.floor(len / n));
+  const out: [number, number][] = [];
+  for (let i = 0; i < len; i += step) out.push([sorted[i]!, (i + 1) / len]);
+  if (out[out.length - 1]![1] !== 1) out.push([sorted[len - 1]!, 1]);
+  return out;
+}
+
 export class Chart {
   readonly canvas: HTMLCanvasElement;
 
@@ -110,6 +133,69 @@ export class Chart {
 
     if (spec.kind === 'offset') this.drawOffset(g, spec, { pad, w, ht, colText, colDim, colLine });
     else this.drawHistogram(g, spec, { pad, w, ht, colText, colDim, colLine });
+  }
+
+  /** Overlaid CDFs: x is the measured value (ms), y the share of samples at or below it. */
+  drawCdf(series: readonly CdfSeries[], xLabel: string): void {
+    const c = this.canvas;
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = c.clientWidth || 600;
+    const cssH = this.height;
+    const g = c.getContext('2d');
+    if (!g) return;
+    if (c.width !== Math.round(cssW * dpr) || c.height !== Math.round(cssH * dpr)) {
+      c.width = Math.round(cssW * dpr);
+      c.height = Math.round(cssH * dpr);
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cssW, cssH);
+    g.font = `12px ${token('--font-num') || 'monospace'}`;
+    const colText = token('--text');
+    const colDim = token('--text-dim');
+    const colLine = token('--line');
+    const pad = { l: 56, r: 28, t: 12, b: 36 };
+    const a: Area = { pad, w: cssW - pad.l - pad.r, ht: cssH - pad.t - pad.b, colText, colDim, colLine };
+    const lines = series.filter((s) => s.sorted.length > 0);
+    if (lines.length === 0) {
+      g.fillStyle = colDim;
+      g.fillText('No samples to compare.', pad.l, pad.t + a.ht / 2);
+      return;
+    }
+    let x0 = Math.min(...lines.map((s) => s.sorted[0]!));
+    let x1 = Math.max(...lines.map((s) => s.sorted[s.sorted.length - 1]!));
+    if (x1 === x0) { x0 -= 1; x1 += 1; }
+    const X = (v: number) => a.pad.l + ((v - x0) / (x1 - x0)) * a.w;
+    const Y = (f: number) => a.pad.t + (1 - f) * a.ht;
+    this.grid(g, a, 0.25, 0, 1, Y, (v) => `${Math.round(v * 100)}%`);
+    const sx = niceStep(x1 - x0, 6);
+    g.fillStyle = colDim;
+    g.textAlign = 'center';
+    for (let v = Math.ceil(x0 / sx) * sx; v <= x1; v += sx) g.fillText(fmtTick(v, sx), X(v), a.pad.t + a.ht + 16);
+    g.fillText(xLabel, a.pad.l + a.w / 2, a.pad.t + a.ht + 31);
+    this.yTitle(g, a, 'share of samples');
+
+    g.strokeStyle = colText;
+    g.fillStyle = colText;
+    g.lineWidth = 2;
+    for (const s of lines) {
+      const pts = cdfPoints(s.sorted);
+      g.setLineDash(s.dash as number[]);
+      g.beginPath();
+      // A CDF is a staircase: draw it as steps so a coarse grid of values shows as one.
+      pts.forEach(([v, f], i) => {
+        if (i === 0) g.moveTo(X(v), Y(0));
+        else g.lineTo(X(v), Y(pts[i - 1]![1]));
+        g.lineTo(X(v), Y(f));
+      });
+      g.lineTo(a.pad.l + a.w, Y(1));
+      g.stroke();
+      // The letter sits where the line crosses the median, right of it.
+      const mid = s.sorted[Math.floor((s.sorted.length - 1) / 2)]!;
+      g.setLineDash([]);
+      g.textAlign = 'left';
+      g.fillText(s.label, X(mid) + 6, Y(0.5) + 4 + lines.indexOf(s) * 14);
+    }
+    g.setLineDash([]);
   }
 
   private drawOffset(g: CanvasRenderingContext2D, spec: ChartSpec, a: Area): void {
