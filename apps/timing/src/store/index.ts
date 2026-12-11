@@ -1,15 +1,14 @@
 /**
- * Local storage of setups and runs (Timing §11), through core's IndexedDB key-value store. Every record carries a
+ * Local storage of setups and runs (Timing §11), in Timing's namespace of the site's shared storage (Core spec §4.7). Every record carries a
  * schemaVersion; a record of another version is refused with StoreVersionError, never migrated.
  *
  * Keys: 'setups' (all setups), 'current' (id of the current setup), 'runs:<setupId>' (a short index of the runs
  * of a setup, enough for "last verdict"), 'run:<runId>' (the full run with its raw samples).
  */
-import { storeGet, storePut, type Verdict } from '@miditools/core';
+import { storeDelete, storeGet, storePut, type StorageNamespace, type Verdict } from '@miditools/core';
 import type { Run, Setup, TestId } from '../types';
 
-export const DB = 'miditools-timing';
-const STORE = 'kv';
+const NS: StorageNamespace = 'timing';
 export const SCHEMA_VERSION = 1;
 
 export class StoreVersionError extends Error {
@@ -35,7 +34,7 @@ interface Versioned<T> {
 }
 
 async function read<T>(key: string, what: string): Promise<T | undefined> {
-  const text = await storeGet(DB, STORE, key);
+  const text = await storeGet(NS, key);
   if (text === undefined) return undefined;
   const rec = JSON.parse(text) as Versioned<T>;
   if (rec.schemaVersion !== SCHEMA_VERSION) throw new StoreVersionError(what, rec.schemaVersion);
@@ -44,7 +43,7 @@ async function read<T>(key: string, what: string): Promise<T | undefined> {
 
 function write<T>(key: string, data: T): Promise<void> {
   const rec: Versioned<T> = { schemaVersion: SCHEMA_VERSION, data };
-  return storePut(DB, STORE, key, JSON.stringify(rec));
+  return storePut(NS, key, JSON.stringify(rec));
 }
 
 export const loadSetups = async (): Promise<Setup[]> => (await read<Setup[]>('setups', 'setups')) ?? [];
@@ -76,43 +75,21 @@ export function lastPerTest(index: readonly RunSummary[]): Partial<Record<TestId
   return out;
 }
 
-/**
- * Removes a key. Core's storage has no delete yet; this local version opens the same database and store until it
- * lands there (Core spec §3).
- */
-function remove(key: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onerror = () => reject(r.error);
-    r.onsuccess = () => {
-      const conn = r.result;
-      const tx = conn.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).delete(key);
-      tx.oncomplete = () => {
-        conn.close();
-        resolve();
-      };
-      tx.onerror = () => reject(tx.error);
-    };
-  });
-}
-
 /** Deletes runs of one setup; returns the setup's new index. */
 export async function deleteRuns(setupId: string, ids: readonly string[]): Promise<RunSummary[]> {
   const gone = new Set(ids);
-  for (const id of gone) await remove(`run:${id}`);
+  for (const id of gone) await storeDelete(NS, `run:${id}`);
   const index = (await loadRunIndex(setupId)).filter((r) => !gone.has(r.id));
   await write(`runs:${setupId}`, index);
   return index;
 }
 
 /** Whether a run is stored already (an import of a run that is here is skipped). */
-export const hasRun = async (id: string): Promise<boolean> => (await storeGet(DB, STORE, `run:${id}`)) !== undefined;
+export const hasRun = async (id: string): Promise<boolean> => (await storeGet(NS, `run:${id}`)) !== undefined;
 
 /** Size of Timing's records in bytes (stored as JSON text): setups, indexes and runs. */
 export async function recordBytes(setupIds: readonly string[]): Promise<number> {
-  const size = async (key: string) => new Blob([(await storeGet(DB, STORE, key)) ?? '']).size;
+  const size = async (key: string) => new Blob([(await storeGet(NS, key)) ?? '']).size;
   let total = (await size('setups')) + (await size('current'));
   for (const sid of setupIds) {
     total += await size(`runs:${sid}`);

@@ -112,3 +112,23 @@ message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` /
 **Vocabulary** (`vocabulary()`, bundled): `vocabularyMode('dorian')` (intervals, MusicXML name; `harmonic_minor`
 exports as `minor`), `modePitchClasses`, `parseNumeral('vii7b5')`, `parseChordSymbol('Am7')`, `swingPreset(58)`,
 `gmNoteOfVoice('kick')`, `voiceOfGmNote(42)`, `isVocabularyVoice(id)`.
+
+## Storage (`src/storage/`)
+
+One IndexedDB database for the whole site, `miditools` (`STORAGE_DB`), with one namespace per tool (Core spec §4.7):
+`StorageNamespace` is `'score' | 'analyzer' | 'practice' | 'timing' | 'librarian' | 'toolbox' | 'profiles' | 'shelf'`.
+
+```ts
+await storePut('timing', 'setups', json);   // string values (JSON text)
+await storeGet('timing', 'setups');         // string | undefined
+await storeDelete('timing', 'run:42');      // absent keys are fine
+await storeKeys('timing');                  // this namespace's keys, sorted
+```
+
+- All records share one object store under the array key `[namespace, key]`: a new tool needs no database upgrade,
+  and a namespace is one key range (listing, deleting, measuring its space).
+- Every call rejects when storage is unavailable (some private windows); callers decide whether to show a notice.
+- Each caller puts a `schemaVersion` in its records and refuses another version with a notice. Nothing is migrated,
+  and databases from before the shared one are not read.
+- `download(data, name, type)` and `safeName(title)` save a file from the browser.
+- Tests run against `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.

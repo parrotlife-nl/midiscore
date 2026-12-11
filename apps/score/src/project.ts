@@ -25,12 +25,9 @@ export function parseProject(json: string): Project {
   return p;
 }
 
-const DB = 'midiscore';
-const STORE = 'autosave';
-
 export async function autosave(p: Project): Promise<void> {
   try {
-    await storePut(DB, STORE, 'current', JSON.stringify(p));
+    await storePut('score', 'current', JSON.stringify(p));
   } catch {
     /* storage unavailable (private mode): ignore */
   }
@@ -38,7 +35,7 @@ export async function autosave(p: Project): Promise<void> {
 
 export async function loadAutosave(): Promise<Project | null> {
   try {
-    const json = await storeGet(DB, STORE, 'current');
+    const json = await storeGet('score', 'current');
     return json ? parseProject(json) : null;
   } catch {
     return null;
