@@ -124,11 +124,6 @@ describe('dependency rules (Core spec §3)', () => {
  */
 const WEB_MIDI = /\b(requestMIDIAccess|MIDIAccess|MIDIInput|MIDIOutput|MIDIPort|MIDIMessageEvent|MIDIConnectionEvent|onmidimessage)\b|name: *['"]midi['"]/;
 const MIDI_HOME = 'packages/core/src/midi/';
-/**
- * Temporary: Timing's local stand-ins from before core had ports (Core spec §3). Timing removes this entry when it
- * moves to core's MidiHub after F3b (#38).
- */
-const TEMPORARY_EXEMPT = ['apps/timing/src/app.ts', 'apps/timing/src/sim/webmidi.ts'];
 /** Code without comments: a comment may mention the API (as in "MIDIMessageEvent timeStamp"). */
 const code = (path: string) => readFileSync(`${ROOT}/${path}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
@@ -139,7 +134,7 @@ describe('Web MIDI stays inside core (Core spec §4.1)', () => {
     .filter((f) => f !== 'tests/architecture.test.ts');
 
   test('only packages/core/src/midi/ names the Web MIDI API', () => {
-    const offenders = files.filter((f) => !f.startsWith(MIDI_HOME) && !TEMPORARY_EXEMPT.includes(f) && WEB_MIDI.test(code(f)));
+    const offenders = files.filter((f) => !f.startsWith(MIDI_HOME) && WEB_MIDI.test(code(f)));
     expect(offenders).toEqual([]);
   });
 

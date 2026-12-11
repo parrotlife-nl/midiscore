@@ -3,6 +3,8 @@
  * stop() that ends early and still analyses what was collected. Everything is timed with ctx.clock, so a run behaves
  * the same on a VirtualClock (tests), an AcceleratedClock (simulated ports in the UI) and real time.
  */
+import { performanceClock, Scheduler, type MidiClock, type TimerClock } from '@miditools/core';
+import { AcceleratedClock, clockTicks } from '../sim/accelerated';
 import type { Length, TestId } from '../types';
 import type { Progress, RunContext, RunHandle, RunOutcome } from './api';
 
@@ -97,4 +99,25 @@ export const isNoteOn = (d: Uint8Array) => (d[0]! & 0xf0) === 0x90 && (d[2] ?? 0
 
 export function byLength(length: Length, quick: number, normal: number, long: number): number {
   return length === 'quick' ? quick : length === 'long' ? long : normal;
+}
+
+/**
+ * Core's scheduler on the run's clock: the default worker ticks on real time, otherwise ticks on the run clock itself
+ * (virtual in tests, accelerated for simulated ports in the UI). On an accelerated clock the look-ahead and refill
+ * interval are scaled by its speed, so they stay 200 ms and 25 ms of real time: a browser timer that fires a few ms
+ * late is then still well inside the look-ahead, and simulated messages keep their scheduled times.
+ */
+export function runScheduler(clock: TimerClock): Scheduler {
+  if (clock === performanceClock) return new Scheduler();
+  const k = clock instanceof AcceleratedClock ? clock.speed : 1;
+  return new Scheduler({ clock, ticks: clockTicks(clock), lookAheadMs: 200 * k, intervalMs: 25 * k });
+}
+
+/**
+ * End a run's output at `t`: MIDI Stop at `t`, then nothing more. The scheduler clears the ports of what it handed
+ * over early; a port that cannot clear (Chrome) still sends up to the look-ahead of pulses after Stop.
+ */
+export function endClock(scheduler: Scheduler | null, midiClock: MidiClock | null, t: number) {
+  midiClock?.stop(t);
+  scheduler?.stop(t);
 }
