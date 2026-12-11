@@ -6,7 +6,7 @@
 import { pairNotes, trackEnd, type Note } from './notes';
 import { runStep } from './ops';
 import { Editor, plural } from './ops/util';
-import type { EventData, MidiFileModel, NamedFile, OpResult, Step } from './types';
+import type { EventData, MidiFileModel, NamedFile, OpContext, OpResult, Step } from './types';
 
 /** [track index, event index] of a note-on or another event. */
 export type Ref = [track: number, index: number];
@@ -250,6 +250,6 @@ export function runEditStep(inputs: NamedFile[], step: EditStep): OpResult {
 }
 
 /** Runs any history step: an operation, or a hand edit. */
-export function runAnyStep(inputs: NamedFile[], step: Step): OpResult {
-  return isEditStep(step) ? runEditStep(inputs, step) : runStep(inputs, step);
+export function runAnyStep(inputs: NamedFile[], step: Step, ctx?: OpContext): OpResult {
+  return isEditStep(step) ? runEditStep(inputs, step) : runStep(inputs, step, ctx);
 }

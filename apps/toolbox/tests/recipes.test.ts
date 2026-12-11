@@ -27,7 +27,7 @@ describe('recipe files', () => {
   });
 
   test('unknown operations and bad options are refused with the step and the reason', () => {
-    expect(() => parseRecipe(json(recipe([{ op: 'fixStuckNotes' }, { op: 'mapToDevice' }])))).toThrow(/^Step 2: the operation “mapToDevice” is unknown/);
+    expect(() => parseRecipe(json(recipe([{ op: 'fixStuckNotes' }, { op: 'mapToMoon' }])))).toThrow(/^Step 2: the operation “mapToMoon” is unknown/);
     expect(() => parseRecipe(json(recipe([{ op: 'transpose', semitones: 99 }])))).toThrow(/^Step 1 \(Transpose\): .*between -48 and 48/);
     expect(() => parseRecipe(json(recipe([{ op: 'transpose', octaves: 1 }])))).toThrow(/^Step 1 \(Transpose\): Transpose has no option “octaves”/);
     expect(() => parseRecipe(json(recipe([{ op: 'quantize', when: { channel: 17 } }])))).toThrow(/^Step 1 \(Quantize\): .*channel must be 1–16/);
@@ -75,7 +75,7 @@ describe('starters', () => {
   test('all validate and run on the sample', () => {
     for (const s of STARTERS) {
       expect(() => parseRecipe(serializeRecipe(s))).not.toThrow();
-      const bound = bindVariables(s, Object.fromEntries(variables(s).map((v) => [`${v.step}.${v.key}`, 3])));
+      const bound = bindVariables(s, Object.fromEntries(variables(s).map((v) => [`${v.step}.${v.key}`, v.spec.type === 'device' ? 'gm' : 3])));
       const r = runRecipe(sampleFile(), bound);
       expect(r.error, s.name).toBeUndefined();
       expect(r.outputs.length, s.name).toBeGreaterThan(0);

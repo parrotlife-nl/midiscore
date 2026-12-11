@@ -109,7 +109,7 @@ describe('every operation', () => {
     const inputs = [sampleFile(), { ...sampleFile(), name: 'other' }];
     const before = structuredClone(inputs);
     // Values that make every operation do something, so purity is checked on real work.
-    const busy = { semitones: 3, percent: 90, strength: 80, from: 1, to: 1, amount: 1, bars: 1, map: '36=35, 38=40', order: '1, 3, 2', names: '2=Bass', mode: op.id === 'renameTracks' ? 'list' : op.defaults.mode };
+    const busy = { semitones: 3, percent: 90, strength: 80, from: 1, to: 1, amount: 1, bars: 1, map: '36=35, 38=40', order: '1, 3, 2', names: '2=Bass', mode: op.id === 'renameTracks' ? 'list' : op.defaults.mode, ...(op.options.some((o) => o.type === 'device') ? { from: 'gm' } : {}) };
     const r = op.apply(op.multiInput ? inputs : [inputs[0]], { ...op.defaults, ...busy });
     expect(inputs).toEqual(before);
     expect(r.outputs.length).toBeGreaterThan(0);

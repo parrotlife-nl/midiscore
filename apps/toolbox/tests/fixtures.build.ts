@@ -361,6 +361,22 @@ export const toolboxCases: Record<string, ToolboxCase> = {
     input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes(drums, 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] }),
     expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 35], [480, 60, 38], [960, 60, 35]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] })],
   },
+  // Device cases: expected notes written from the profiles (TR-8S default note map: 36 bass drum, 38 snare, 42 closed
+  // hi-hat, 46 open hi-hat; no tambourine. TB-3: True Voice range 12–84, monophonic).
+  'map-to-device-tr8s': {
+    description: 'General MIDI drums to the TR-8S: shared sounds keep their notes, the electric snare (40) goes to the snare by the table change, the tambourine (54) has no TR-8S sound and stays, warned; the bass is not a drum track.',
+    step: { op: 'mapToDevice', device: 'tr8s', from: 'gm', overrides: '40=38' },
+    input: () => smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 42], [480, 60, 40], [720, 60, 46], [960, 60, 54]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Drums'), ...notes([[0, 60, 36], [240, 60, 42], [480, 60, 38], [720, 60, 46], [960, 60, 54]], 9)], [name('Bass'), ...notes([[0, 240, 40]], 0)]] })],
+    expect: { warnings: ['No sound on the TR-8S for 54 Tambourine: left as it was.'] },
+  },
+  'fit-to-device-tb3': {
+    description: 'Fit a bass line to the TB-3: 100 folds down to 76 and 5 up to 17 (range 12–84), the chord at beat 2 keeps its top note 55; the drum track is not sent to the TB-3; no sequencer data, so timing stays.',
+    step: { op: 'fitToDevice', device: 'tb3', only: 'all' },
+    input: () => smf({ tracks: [conductor(), [name('Bass'), ...notes([[0, 240, 100], [480, 240, 48], [480, 240, 52], [480, 240, 55], [960, 240, 5], [1440, 240, 40]], 0)], [name('Drums'), ...notes(drums, 9)]] }),
+    expected: () => [smf({ tracks: [conductor(), [name('Bass'), ...notes([[0, 240, 76], [480, 240, 55], [960, 240, 17], [1440, 240, 40]], 0)], [name('Drums'), ...notes(drums, 9)]] })],
+    expect: { warnings: ['No sequencer data for this device: step grid and pattern length were left as they are.'] },
+  },
 };
 
 /** A mod-wheel sweep every 10 ticks: up to 120 at step 15, back down to 0 at step 30. */
