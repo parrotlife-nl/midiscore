@@ -93,7 +93,7 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .lib-row select { flex: 1; min-width: 0; }
 .lib-name { flex: 1; min-width: 0; background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
 .lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
-.lib-item { width: 100%; text-align: left; background: var(--frame-0); border: 1px solid var(--line); padding: var(--s2); cursor: grab; display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s2); touch-action: none; user-select: none; }
+.lib-item { width: 100%; text-align: left; background: var(--frame-0); border: 1px solid var(--line); padding: var(--s2); cursor: grab; display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s2); touch-action: pan-y; user-select: none; }
 .lib-item:hover { border-color: var(--text-dim); }
 .lib-title { font-weight: 600; }
 .lib-size { font-size: var(--fs-label); color: var(--text-dim); }

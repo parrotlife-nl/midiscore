@@ -117,7 +117,8 @@ export function arrange(cards: CardPlacement[], moved?: { id: string; down: bool
   });
   const placed: CardPlacement[] = [];
   for (const c of order) {
-    const p = { ...c, views: { ...c.views } };
+    // Floating up moves one row per step, so start no lower than the bottom of the stack (a stored y can be huge).
+    const p = { ...c, views: { ...c.views }, y: Math.min(c.y, Math.max(0, ...placed.map((q) => q.y + q.h))) };
     for (let hit = placed.filter((q) => collides(p, q)); hit.length; hit = placed.filter((q) => collides(p, q))) p.y = Math.max(...hit.map((q) => q.y + q.h));
     while (p.y > 0 && !placed.some((q) => collides({ ...p, y: p.y - 1 }, q))) p.y--;
     placed.push(p);

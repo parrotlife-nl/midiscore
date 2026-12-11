@@ -77,3 +77,64 @@ export async function loadDashboard(kv: KeyValue = browserStore, cat: Catalog = 
 }
 
 export const saveDashboard = (state: DashboardState, kv: KeyValue = browserStore): Promise<void> => kv.put(KEY, serialiseDashboard(state));
+
+/** Writes the dashboard one write at a time; changes that arrive meanwhile collapse into one write of the latest. */
+export class DashboardSaver {
+  private next: DashboardState | null = null;
+  private running: Promise<void> | null = null;
+  /** Writes started, for tests. */
+  writes = 0;
+
+  constructor(
+    private kv: KeyValue = browserStore,
+    private onError: (e: unknown) => void = () => {},
+  ) {}
+
+  save(state: DashboardState) {
+    this.next = state;
+    this.running ??= this.flush();
+  }
+
+  /** Resolves when everything asked for is written. */
+  idle = (): Promise<void> => this.running ?? Promise.resolve();
+
+  private async flush() {
+    while (this.next) {
+      const state = this.next;
+      this.next = null;
+      this.writes++;
+      try {
+        await saveDashboard(state, this.kv);
+      } catch (e) {
+        this.onError(e);
+      }
+    }
+    this.running = null;
+  }
+}
+
+/** What persistence needs of the dashboard. */
+export interface Persistable {
+  onChange: (state: DashboardState) => void;
+  state(): DashboardState;
+  restore(state: DashboardState): void;
+}
+
+/**
+ * Restore the stored dashboard and save every later change. Call it before the user can act: a change made while
+ * loading wins over the stored layout (it is what the user sees), and stored saved layouts it did not touch are kept.
+ */
+export async function persistDashboard(dash: Persistable, kv: KeyValue = browserStore, onError?: (e: unknown) => void): Promise<{ notice?: string; saver: DashboardSaver }> {
+  let changed = false;
+  dash.onChange = () => (changed = true);
+  const { state, notice } = await loadDashboard(kv);
+  const saver = new DashboardSaver(kv, onError);
+  if (changed) {
+    const now = dash.state();
+    const saved = [...(state?.saved ?? []).filter((s) => !now.saved.some((n) => n.name === s.name)), ...now.saved].sort((a, b) => a.name.localeCompare(b.name));
+    dash.restore({ layout: now.layout, saved });
+    saver.save(dash.state());
+  } else if (state) dash.restore(state);
+  dash.onChange = (s) => saver.save(s);
+  return { ...(notice ? { notice } : {}), saver };
+}

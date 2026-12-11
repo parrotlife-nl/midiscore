@@ -11,7 +11,7 @@ import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard } from './dashboard';
 import { Library } from './library';
-import { loadDashboard, saveDashboard } from './store';
+import { persistDashboard } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
 import { hasNotes, idleText, noNotesNotice } from './states';
 
@@ -160,18 +160,15 @@ export class App {
     void this.restoreDashboard();
   }
 
-  /** Restore the stored layout, then save every change; saving starts only after loading, so it never overwrites it first. */
+  /** Restore the stored layout and save every change from then on (changes made while it loads are kept). */
   private async restoreDashboard() {
-    const { state, notice } = await loadDashboard();
-    if (state) this.dashboard.restore(state);
-    this.layoutNotice = notice ?? null;
     let warned = false;
-    this.dashboard.onChange = (s) =>
-      void saveDashboard(s).catch(() => {
-        if (warned) return;
-        warned = true;
-        this.flash('The dashboard could not be saved in this browser; changes last until you close the page.', true);
-      });
+    const { notice } = await persistDashboard(this.dashboard, undefined, () => {
+      if (warned) return;
+      warned = true;
+      this.flash('The dashboard could not be saved in this browser; changes last until you close the page.', true);
+    });
+    this.layoutNotice = notice ?? null;
     this.renderBar();
   }
 

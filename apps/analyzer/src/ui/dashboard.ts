@@ -36,6 +36,9 @@ interface Mounted {
 
 /** Pointer travel before a press on a header or library item becomes a drag, so clicks stay clicks. */
 const DRAG_PX = 4;
+/** Auto-scroll while dragging: how close to the scroller's edge it starts, and pixels per frame. */
+const EDGE_PX = 48;
+const SCROLL_STEP = 12;
 
 const cellText = (p: CardPlacement) => `column ${p.x + 1}, row ${p.y + 1}`;
 const sizeText = (p: CardPlacement) => `${p.w} columns by ${p.h} rows`;
@@ -198,7 +201,8 @@ export class Dashboard {
       }
     }
     this.el.classList.toggle('empty', layout.cards.length === 0);
-    this.onRender();
+    // Not during a drag preview: rebuilding the library would detach the item that holds the pointer capture.
+    if (!opts.dragging) this.onRender();
   }
 
   private mount(mod: CardModule, p: CardPlacement): Mounted {
@@ -275,24 +279,84 @@ export class Dashboard {
     return { x: Math.floor((clientX - r.left) / colStep), y: Math.max(0, Math.floor((clientY - r.top) / rowStep)) };
   }
 
+  /** The element that scrolls the grid (#dash-scroll in the app); the grid itself when it is not mounted there. */
+  private scroller = (): HTMLElement => this.el.parentElement ?? this.el;
+
+  /**
+   * Follow one pointer press on `src` until it ends. Escape reverts (and is kept from the shared keys, so it does not
+   * also stop the transport); a lost pointer capture counts as a cancel. Near the top or bottom edge of the scroller
+   * the dashboard scrolls, and `move` runs again with the last pointer position.
+   */
+  private track(e: PointerEvent, src: HTMLElement, move: (x: number, y: number) => void, finish: (cancelled: boolean) => void) {
+    src.setPointerCapture?.(e.pointerId);
+    let last = { x: e.clientX, y: e.clientY };
+    let raf = 0;
+    const scroller = this.scroller();
+    const autoscroll = () => {
+      raf = 0;
+      const r = scroller.getBoundingClientRect();
+      const edge = Math.min(EDGE_PX, r.height / 4);
+      const inside = last.x >= r.left && last.x <= r.right;
+      const step = !inside ? 0 : last.y < r.top + edge ? -SCROLL_STEP : last.y > r.bottom - edge ? SCROLL_STEP : 0;
+      if (!step) return;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += step;
+      if (scroller.scrollTop === before) return;
+      move(last.x, last.y);
+      raf = requestAnimationFrame(autoscroll);
+    };
+    const onMove = (ev: PointerEvent) => {
+      last = { x: ev.clientX, y: ev.clientY };
+      move(last.x, last.y);
+      if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(autoscroll);
+    };
+    const done = (cancelled: boolean) => {
+      src.removeEventListener('pointermove', onMove);
+      src.removeEventListener('pointerup', onUp);
+      src.removeEventListener('pointercancel', onCancel);
+      src.removeEventListener('lostpointercapture', onCancel);
+      window.removeEventListener('keydown', onKey, true);
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      finish(cancelled);
+    };
+    const onUp = () => done(false);
+    const onCancel = () => done(true);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (src.hasPointerCapture?.(e.pointerId)) src.releasePointerCapture(e.pointerId);
+      done(true);
+    };
+    src.addEventListener('pointermove', onMove);
+    src.addEventListener('pointerup', onUp);
+    src.addEventListener('pointercancel', onCancel);
+    src.addEventListener('lostpointercapture', onCancel);
+    // Capture on window runs before the app's document-level shortcut handler.
+    window.addEventListener('keydown', onKey, true);
+  }
+
   private dragCard(e: PointerEvent, id: string, kind: 'move' | 'resize') {
     if (e.button !== 0) return;
     const start = findCard(this.layout, id);
     const m = this.mounted.get(id);
     if (!start || !m) return;
     const src = e.currentTarget as HTMLElement;
-    src.setPointerCapture(e.pointerId);
     e.preventDefault();
     const base = this.layout;
     const { colStep, rowStep } = this.metrics();
+    const scroller = this.scroller();
+    const scroll0 = scroller.scrollTop;
     const x0 = e.clientX;
     const y0 = e.clientY;
     let preview: Layout = base;
     let active = kind === 'resize';
     if (active) m.frame.classList.add('resizing');
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - x0;
-      const dy = ev.clientY - y0;
+    const move = (x: number, y: number) => {
+      const dx = x - x0;
+      // The grid moves under a still pointer when the dashboard scrolls.
+      const dy = y - y0 + scroller.scrollTop - scroll0;
       if (!active && Math.hypot(dx, dy) < DRAG_PX) return;
       active = true;
       const cx = Math.round(dx / colStep);
@@ -300,44 +364,38 @@ export class Dashboard {
       preview = kind === 'move' ? moveTo(base, id, start.x + cx, start.y + cy, this.cards) : resizeTo(base, id, start.w + cx, start.h + cy, this.cards);
       this.render(preview, { dragging: id });
     };
-    const end = (ev: PointerEvent) => {
-      src.removeEventListener('pointermove', move);
-      src.removeEventListener('pointerup', end);
-      src.removeEventListener('pointercancel', end);
+    this.track(e, src, move, (cancelled) => {
       m.frame.classList.remove('resizing');
       if (!active) return;
       const p = findCard(preview, id)!;
       const changed = p.x !== start.x || p.y !== start.y || p.w !== start.w || p.h !== start.h;
-      if (ev.type === 'pointercancel' || !changed) this.render(base, { reorder: true });
+      if (cancelled || !changed) this.render(base, { reorder: true });
       else this.commit(preview, kind === 'move' ? `${m.mod.title} moved to ${cellText(p)}.` : `${m.mod.title} resized to ${sizeText(p)}.`);
-    };
-    src.addEventListener('pointermove', move);
-    src.addEventListener('pointerup', end);
-    src.addEventListener('pointercancel', end);
+    });
   }
 
   /**
    * Drag a card in from the library: while the pointer is over the grid the card appears where it would land and the
-   * others make room; released outside the grid nothing changes. Returns false when the press stayed a click.
+   * others make room; released outside the grid, or with Escape, nothing changes. `onEnd` says whether it was a drag
+   * (so the click that follows is ignored).
    */
   dragFromLibrary(e: PointerEvent, id: string, src: HTMLElement, onEnd: (dragged: boolean) => void) {
     if (e.button !== 0) return;
     const mod = this.cards[id];
     if (!mod) return;
-    src.setPointerCapture(e.pointerId);
     const base = this.layout;
     const x0 = e.clientX;
     const y0 = e.clientY;
     let active = false;
     let preview: Layout | null = null;
     const chip = h('div', { class: 'drag-chip', 'aria-hidden': 'true' }, mod.title);
-    const move = (ev: PointerEvent) => {
-      if (!active && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_PX) return;
+    const move = (x: number, y: number) => {
+      if (!active && Math.hypot(x - x0, y - y0) < DRAG_PX) return;
       if (!active) document.body.append(chip);
       active = true;
-      chip.style.left = `${ev.clientX + 8}px`;
-      chip.style.top = `${ev.clientY + 8}px`;
-      const cell = this.cellAt(ev.clientX, ev.clientY);
+      chip.style.left = `${x + 8}px`;
+      chip.style.top = `${y + 8}px`;
+      const cell = this.cellAt(x, y);
       const next = cell ? addCard(base, id, cell, this.cards) : null;
       chip.hidden = !!next;
       if (next !== preview) {
@@ -345,17 +403,11 @@ export class Dashboard {
         this.render(preview ?? base, { dragging: id });
       }
     };
-    const end = (ev: PointerEvent) => {
-      src.removeEventListener('pointermove', move);
-      src.removeEventListener('pointerup', end);
-      src.removeEventListener('pointercancel', end);
+    this.track(e, src, move, (cancelled) => {
       chip.remove();
-      if (active && preview && ev.type !== 'pointercancel') this.commit(preview, `${mod.title} added at ${cellText(findCard(preview, id)!)}.`, id);
+      if (active && preview && !cancelled) this.commit(preview, `${mod.title} added at ${cellText(findCard(preview, id)!)}.`, id);
       else if (active) this.render(base, { reorder: true });
       onEnd(active);
-    };
-    src.addEventListener('pointermove', move);
-    src.addEventListener('pointerup', end);
-    src.addEventListener('pointercancel', end);
+    });
   }
 }

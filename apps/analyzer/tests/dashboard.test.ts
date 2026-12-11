@@ -32,7 +32,7 @@ import {
   type Layout,
 } from '../src/ui/layout';
 import { Library } from '../src/ui/library';
-import { DASHBOARD_SCHEMA_VERSION, loadDashboard, saveDashboard, type KeyValue } from '../src/ui/store';
+import { DASHBOARD_SCHEMA_VERSION, DashboardSaver, loadDashboard, persistDashboard, saveDashboard, serialiseDashboard, type KeyValue } from '../src/ui/store';
 import { smf, type N } from '../../../tests/fixtures/build';
 import { stream } from './helpers';
 
@@ -226,6 +226,15 @@ describe('layout logic', () => {
     expectValid(l);
     expect(parseLayout(JSON.parse(JSON.stringify(defaultLayout())))).toEqual(defaultLayout());
   });
+
+  test('a stored card far below the grid lands on the stack at once', () => {
+    const t0 = performance.now();
+    const l = parseLayout({ version: LAYOUT_VERSION, cards: [{ id: 'tempo', x: 0, y: 0, w: 4, h: 4 }, { id: 'key', x: 0, y: 1e9, w: 4, h: 4 }, { id: 'chord', x: 8, y: 1e12, w: 4, h: 4 }] });
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(at(l, 'key')).toEqual([0, 4, 4, 4]);
+    expect(at(l, 'chord')).toEqual([8, 0, 4, 4]);
+    expect(at(moveTo(l, 'key', 0, 1e9), 'key')).toEqual([0, 4, 4, 4]);
+  });
 });
 
 class MemoryStore implements KeyValue {
@@ -270,6 +279,126 @@ describe('browser storage', () => {
     const r = await loadDashboard({ get: () => Promise.reject(new Error('private')), put: () => Promise.resolve() });
     expect(r.state).toBeNull();
     expect(r.notice).toMatch(/unavailable/);
+  });
+});
+
+/** A promise resolved from outside, to hold a storage call open. */
+function deferred<T = void>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe('saving', () => {
+  test('one write at a time; changes meanwhile collapse into one write of the latest', async () => {
+    const gates: ReturnType<typeof deferred<void>>[] = [];
+    const written: string[] = [];
+    const kv: KeyValue = {
+      get: async () => undefined,
+      put: async (_k, v) => {
+        const g = deferred<void>();
+        gates.push(g);
+        await g.promise;
+        written.push(v);
+      },
+    };
+    const saver = new DashboardSaver(kv);
+    let layout = defaultLayout();
+    for (let i = 0; i < 6; i++) {
+      layout = moveBy(layout, 'tempo', i % 2 ? -1 : 1, 0).layout;
+      saver.save({ layout, saved: [] });
+    }
+    expect(gates).toHaveLength(1);
+    gates[0].resolve();
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(gates).toHaveLength(2);
+    gates[1].resolve();
+    await saver.idle();
+    expect(saver.writes).toBe(2);
+    expect(written.at(-1)).toBe(serialiseDashboard({ layout, saved: [] }));
+  });
+
+  test('a change made while the stored dashboard loads is kept, with the stored saved layouts', async () => {
+    const kv = new MemoryStore();
+    await saveDashboard({ layout: startingLayout('live'), saved: [{ name: 'Gig', layout: startingLayout('groove') }] }, kv);
+    const gate = deferred();
+    const slow: KeyValue = { get: async (k) => (await gate.promise, kv.get(k)), put: (k, v) => kv.put(k, v) };
+    const dash = new Dashboard();
+    const pending = persistDashboard(dash, slow);
+    dash.remove('notes', false);
+    gate.resolve();
+    const { saver, notice } = await pending;
+    await saver.idle();
+    expect(notice).toBeUndefined();
+    expect(ids(dash.layout)).not.toContain('notes');
+    expect(ids(dash.layout)).toHaveLength(6);
+    expect(dash.saved.map((s) => s.name)).toEqual(['Gig']);
+    expect((await loadDashboard(kv)).state).toEqual(dash.state());
+    // Without such a change the stored dashboard is restored, and later changes are saved.
+    const again = new Dashboard();
+    await (await persistDashboard(again, kv)).saver.idle();
+    expect(again.state()).toEqual(dash.state());
+  });
+});
+
+describe('dragging with the pointer', () => {
+  const Pointer = (globalThis.PointerEvent ?? MouseEvent) as typeof MouseEvent;
+  const pointer = (type: string, x: number, y: number) => new Pointer(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+
+  function setup() {
+    const dash = new Dashboard();
+    const scroller = document.createElement('div');
+    scroller.append(dash.el);
+    document.body.replaceChildren(scroller, dash.live);
+    // jsdom has no layout: a 1200 × 800 grid, so a column is 100 px and a row 52 px.
+    dash.el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800, x: 0, y: 0, toJSON: () => ({}) });
+    const changes: Layout[] = [];
+    dash.onChange = (s) => changes.push(s.layout);
+    const head = dash.el.querySelector<HTMLElement>('#card-tempo .card-head')!;
+    const frame = dash.el.querySelector<HTMLElement>('#card-tempo')!;
+    head.dispatchEvent(pointer('pointerdown', 50, 10));
+    head.dispatchEvent(pointer('pointermove', 450, 10));
+    return { dash, head, frame, changes };
+  }
+
+  test('a drag previews the move and commits it on release', () => {
+    const { dash, head, frame, changes } = setup();
+    expect(frame.dataset.x).toBe('4');
+    expect(frame.classList.contains('dragging')).toBe(true);
+    head.dispatchEvent(pointer('pointerup', 450, 10));
+    expect(at(dash.layout, 'tempo').slice(0, 2)).toEqual([4, 0]);
+    expect(changes).toHaveLength(1);
+    expect(frame.classList.contains('dragging')).toBe(false);
+  });
+
+  test('Escape reverts the drag and does not reach the shared keys', () => {
+    const { dash, head, frame, changes } = setup();
+    const before = defaultLayout();
+    const shared: string[] = [];
+    const onKey = (e: KeyboardEvent) => shared.push(e.key);
+    document.addEventListener('keydown', onKey);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.removeEventListener('keydown', onKey);
+    expect(shared).toEqual([]);
+    expect(dash.layout).toEqual(before);
+    expect(frame.dataset.x).toBe('0');
+    expect(frame.classList.contains('dragging')).toBe(false);
+    expect(changes).toHaveLength(0);
+    // The press is over: later moves and the release do nothing, and Escape reaches the app again.
+    head.dispatchEvent(pointer('pointermove', 850, 10));
+    head.dispatchEvent(pointer('pointerup', 850, 10));
+    expect(frame.dataset.x).toBe('0');
+    expect(changes).toHaveLength(0);
+  });
+
+  test('losing the pointer capture cancels like pointercancel', () => {
+    const { dash, head, frame, changes } = setup();
+    head.dispatchEvent(new Pointer('lostpointercapture', { bubbles: true }));
+    expect(dash.layout).toEqual(defaultLayout());
+    expect(frame.dataset.x).toBe('0');
+    expect(frame.classList.contains('dragging')).toBe(false);
+    expect(changes).toHaveLength(0);
   });
 });
 
