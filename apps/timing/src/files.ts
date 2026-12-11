@@ -3,7 +3,7 @@
  * and the full runs including raw timestamps. Import refuses other files and versions with a clear message, and
  * re-analyses the raw data so imported results follow the current statistics. Also the samples as CSV.
  */
-import { analyse } from './analysis/index';
+import { inlineAnalyser, type Analysed, type Analyser } from './analysis/analyser';
 import type { Run, TestId } from './types';
 import { TESTS } from './ui/format';
 
@@ -87,11 +87,11 @@ function rawIsWellFormed(raw: unknown): boolean {
 }
 
 /** Results follow the current statistics: every run with raw data is analysed again. The self-test keeps its result. */
-export function reanalyse(run: Run): Run {
+export async function reanalyse(run: Run, analyser: Analyser = inlineAnalyser): Promise<Run> {
   if (!run.raw) return run;
-  let again: ReturnType<typeof analyse>;
+  let again: Analysed | null;
   try {
-    again = analyse(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly, deviceName: run.ports.input?.name });
+    again = await analyser(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly, deviceName: run.ports.input?.name });
   } catch (err) {
     // Well-formed but impossible data is a damaged file to the user; the console keeps the cause, which may be a bug in the analysis.
     console.error('Timing: re-analysing an imported run failed', err);
@@ -100,8 +100,8 @@ export function reanalyse(run: Run): Run {
   return again ? { ...run, result: again.result, judgement: again.judgement } : run;
 }
 
-/** Parses an .mtrun file; the runs come back re-analysed. Throws MtrunError with a message for the user. */
-export function parseMtrun(text: string): { kind: MtrunKind; runs: Run[] } {
+/** Parses an .mtrun file; the runs come back re-analysed. Rejects with MtrunError, with a message for the user. */
+export async function parseMtrun(text: string, analyser: Analyser = inlineAnalyser): Promise<{ kind: MtrunKind; runs: Run[] }> {
   type Loose = { app?: unknown; kind?: unknown; schemaVersion?: unknown; run?: unknown; runs?: unknown };
   let doc: Loose | null;
   try {
@@ -119,7 +119,7 @@ export function parseMtrun(text: string): { kind: MtrunKind; runs: Run[] } {
   const kind: MtrunKind = doc.kind;
   const runs = kind === 'timing-run' ? [checkRun(doc.run)] : Array.isArray(doc.runs) ? doc.runs.map(checkRun) : [];
   if (runs.length === 0) throw new MtrunError('This .mtrun file holds no runs.');
-  return { kind, runs: runs.map(reanalyse) };
+  return { kind, runs: await Promise.all(runs.map((r) => reanalyse(r, analyser))) };
 }
 
 // ---------------------------------------------------------------- CSV

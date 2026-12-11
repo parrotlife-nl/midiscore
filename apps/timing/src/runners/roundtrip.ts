@@ -3,11 +3,10 @@
  * polling), each with its own note/velocity pair, optionally under a CC stream on the same output.
  */
 import { latencySpread, seededRandom } from '@miditools/core';
-import { floorFor } from '../analysis';
-import { analyzePings, matchPings, type Ping, type ReturnedNote } from '../analysis/roundtrip';
+import { matchPings, type Ping, type ReturnedNote } from '../analysis/roundtrip';
 import type { Length, PingRaw } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
+import { analysed, byLength, decimate, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
 
 /** Wait this long after the last ping for late returns. */
 const GRACE_MS = 1000;
@@ -108,14 +107,14 @@ export const roundTripRunner: Runner = (ctx) =>
         off?.();
         scheduler?.stop();
       },
-      finish(stoppedEarly) {
+      async finish(stoppedEarly) {
         const r = raw();
         // Stopped early: pings not yet sent (or not yet due back) are not lost, they never happened.
         if (stoppedEarly) {
           const now = clock.now();
           r.pings = r.pings.filter((p) => p.returned !== null || p.sent + GRACE_MS <= now);
         }
-        return { raw: r, ...analyzePings(r, { floorMs: floorFor('round-trip', ctx.floor), stoppedEarly }) };
+        return { raw: r, ...(await analysed(ctx, 'round-trip', r, { stoppedEarly })) };
       },
     };
   });
