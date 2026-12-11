@@ -1,5 +1,5 @@
 // Cloudflare Workers static assets: at most 25 MiB per file and 20,000 files (we keep a 5,000 margin).
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_FILE = 25 * 1024 * 1024;
@@ -20,6 +20,13 @@ const big = [];
     }
   }
 })(root);
+// Pages at their public URLs (Core spec §2) and Verovio as its own files (LGPL, loaded at runtime).
+const REQUIRED = ['index.html', '404.html', 'score/index.html', 'vendor/verovio/verovio-module.mjs', 'vendor/verovio/verovio.mjs'];
+const missing = REQUIRED.filter((f) => !existsSync(join(root, f)));
+if (missing.length) {
+  console.error(`dist check failed: missing ${missing.join(', ')}`);
+  process.exit(1);
+}
 if (big.length || files > MAX_FILES) {
   console.error(`dist check failed: ${files} files${big.length ? '; too large:\n  ' + big.join('\n  ') : ''}`);
   process.exit(1);
