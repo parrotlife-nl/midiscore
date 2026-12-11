@@ -1,8 +1,9 @@
 /**
- * Timing: the page. Top bar (setup, ports, precision), test list, run panel and report card (Timing §5).
- * Runners do the measuring (src/runners); this file wires ports, settings and storage to them and draws the states.
+ * Timing: the page. Top bar (setup, ports, precision, export), test list, run panel and report card (Timing §5); the
+ * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
+ * ports, settings, storage and files to them and draws the states.
  */
-import { measureTimestampResolution } from '@miditools/core';
+import { download, measureTimestampResolution, safeName } from '@miditools/core';
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
@@ -10,16 +11,23 @@ import { AcceleratedClock, performanceClock } from './sim/clock';
 import { createSimulatedRig, type SimulatedRig } from './sim/rig';
 import type { MidiInputPort, MidiOutputPort, TimerClock } from './sim/types';
 import { requestPorts } from './sim/webmidi';
+import { comparisonFile, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
 import type { RunSummary } from './store/index';
 import type { Floor, Length, Run, RunPorts, Setup, TestId, TestSettings } from './types';
 import { Chart } from './ui/chart';
 import { browserName, clockTime, count, durationText, floorBadge, floorText, osName, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
+import { canCompare, compareView, LETTERS, runLabels } from './ui/compare';
 import { reportCard } from './ui/report';
+import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/runs';
 import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES, type PortProblem, type StateMessage } from './ui/states';
 import { wiringDiagram } from './ui/wiring';
 
 type MidiStatus = 'idle' | 'requesting' | 'unsupported' | 'denied' | 'ready';
+/** What the centre shows: the chosen test, the run list with storage, or a comparison. */
+type View = 'test' | 'runs' | 'compare';
+type PortKey = 'input' | 'output' | 'inputB';
+const PORT_LABELS: Record<PortKey, string> = { input: 'input', output: 'output', inputB: 'input B' };
 
 interface Running {
   test: TestId;
@@ -92,6 +100,23 @@ export class App {
   private storageOff = false;
   private message = '';
 
+  view: View = 'test';
+  /** The run the report card shows (what Export exports outside compare). */
+  private reported: Run | null = null;
+  /** Runs open in compare. */
+  compared: Run[] = [];
+  private compareChart: (() => void) | null = null;
+  /** Run list state. */
+  private entries: RunEntry[] = [];
+  private runsScope: 'setup' | 'all' = 'setup';
+  private runsTest: TestId | 'all' = 'all';
+  private picked = new Set<string>();
+  private confirming: string | null = null;
+  private olderThanDays = 30;
+  private storageInfo: StorageInfo = {};
+  /** Result of the last import, shown above the centre view until the next action. */
+  private flash: { text: string; warn: boolean } | null = null;
+
   constructor() {
     // Simulated ports run on an accelerated clock; ?simspeed=N speeds runs up for end-to-end tests.
     const speed = Number(new URLSearchParams(location.search).get('simspeed')) || 1;
@@ -133,6 +158,16 @@ export class App {
       }
     });
     window.addEventListener('resize', () => this.redrawCharts());
+    // Printing: the report card or the comparison on white, without the frame (print stylesheet in app.css).
+    window.addEventListener('beforeprint', () => {
+      document.documentElement.dataset.print = this.view === 'compare' ? 'compare' : 'report';
+      document.documentElement.classList.add('printing');
+      this.redrawCharts();
+    });
+    window.addEventListener('afterprint', () => {
+      document.documentElement.classList.remove('printing');
+      this.redrawCharts();
+    });
 
     // Ask for Web MIDI without a prompt only when permission was already given; never wait for it.
     if (!('requestMIDIAccess' in navigator)) this.midiStatus = 'unsupported';
@@ -230,8 +265,11 @@ export class App {
     this.sel[which] = id || undefined;
     const list = which === 'output' ? this.outputs : this.inputs;
     const p = list.find((x) => x.id === id);
-    if (p) this.setup.ports[which] = { id: p.id, name: p.name };
-    else delete this.setup.ports[which];
+    // A setup with runs keeps the ports it was measured with; other ports bring the suggestion of a new setup.
+    if (this.runIndex.length === 0 || !this.setup.ports[which]) {
+      if (p) this.setup.ports[which] = { id: p.id, name: p.name };
+      else if (this.runIndex.length === 0) delete this.setup.ports[which];
+    }
     this.problem = null;
     void this.saveSetups();
     this.renderPanel();
@@ -314,16 +352,380 @@ export class App {
       midiBtn ?? '',
       h('div', { class: 'spacer' }),
       badge,
+      this.exportMenu(),
     );
+  }
+
+  /** Export in the top bar (Timing §5): what the centre or report card shows, plus import. */
+  private exportMenu(): HTMLElement {
+    const cmp = this.view === 'compare' && this.compared.length > 0;
+    const run = this.reported;
+    const has = cmp || !!run;
+    const menu = h('details', { class: 'menu', id: 'export-menu' });
+    const item = (id: string, label: string, fn: () => void, disabled = false) =>
+      h('button', { id, type: 'button', class: 'menu-item', role: 'menuitem', disabled, onclick: () => { menu.open = false; fn(); } }, label);
+    const file = h('input', { id: 'import-file', type: 'file', accept: `${MTRUN_EXT},application/json`, class: 'sr-only', tabindex: -1 });
+    file.addEventListener('change', () => {
+      const f = file.files?.[0];
+      file.value = '';
+      menu.open = false;
+      if (f) void f.text().then((t) => this.importText(t));
+    });
+    const csvOk = has && samplesCsv(this.exportRuns()) !== null;
+    menu.append(
+      h('summary', { class: 'btn', 'aria-label': 'Export and import' }, 'Export'),
+      h(
+        'div',
+        { class: 'menu-list', role: 'menu' },
+        item('export-mtrun', cmp ? 'Comparison (.mtrun)' : 'Run (.mtrun)', () => this.exportMtrun(), !has),
+        item('export-csv', 'Samples (CSV)', () => this.exportCsv(), !csvOk),
+        item('export-print', cmp ? 'Printable comparison' : 'Printable report', () => window.print(), !has),
+        h('div', { class: 'menu-sep', role: 'separator' }),
+        h('label', { for: 'import-file', class: 'menu-item', role: 'menuitem', tabindex: 0, onkeydown: ((e: KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            file.click();
+          }
+        }) as EventListener }, `Import ${MTRUN_EXT}…`),
+        file,
+      ),
+    );
+    return menu;
+  }
+
+  // ---------------------------------------------------------------- export and import
+
+  /** The runs Export works on, with their labels. */
+  private exportRuns(): { label: string; run: Run }[] {
+    if (this.view === 'compare' && this.compared.length) {
+      const labels = runLabels(this.compared);
+      return this.compared.map((run, i) => ({ label: `${LETTERS[i]} ${labels[i]}`, run }));
+    }
+    return this.reported ? [{ label: 'A', run: this.reported }] : [];
+  }
+
+  private fileBase(runs: readonly Run[]): string {
+    const r = runs[0]!;
+    const when = r.date.slice(0, 16).replace('T', ' ');
+    const who = runs.length > 1 ? `compare ${runs.length} runs` : r.setupName;
+    return safeName(`Timing ${testInfo(r.test).name} ${who} ${when}`);
+  }
+
+  exportMtrun(): void {
+    const runs = this.exportRuns().map((x) => x.run);
+    if (runs.length === 0) return;
+    const doc = runs.length > 1 ? comparisonFile(runs) : runFile(runs[0]!);
+    download(JSON.stringify(doc), `${this.fileBase(runs)}${MTRUN_EXT}`, 'application/json');
+    this.message = `Exported ${runs.length > 1 ? 'the comparison' : 'the run'}`;
+    this.renderStatus();
+  }
+
+  private exportCsv(): void {
+    const runs = this.exportRuns();
+    const csv = samplesCsv(runs);
+    if (!csv) return;
+    download(csv, `${this.fileBase(runs.map((x) => x.run))}.csv`, 'text/csv');
+  }
+
+  private async exportRunById(id: string): Promise<void> {
+    const run = await this.getRun(id);
+    if (!run) return;
+    download(JSON.stringify(runFile(run)), `${this.fileBase([run])}${MTRUN_EXT}`, 'application/json');
+  }
+
+  /** Imports an .mtrun file: keeps the runs (re-analysed) and opens them, the run's report or the comparison. */
+  async importText(text: string): Promise<void> {
+    let parsed: ReturnType<typeof parseMtrun>;
+    try {
+      parsed = parseMtrun(text);
+    } catch (e) {
+      this.flash = { text: e instanceof Error ? e.message : String(e), warn: true };
+      this.renderPanel();
+      return;
+    }
+    let added = 0;
+    for (const run of parsed.runs) {
+      this.runCache.set(run.id, run);
+      if (!this.setups.some((s) => s.id === run.setupId)) {
+        // A run from another browser or machine brings its setup along.
+        this.setups.push({ id: run.setupId, name: run.setupName, description: 'Imported', ports: { ...run.ports }, browser: run.browser, os: '', floor: run.floor, created: new Date().toISOString() });
+      }
+      if (this.storageOff) {
+        if (run.setupId === this.setup.id && !this.runIndex.some((r) => r.id === run.id)) this.runIndex = [...this.runIndex, store.summarise(run)];
+        continue;
+      }
+      try {
+        if (await store.hasRun(run.id)) continue;
+        const index = await store.saveRun(run);
+        if (run.setupId === this.setup.id) this.runIndex = index;
+        added++;
+      } catch (e) {
+        this.flash = { text: `Saving the imported runs failed: ${e instanceof Error ? e.message : String(e)}`, warn: true };
+      }
+    }
+    await this.saveSetups();
+    const n = parsed.runs.length;
+    const here = n - added;
+    this.flash ??= {
+      text: `Imported ${n} run${n === 1 ? '' : 's'}${here && !this.storageOff ? ` (${here === n ? 'all' : here} already here)` : ''}, analysed again with the current statistics.`,
+      warn: false,
+    };
+    if (parsed.kind === 'timing-comparison' && canCompare(parsed.runs)) {
+      this.compared = parsed.runs;
+      this.view = 'compare';
+    } else {
+      const run = parsed.runs[parsed.runs.length - 1]!;
+      this.test = run.test;
+      this.shown = run;
+      this.view = 'test';
+    }
+    this.message = 'Import finished';
+    await this.loadEntries();
+    this.render();
+  }
+
+  // ---------------------------------------------------------------- run list, storage, compare
+
+  private async getRun(id: string): Promise<Run | null> {
+    const cached = this.runCache.get(id);
+    if (cached) return cached;
+    if (this.storageOff) return null;
+    try {
+      const run = (await store.loadRun(id)) ?? null;
+      if (run) this.runCache.set(id, run);
+      return run;
+    } catch (e) {
+      this.flash = { text: e instanceof Error ? e.message : String(e), warn: true };
+      return null;
+    }
+  }
+
+  /** Every run of every setup, for the run list. */
+  private async loadEntries(): Promise<void> {
+    if (this.storageOff) {
+      this.entries = this.runIndex.map((summary) => ({ summary, setup: this.setup }));
+      return;
+    }
+    const out: RunEntry[] = [];
+    try {
+      for (const setup of this.setups) {
+        const index = setup.id === this.setup.id ? this.runIndex : await store.loadRunIndex(setup.id);
+        for (const summary of index) out.push({ summary, setup });
+      }
+    } catch (e) {
+      this.flash = { text: e instanceof Error ? e.message : String(e), warn: true };
+    }
+    this.entries = out;
+  }
+
+  private async measureStorage(): Promise<void> {
+    const info: StorageInfo = {};
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est) {
+        info.usage = est.usage;
+        info.quota = est.quota;
+      }
+    } catch {
+      // Not reported in this browser; the view says so.
+    }
+    if (!this.storageOff) {
+      try {
+        info.records = await store.recordBytes(this.setups.map((s) => s.id));
+      } catch {
+        info.records = undefined;
+      }
+    }
+    this.storageInfo = info;
+    if (this.view === 'runs') this.keepFocus(() => this.renderPanel());
+  }
+
+  /** Opens the run list, optionally filtered and with runs picked (Compare on a report card). */
+  async openRuns(opts: { test?: TestId | 'all'; scope?: 'setup' | 'all'; pick?: string[] } = {}): Promise<void> {
+    if (this.running) return;
+    if (opts.test) this.runsTest = opts.test;
+    if (opts.scope) this.runsScope = opts.scope;
+    if (opts.pick) this.picked = new Set(opts.pick);
+    this.confirming = null;
+    this.flash = null;
+    this.view = 'runs';
+    await this.loadEntries();
+    this.renderTests();
+    this.renderTop();
+    this.renderPanel();
+    document.getElementById('runs-scope')?.focus();
+    void this.measureStorage();
+  }
+
+  async compareRuns(ids: readonly string[]): Promise<void> {
+    const runs = (await Promise.all(ids.map((id) => this.getRun(id)))).filter((r): r is Run => !!r);
+    if (!canCompare(runs)) {
+      this.flash = { text: compareProblem(this.entries.filter((e) => ids.includes(e.summary.id))) ?? 'These runs cannot be compared.', warn: true };
+      this.renderPanel();
+      return;
+    }
+    // Oldest first: the first run is the one the difference line compares against.
+    this.compared = runs.sort((a, b) => a.date.localeCompare(b.date));
+    this.view = 'compare';
+    this.flash = null;
+    this.message = `Comparing ${runs.length} runs`;
+    this.render();
+    document.getElementById('compare-back')?.focus();
+  }
+
+  private async openRun(id: string): Promise<void> {
+    const run = await this.getRun(id);
+    if (!run) return;
+    this.test = run.test;
+    this.shown = run;
+    this.view = 'test';
+    this.flash = null;
+    this.render();
+  }
+
+  private async deleteRuns(ids: readonly string[]): Promise<void> {
+    const bySetup = new Map<string, string[]>();
+    for (const e of this.entries) if (ids.includes(e.summary.id)) bySetup.set(e.setup.id, [...(bySetup.get(e.setup.id) ?? []), e.summary.id]);
+    try {
+      for (const [setupId, list] of bySetup) {
+        if (this.storageOff) continue;
+        const index = await store.deleteRuns(setupId, list);
+        if (setupId === this.setup.id) this.runIndex = index;
+      }
+    } catch (e) {
+      this.flash = { text: `Deleting failed: ${e instanceof Error ? e.message : String(e)}`, warn: true };
+    }
+    const gone = new Set(ids);
+    if (this.storageOff) this.runIndex = this.runIndex.filter((r) => !gone.has(r.id));
+    for (const id of gone) {
+      this.runCache.delete(id);
+      this.picked.delete(id);
+    }
+    if (this.shown && gone.has(this.shown.id)) this.shown = null;
+    this.compared = this.compared.filter((r) => !gone.has(r.id));
+    this.confirming = null;
+    this.message = `Deleted ${ids.length} run${ids.length === 1 ? '' : 's'}`;
+    await this.loadEntries();
+    this.render();
+    void this.measureStorage();
+  }
+
+  private renderRuns(): HTMLElement {
+    const state = {
+      entries: this.entries,
+      scope: this.runsScope,
+      test: this.runsTest,
+      currentSetupId: this.setup.id,
+      selected: this.picked,
+      confirming: this.confirming,
+      olderThanDays: this.olderThanDays,
+      storage: this.storageInfo,
+      storageOff: this.storageOff,
+    };
+    const rerender = () => this.keepFocus(() => this.renderPanel());
+    return runsView(state, {
+      setScope: (v) => {
+        this.runsScope = v;
+        rerender();
+      },
+      setTest: (v) => {
+        this.runsTest = v;
+        rerender();
+      },
+      toggle: (id) => {
+        if (this.picked.has(id)) this.picked.delete(id);
+        else this.picked.add(id);
+        rerender();
+      },
+      compare: () => void this.compareRuns([...this.picked]),
+      open: (id) => void this.openRun(id),
+      exportRun: (id) => void this.exportRunById(id),
+      askDelete: (id) => {
+        this.confirming = id;
+        this.renderPanel();
+        (document.querySelector('.btn.warn') as HTMLElement | null)?.focus();
+      },
+      confirmDelete: (id) => {
+        const ids = id === 'old' ? this.entries.filter((e) => Date.parse(e.summary.date) < Date.now() - this.olderThanDays * 86_400_000).map((e) => e.summary.id) : [id];
+        void this.deleteRuns(ids);
+      },
+      cancelDelete: () => {
+        this.confirming = null;
+        rerender();
+      },
+      setOlderThan: (d) => {
+        this.olderThanDays = d;
+        this.confirming = null;
+        rerender();
+      },
+    });
+  }
+
+  private renderCompare(): HTMLElement {
+    const v = compareView(this.compared, { back: () => void this.openRuns(), exportFile: () => this.exportMtrun() });
+    this.compareChart = v.drawChart;
+    requestAnimationFrame(() => v.drawChart());
+    return v.el;
+  }
+
+  /** The ports of the current test as chosen now. */
+  private chosenPorts(): RunPorts {
+    const out: RunPorts = {};
+    const pick = (which: PortKey) => {
+      const list = which === 'output' ? this.outputs : this.inputs;
+      const p = list.find((x) => x.id === this.sel[which]);
+      if (p) out[which] = { id: p.id, name: p.name };
+    };
+    pick('input');
+    pick('output');
+    pick('inputB');
+    return out;
+  }
+
+  /**
+   * A quiet line when the chosen ports or the browser differ from what the current setup was measured with
+   * (Timing §10): offer a new setup, or keep using this one with the new ports.
+   */
+  private setupHint(): HTMLElement | null {
+    if (this.runIndex.length === 0 || this.running) return null;
+    const need = needs(this.test, this.settings[this.test]);
+    const diffs: string[] = [];
+    for (const which of ['input', 'output', 'inputB'] as PortKey[]) {
+      if (!need[which]) continue;
+      const saved = this.setup.ports[which];
+      const chosen = this.sel[which];
+      if (saved && chosen && chosen !== saved.id) {
+        const list = which === 'output' ? this.outputs : this.inputs;
+        diffs.push(`${PORT_LABELS[which]} ${list.find((p) => p.id === chosen)?.name ?? chosen} instead of ${saved.name}`);
+      }
+    }
+    const browser = browserName();
+    if (this.setup.browser && this.setup.browser !== browser) diffs.push(`${browser} instead of ${this.setup.browser}`);
+    if (diffs.length === 0) return null;
+    return h(
+      'div',
+      { class: 'hint', role: 'note', id: 'setup-hint' },
+      h('span', {}, `Not what “${this.setup.name}” was measured with: ${diffs.join('; ')}.`),
+      h('button', { id: 'hint-new-setup', class: 'btn', type: 'button', onclick: () => void this.createSetup() }, 'New setup'),
+      h('button', { class: 'btn', type: 'button', onclick: () => this.adoptPorts() }, 'Keep in this setup'),
+    );
+  }
+
+  private adoptPorts(): void {
+    this.setup.ports = { ...this.setup.ports, ...this.chosenPorts() };
+    this.setup.browser = browserName();
+    void this.saveSetups();
+    this.renderPanel();
   }
 
   private async createSetup(): Promise<void> {
     const s = this.newSetup(`Setup ${this.setups.length + 1}`);
-    s.ports = { ...this.setup.ports };
+    s.ports = { ...this.setup.ports, ...this.chosenPorts() };
     this.setups.push(s);
     this.setup = s;
     this.runIndex = [];
     this.shown = null;
+    if (this.view === 'runs') await this.loadEntries();
     await this.saveSetups();
     this.render();
     // A new setup wants a name.
@@ -339,6 +741,7 @@ export class App {
     this.sel = { input: s.ports.input?.id, output: s.ports.output?.id, inputB: s.ports.inputB?.id };
     this.shown = null;
     await this.loadRuns();
+    if (this.view === 'runs') await this.loadEntries();
     void this.saveSetups();
     this.render();
   }
@@ -377,11 +780,26 @@ export class App {
           );
         }),
       ),
+      h(
+        'button',
+        {
+          id: 'nav-runs',
+          type: 'button',
+          class: `testbtn navruns${this.view !== 'test' ? ' on' : ''}`,
+          'aria-current': this.view !== 'test' ? 'true' : undefined,
+          disabled: !!this.running,
+          onclick: () => void this.openRuns(),
+        },
+        h('span', { class: 'tname' }, 'Runs and storage'),
+        h('span', { class: 'tverdict dim' }, 'history, compare, delete'),
+      ),
     );
   }
 
   chooseTest(id: TestId): void {
     if (this.running) return;
+    this.view = 'test';
+    this.flash = null;
     this.test = id;
     this.problem = null;
     if (this.shown?.test !== id) this.shown = null;
@@ -394,10 +812,24 @@ export class App {
 
   renderPanel(): void {
     if (this.running) return; // the live view updates itself
+    const top: HTMLElement[] = [];
+    if (this.notice) top.push(h('div', { class: 'notice', role: 'note' }, this.notice));
+    if (this.flash) top.push(h('div', { class: `notice${this.flash.warn ? ' warn' : ''}`, role: 'status', id: 'flash' }, this.flash.text));
+    if (this.view === 'runs') {
+      this.compareChart = null;
+      this.els.panel.replaceChildren(...top, this.renderRuns());
+      return;
+    }
+    if (this.view === 'compare' && this.compared.length) {
+      this.els.panel.replaceChildren(...top, this.renderCompare());
+      return;
+    }
+    this.compareChart = null;
     const info = testInfo(this.test);
     const s = this.settings[this.test];
-    const states: HTMLElement[] = [];
-    if (this.notice) states.push(h('div', { class: 'notice', role: 'note' }, this.notice));
+    const states: HTMLElement[] = [...top];
+    const hint = this.setupHint();
+    if (hint) states.push(hint);
     if (this.problem) states.push(this.stateBox(PORT_STATES[this.problem], 'warn'));
     if (this.midiStatus === 'unsupported') states.push(this.stateBox(PORT_STATES.unsupported));
     if (this.midiStatus === 'denied') states.push(this.stateBox({ ...PORT_STATES.denied, checks: [...PORT_STATES.denied.checks, ...(this.midiError ? [this.midiError] : [])] }));
@@ -510,6 +942,11 @@ export class App {
 
   start(): void {
     if (this.running) return;
+    if (this.view !== 'test') {
+      this.view = 'test';
+      this.render();
+    }
+    this.flash = null;
     const test = this.test;
     const settings = { ...this.settings[test] };
     const need = needs(test, settings);
@@ -687,6 +1124,9 @@ export class App {
         }
       }
     }
+    this.reported = run;
+    // The export menu depends on what the report card shows; only it is replaced, so focus elsewhere stays.
+    this.els.top.querySelector('#export-menu')?.replaceWith(this.exportMenu());
     if (!run) {
       this.reportChart = null;
       this.els.report.replaceChildren(
@@ -694,7 +1134,15 @@ export class App {
       );
       return;
     }
-    const card = reportCard(run, { runAgain: () => this.start() });
+    const shownRun = run;
+    const card = reportCard(run, {
+      runAgain: () => this.start(),
+      compare: () => void this.openRuns({ test: shownRun.test, scope: 'all', pick: [shownRun.id] }),
+      exportFile: () => {
+        this.reported = shownRun;
+        this.exportMtrun();
+      },
+    });
     this.els.report.replaceChildren(card.el);
     this.reportChart = card.drawChart;
     requestAnimationFrame(() => card.drawChart());
@@ -702,6 +1150,7 @@ export class App {
 
   private redrawCharts(): void {
     this.reportChart?.();
+    this.compareChart?.();
     const r = this.running;
     if (r?.progress) r.live.chart.draw({ kind: r.progress.chart.kind, points: r.progress.chart.points, yLabel: r.progress.chart.kind === 'histogram' ? 'ms' : 'offset (ms)' });
   }

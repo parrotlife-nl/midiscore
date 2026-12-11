@@ -4,13 +4,20 @@
  * - apps import packages, never another app; nothing imports from an app or the start page;
  * - across areas, code imports a package by its bare name (`@miditools/core`), never a file inside it
  *   (`@miditools/core/...` or a relative path into another package, app or the start page); only tests use tests/.
+ * And Core spec §4.1: nothing outside packages/core/src/midi/ touches Web MIDI.
  */
 import { describe, expect, test } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 
 const ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1').replace(/\/$/, '');
-const PACKAGES = ['core', 'notation', 'ui'];
-/** Which packages each package may import. Apps and other areas may import every package. */
+const subdirs = (dir: string) =>
+  readdirSync(`${ROOT}/${dir}`, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name);
+/** Every folder under packages/ and apps/, so a new package or tool is checked without editing this file. */
+const PACKAGES = subdirs('packages');
+const APPS = subdirs('apps');
+/** Which packages each package may import (Core spec §3); a package missing here may import none. */
 const PACKAGE_DEPS: Record<string, string[]> = { core: [], notation: ['core'], ui: ['core'] };
 
 /** Area of a repository path: 'core' | 'notation' | 'ui' | 'app:<name>' | top-level folder name. */
@@ -50,7 +57,7 @@ function violations(from: string, spec: string): string[] {
     target = dst;
   } else return out; // npm dependency or node: builtin
   if (target === src) return out;
-  if (PACKAGES.includes(src) && PACKAGES.includes(target) && !PACKAGE_DEPS[src].includes(target)) out.push(`${src} may not import ${target}`);
+  if (PACKAGES.includes(src) && PACKAGES.includes(target) && !(PACKAGE_DEPS[src] ?? []).includes(target)) out.push(`${src} may not import ${target}`);
   if (target.startsWith('app:') || target === 'site') out.push(`nothing may import from ${target}`);
   return out;
 }
@@ -79,8 +86,11 @@ describe('dependency rules (Core spec §3)', () => {
     .map((e) => e.name);
   const files = dirs.flatMap((d) => listTs(d));
 
-  test('every package has an index', () => {
+  test('every package has an index, every app a main', () => {
+    expect(PACKAGES).toEqual(expect.arrayContaining(['core', 'notation', 'ui']));
     for (const p of PACKAGES) expect(files).toContain(`packages/${p}/src/index.ts`);
+    expect(APPS).toContain('score');
+    for (const a of APPS) expect(files).toContain(`apps/${a}/src/main.ts`);
   });
 
   test('no import breaks a rule', () => {
@@ -105,5 +115,35 @@ describe('dependency rules (Core spec §3)', () => {
     expect(violations('packages/notation/src/a/b.ts', '../model/score')).toEqual([]);
     expect(violations('packages/notation/tests/a.test.ts', '../../../tests/helpers')).toEqual([]);
     expect(violations('packages/notation/src/a.ts', '../../../tests/helpers')).not.toHaveLength(0);
+  });
+});
+
+/**
+ * Web MIDI identifiers. The spike (Core spec §10) is exempt: it measures the browser's own Web MIDI, unwrapped,
+ * and is not a tool.
+ */
+const WEB_MIDI = /\b(requestMIDIAccess|MIDIAccess|MIDIInput|MIDIOutput|MIDIPort|MIDIMessageEvent|MIDIConnectionEvent|onmidimessage)\b|name: *['"]midi['"]/;
+const MIDI_HOME = 'packages/core/src/midi/';
+/**
+ * Temporary: Timing's local stand-ins from before core had ports (Core spec §3). Timing removes this entry when it
+ * moves to core's MidiHub after F3b (#38).
+ */
+const TEMPORARY_EXEMPT = ['apps/timing/src/app.ts', 'apps/timing/src/sim/webmidi.ts'];
+/** Code without comments: a comment may mention the API (as in "MIDIMessageEvent timeStamp"). */
+const code = (path: string) => readFileSync(`${ROOT}/${path}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+describe('Web MIDI stays inside core (Core spec §4.1)', () => {
+  const files = ['packages', 'apps', 'site', 'tests', 'e2e']
+    .filter((d) => subdirs('.').includes(d))
+    .flatMap((d) => listTs(d))
+    .filter((f) => f !== 'tests/architecture.test.ts');
+
+  test('only packages/core/src/midi/ names the Web MIDI API', () => {
+    const offenders = files.filter((f) => !f.startsWith(MIDI_HOME) && !TEMPORARY_EXEMPT.includes(f) && WEB_MIDI.test(code(f)));
+    expect(offenders).toEqual([]);
+  });
+
+  test('the scan finds it where it lives', () => {
+    expect(files.filter((f) => WEB_MIDI.test(code(f)))).toContain(`${MIDI_HOME}webmidi.ts`);
   });
 });

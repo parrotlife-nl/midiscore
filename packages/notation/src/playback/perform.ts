@@ -1,5 +1,5 @@
 /** Score model → timed notes (ties merged), used by playback and "as notated" MIDI export. */
-import { barTicks, fracToTicks } from '@miditools/core';
+import { barTicks, beatsOf, fracToTicks } from '@miditools/core';
 import type { ScoreModel } from '../model/score';
 import { durTicks } from '../transcribe/beams';
 
@@ -24,12 +24,6 @@ export interface Performance {
   spans: Map<string, [number, number]>;
   /** Metronome clicks: every beat, accent on the first of each bar. */
   clicks: { at: number; accent: boolean }[];
-}
-
-/** Beats per bar and beat length in ticks: compound meters (6/8, 9/8, 12/8) count dotted quarters. */
-export function beatsOf(m: { count: number; unit: number }): { beats: number; len: number } {
-  if (m.unit === 8 && m.count % 3 === 0 && m.count > 3) return { beats: m.count / 3, len: 720 };
-  return { beats: m.count, len: 1920 / m.unit };
 }
 
 export function perform(score: ScoreModel): Performance {
@@ -89,29 +83,4 @@ export function perform(score: ScoreModel): Performance {
     for (let b = 0; b < beats; b++) clicks.push({ at: barStarts[mi] + b * len, accent: b === 0 });
   });
   return { notes, barStarts, end, tempo, spans, clicks };
-}
-
-/** Tick → milliseconds with a tempo map. */
-export function tickToMs(tick: number, tempo: { at: number; bpm: number }[]): number {
-  let ms = 0;
-  for (let i = 0; i < tempo.length; i++) {
-    const a = tempo[i].at;
-    const b = i + 1 < tempo.length ? tempo[i + 1].at : Infinity;
-    if (tick <= a) break;
-    const seg = Math.min(tick, b) - a;
-    ms += (seg * 60000) / (tempo[i].bpm * 480);
-  }
-  return ms;
-}
-
-export function msToTick(ms: number, tempo: { at: number; bpm: number }[]): number {
-  let acc = 0;
-  for (let i = 0; i < tempo.length; i++) {
-    const a = tempo[i].at;
-    const b = i + 1 < tempo.length ? tempo[i + 1].at : Infinity;
-    const segMs = ((b - a) * 60000) / (tempo[i].bpm * 480);
-    if (ms <= acc + segMs) return a + ((ms - acc) * tempo[i].bpm * 480) / 60000;
-    acc += segMs;
-  }
-  return 0;
 }
