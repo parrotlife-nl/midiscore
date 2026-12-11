@@ -62,3 +62,39 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 Pass one `VirtualClock` to the scheduler (`clock`, `ticks: clock.ticks()`) and to every simulated port (`clock`),
 then `clock.advanceTo(t)`: minutes of MIDI run instantly and the same way every time. Measure with core's statistics
 (`clockJitter`, `latencySpread`, `tempoAccuracy`, …). See `tests/clock-loopback.test.ts`.
+
+## Device profiles and vocabulary (`src/profiles/`)
+
+Every tool reads device data only through these functions (Core spec §3, §5.3); the data lives in `profiles/`
+(see `profiles/README.md`). Field names in profiles are the JSON's own (MIDI Guide columns, snake_case).
+
+```ts
+const profiles = profileLoader();                 // fetches /data/profiles/<PROFILES_VERSION>/, validates, caches
+const index = await profiles.index();             // id, maker, model, device_type, what is known, TODO count
+const tr8s = await profiles.profile('tr8s');      // 'gm' needs no fetch
+const p = profileOrDefault(assignment?.profile);  // General MIDI when a device has none
+
+ccName(p, 74);              // device name, else the General MIDI name (fallback = false: device only)
+ccType(p, 20);              // { type: 'offset', centre: 64 } | 'choice' with positions | 'switch' | 'level'
+programName(p, 38);         // 0-based Program Change value → name (General MIDI's 128)
+voiceNote(p, 'kick');       // 36; null for a melodic voice
+voiceForNote(p, 42);        // 'hihat_closed' (primary voices win over _alt)
+noteName(p, 60);            // voice name, else the MIDI Guide note row (GM drum map)
+drumVoices(p);              // [id, voice] with notes, in note order
+noteRange(p); polyphony(p); // engine facts; polyphony null when unknown (the setup's override wins)
+p.voices; p.engine; p.sequencer; p.storage; p.timing; p.controls; p.triggers; p.sources; profileTodos(p);
+```
+
+Voices are keyed by vocabulary ids (`kick`, `hihat_closed`, `bass`, `synth`; `kick_alt` for an alternate sound),
+each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, and its `controls` (name, `cc` or `nrpn`).
+
+**Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
+extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
+build time for `profiles/` (`scripts/profiles.ts`) and in the browser for user-made profiles. `validateExtension`,
+`validateProfile` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
+message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
+`Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.
+
+**Vocabulary** (`vocabulary()`, bundled): `vocabularyMode('dorian')` (intervals, MusicXML name; `harmonic_minor`
+exports as `minor`), `modePitchClasses`, `parseNumeral('vii7b5')`, `parseChordSymbol('Am7')`, `swingPreset(58)`,
+`gmNoteOfVoice('kick')`, `voiceOfGmNote(42)`, `isVocabularyVoice(id)`.
