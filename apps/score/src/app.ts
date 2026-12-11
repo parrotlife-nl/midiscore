@@ -14,7 +14,6 @@ import {
   extractNotes,
   fracToTicks,
   noteExport,
-  shelfPut,
   keyName,
   safeName,
   spellingText,
@@ -45,7 +44,7 @@ import {
   type TranscriptionInfo,
   type TranscriptionSettings,
 } from '@miditools/notation';
-import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
+import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { importMidi } from './midiimport';
 import { isMusicXml, readMusicXml } from './musicxml';
 import * as C from './editor/commands';
@@ -557,7 +556,8 @@ export class App {
 
   /** Settings that change the transcription: warn when manual edits would be lost. */
   private changeTranscription(mutate: () => void) {
-    if (this.hasEdits() && !confirm('Re-transcribing replaces your manual edits. Continue?')) {
+    // Without a recording (an opened MusicXML score) nothing is re-transcribed, so no edit is at risk.
+    if (this.raw && this.hasEdits() && !confirm('Re-transcribing replaces your manual edits. Continue?')) {
       this.renderAll();
       return;
     }
@@ -619,6 +619,9 @@ export class App {
     this.raw = null;
     this.channels = [];
     this.userOrdered = true;
+    // The reader has no page size and says "Untitled" without a <work-title>, which other editors often leave out.
+    if (score.meta.title === 'Untitled') score.meta.title = fileName.replace(/\.(musicxml|mxl|xml)$/i, '');
+    score.meta.pageSize = this.settings.pageSize;
     const s = defaultSettings();
     s.title = score.meta.title;
     s.composer = score.meta.composer ?? '';
@@ -632,19 +635,6 @@ export class App {
     this.renderAll();
     this.queueSave();
     this.flash(`Opened ${fileName}: ${score.parts.length} part${score.parts.length === 1 ? '' : 's'}, ${score.measures.length} bars.`);
-  }
-
-  /** Puts the score's MIDI, as notated (with the edits), on the shared shelf for the other tools. */
-  async putOnShelf() {
-    const s = this.score;
-    if (!s) return;
-    const name = safeName(s.meta.title);
-    try {
-      await shelfPut({ name, source: 'score', data: exportMidiNotated(s) });
-      this.flash(`${name} is on the shelf.`);
-    } catch (e) {
-      this.flash((e as Error).message, true);
-    }
   }
 
   async downloadProject() {
@@ -855,7 +845,11 @@ export class App {
   private queueSave() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
-      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score));
+      this.saveTimer = null;
+      // The storage view shows the saved size, so an open Shelf panel follows each save.
+      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score)).then(() => {
+        if (this.side === 'shelf') void this.storageView?.refresh();
+      });
     }, 800);
   }
 
@@ -1441,14 +1435,15 @@ export class App {
     if (mg && meterStr(mg) !== meterStr(this.settings.meter)) {
       root.append(h('div', { class: 'suggest' }, `This looks like ${meterStr(mg)}. `, h('button', { class: 'btn', onclick: () => this.changeTranscription(() => (this.settings.meter = mg)) }, `Switch to ${meterStr(mg)}`)));
     }
-    root.append(
+    // Grid, swing and chord detection shape the transcription; a score without a recording has none.
+    if (this.raw) root.append(
       h('div', { class: 'kv' }, h('span', {}, 'Grid'), select(GRIDS, this.settings.grid, (v) => this.changeTranscription(() => (this.settings.grid = v as GridName)), { title: 'Quantization grid; Auto picks per beat' })),
       h('div', { class: 'kv' }, h('span', {}, 'Swing'), select([['auto', 'Detect'], ['off', 'Off']], this.settings.swing, (v) => this.changeTranscription(() => (this.settings.swing = v as 'auto' | 'off'))),
       ),
     );
     if (s.meta.swing) root.append(h('p', { class: 'lbl' }, `Swing ${Math.round(s.meta.swing * 100)}% detected; written straight with a “Swing” mark.`));
     root.append(
-      h('div', { class: 'kv' }, h('span', {}, 'Chords'), select([['on', 'Show symbols'], ['off', 'Off']], this.settings.chordSymbols ? 'on' : 'off', (v) => this.changeTranscription(() => (this.settings.chordSymbols = v === 'on')))),
+      this.raw ? h('div', { class: 'kv' }, h('span', {}, 'Chords'), select([['on', 'Show symbols'], ['off', 'Off']], this.settings.chordSymbols ? 'on' : 'off', (v) => this.changeTranscription(() => (this.settings.chordSymbols = v === 'on')))) : '',
       h('div', { class: 'kv' }, h('span', {}, 'Chord style'), select([['standard', 'Am7, Cmaj7'], ['jazz', 'A–7, C△7']], s.meta.chordStyle, (v) => {
         this.settings.chordStyle = v as 'standard' | 'jazz';
         const n = C.clone(s);
@@ -1470,7 +1465,7 @@ export class App {
         h('span', { class: 'num', style: 'align-self:center' }, `${Math.round((this.zoom / 40) * 100)}%`),
         h('button', { class: 'btn', 'aria-label': 'Zoom in', onclick: () => { this.zoom = Math.min(80, this.zoom + 5); this.renderScore(); } }, '+'),
       )),
-      h('div', { class: 'kv' }, h('span', {}, 'Play'), select([['score', 'Score (with edits)'], ['raw', 'Recording (as played)']], this.playSource, (v) => (this.playSource = v as 'score' | 'raw'))),
+      this.raw ? h('div', { class: 'kv' }, h('span', {}, 'Play'), select([['score', 'Score (with edits)'], ['raw', 'Recording (as played)']], this.playSource, (v) => (this.playSource = v as 'score' | 'raw'))) : '',
     );
 
     // bar range
@@ -1597,9 +1592,9 @@ export class App {
       h('h3', {}, 'MIDI file'),
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', title: 'Quantized, with your edits', onclick: () => download(exportMidiNotated(s), `${title}.mid`, 'audio/midi') }, 'As notated'),
-        h('button', { class: 'btn', title: 'The raw timing of the recording', disabled: !this.raw, onclick: () => download(exportMidiPlayed(this.raw, s, this.channels, this.settings.bpm), `${title} (as played).mid`, 'audio/midi') }, 'As played'),
+        h('button', { class: 'btn', title: this.raw ? 'The raw timing of the recording' : 'No recording behind this score: the same as notated', onclick: () => download(exportMidiPlayed(this.raw, s, this.channels, this.settings.bpm), `${title} (as played).mid`, 'audio/midi') }, 'As played'),
       ),
-      h('div', { class: 'btnrow' }, h('button', { class: 'btn', title: 'As notated, for Toolbox, Analyzer and the other tools', onclick: () => void this.putOnShelf() }, 'Put on shelf')),
+      this.shelfRow(s),
       h('h3', {}, 'MusicXML'),
       h('p', { class: 'lbl' }, 'For MuseScore, Sibelius, Dorico and other editors.'),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => download(exportMusicXml(s), `${title}.musicxml`, 'application/vnd.recordare.musicxml+xml') }, 'Save MusicXML')),
@@ -1611,6 +1606,15 @@ export class App {
       ),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('export') }, 'Back to score settings')),
     );
+  }
+
+  /** Put on shelf: the score's MIDI as notated (with the edits), for Toolbox, Analyzer and the other tools. */
+  private shelfRow(s: ScoreModel): HTMLElement {
+    const row = h('div', { class: 'btnrow' });
+    const b = putOnShelfButton(row, () => ({ name: safeName(s.meta.title), source: 'score', data: exportMidiNotated(s) }), { say: (text, err) => this.flash(text, err) });
+    b.classList.add('btn');
+    b.title = 'As notated, for Toolbox, Analyzer and the other tools';
+    return row;
   }
 
   private renderShelf(root: HTMLElement) {

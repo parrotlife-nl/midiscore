@@ -35,7 +35,7 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await expectNotation(page);
   await page.getByRole('button', { name: 'Export' }).click();
   await page.getByRole('button', { name: 'Put on shelf' }).click();
-  await expect(page.locator('#status')).toContainText('bassline is on the shelf');
+  await expect(page.locator('#status')).toContainText('"bassline" is on the shelf');
 
   await page.getByRole('button', { name: 'Shelf', exact: true }).click();
   const shelf = page.getByLabel('Shared shelf');
@@ -45,9 +45,10 @@ test('the shared shelf: put the score on it, open it back, delete the saved proj
   await expect(page.locator('#status')).toContainText('Opened bassline');
   await expectNotation(page);
 
-  // The auto-saved project shows in Score's storage view, and can be deleted there.
+  // The auto-saved project shows in Score's storage view once the save is in (the open panel follows each save),
+  // and can be deleted there.
   await page.getByRole('button', { name: 'Shelf', exact: true }).click();
-  await expect(page.locator('.mt-storage-row[data-ns="score"]')).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator('.mt-storage-row[data-ns="score"]')).toBeVisible();
   await page.getByRole('button', { name: 'Delete your Score projects…' }).click();
   await page.getByRole('button', { name: 'Delete your Score projects now' }).click();
   await expect(page.locator('#status')).toContainText('Deleted the saved project');
@@ -65,4 +66,8 @@ test('a score saved as MusicXML opens again as notation', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.musicxml', mimeType: 'application/xml', buffer: Buffer.concat(xml) });
   await expect(page.locator('#status')).toContainText(/Opened bassline\.musicxml: 1 part, \d+ bars/);
   await expectNotation(page);
+  // No recording behind it: nothing to re-transcribe, and "as played" is the notated score.
+  await expect(page.locator('#inspector').getByText('Grid', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Export' }).click();
+  await expect(page.getByRole('button', { name: 'As played' })).toBeEnabled();
 });
