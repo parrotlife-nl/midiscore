@@ -78,7 +78,8 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
       h('span', { class: 'mt-storage-size' }, formatBytes(bytes)),
       records > 0 &&
         confirming !== ns &&
-        h('button', { type: 'button', class: 'mt-storage-btn', onclick: () => ((confirming = ns), void refresh()) }, 'Delete…'),
+        // Every row has a "Delete…" button; the accessible name says which tool's data it deletes.
+        h('button', { type: 'button', class: 'mt-storage-btn', 'aria-label': `Delete ${label.data.replace(/^Your /, 'your ')}…`, onclick: () => ((confirming = ns), void refresh()) }, 'Delete…'),
     );
     if (confirming !== ns || records === 0) return li;
     const yes = h(
@@ -86,6 +87,7 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
       {
         type: 'button',
         class: 'mt-storage-btn mt-storage-danger',
+        'aria-label': `Delete ${label.data.replace(/^Your /, 'your ')} now`,
         onclick: async () => {
           confirming = null;
           await clearNamespace(ns);
@@ -95,7 +97,7 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
       },
       'Delete',
     );
-    const no = h('button', { type: 'button', class: 'mt-storage-btn', onclick: () => ((confirming = null), void refresh()) }, 'Cancel');
+    const no = h('button', { type: 'button', class: 'mt-storage-btn', 'aria-label': `Keep ${label.data.replace(/^Your /, 'your ')}`, onclick: () => ((confirming = null), void refresh()) }, 'Cancel');
     li.append(
       h(
         'div',

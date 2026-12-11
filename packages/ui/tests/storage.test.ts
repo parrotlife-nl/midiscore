@@ -36,6 +36,11 @@ describe('storage view', () => {
     await settle();
     const rows = [...el.querySelectorAll('.mt-storage-row')].map((r) => r.textContent);
     expect(rows).toEqual(['Score3 bytesDelete…', 'Timing1.5 KBDelete…']);
+    // Two "Delete…" buttons, each named for its own tool's data.
+    expect([...el.querySelectorAll('.mt-storage-row button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Delete your Score projects…',
+      'Delete your Timing runs…',
+    ]);
     expect(el.textContent).toContain('2.0 KB');
     expect(el.textContent).toContain('1.0 GB');
     expect(button(el, 'Keep my data')).toBeTruthy();
