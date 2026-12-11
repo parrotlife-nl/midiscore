@@ -136,3 +136,28 @@ await storeKeys('timing');                  // this namespace's keys, sorted
   and databases from before the shared one are not read.
 - `download(data, name, type)` and `safeName(title)` save a file from the browser.
 - Tests run against the repository's `tests/fake-indexeddb.ts` (`installFakeIndexedDB()`), a small in-memory IndexedDB.
+
+## Shared shelf (`src/shelf/`)
+
+MIDI files any tool can put on and any tool can open (Core spec §4.7), with name, source tool, date, size, track
+count and, for Librarian files, device and slot.
+
+```ts
+const entry = await shelfPut({ name: 'Groove 3', source: 'toolbox', data: smfBytes });   // ShelfEntry
+await shelfPut({ name: 'A01', source: 'librarian', data, device: { profile: 'tr8s', alias: 'Studio TR' }, slot: 'A01' });
+await shelfList();                 // ShelfEntry[], newest first, without file bytes
+await shelfOpen(entry.id);         // { entry, data: Uint8Array } | null
+await shelfRename(entry.id, 'Groove 4');
+await shelfRemove(entry.id);       // absent ids are fine
+const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 'remove', id }, this tab and others
+```
+
+- `shelfPut` refuses data that is not a Standard MIDI File (MThd header) and bad metadata with a `ShelfError` whose
+  message can be shown as is; `slot` goes only with `device`. `source` is a `ShelfSource`: analyzer, score,
+  practice, toolbox, librarian.
+- Storage in namespace `shelf`: `index` holds every entry (schema `profiles/schemas/shelf.schema.json`, kind
+  `shelf-index`) so listing is one small read; `file:<id>` holds `{ schemaVersion, id, data }` with the bytes base64.
+  A record of another `schemaVersion` is refused with a `ShelfError` and left untouched.
+- Changes reach other tabs over `BroadcastChannel('miditools-shelf')`. Writes from one tab are serialised; two tabs
+  writing in the same instant can still lose one index update.
+- The ready-made panel and button are in `@miditools/ui` (`mountShelf`, `putOnShelfButton`).

@@ -11,6 +11,7 @@ import indexSchema from '../../../../profiles/schemas/device-profile-index.schem
 import vocabularySchema from '../../../../profiles/schemas/vocabulary.schema.json';
 import mtprojSchema from '../../../../profiles/schemas/mtproj.schema.json';
 import mtrunSchema from '../../../../profiles/schemas/mtrun.schema.json';
+import shelfSchema from '../../../../profiles/schemas/shelf.schema.json';
 
 type Schema = Record<string, unknown>;
 
@@ -22,6 +23,7 @@ const SCHEMAS: Record<string, Schema> = {
   'device-profile-index.schema.json': indexSchema,
   'mtproj.schema.json': mtprojSchema,
   'mtrun.schema.json': mtrunSchema,
+  'shelf.schema.json': shelfSchema,
 };
 
 const ANNOTATIONS = new Set(['$schema', '$id', '$defs', 'title', 'description', 'default', 'examples']);
