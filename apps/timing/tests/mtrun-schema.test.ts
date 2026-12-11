@@ -3,12 +3,17 @@ import { describe, expect, test } from 'vitest';
 import { schemaProblems } from '@miditools/core';
 import { comparisonFile, runFile } from '../src/files';
 import type { Run } from '../src/types';
-import { CASES } from './cases/cases';
+import { CASES, type SimCase } from './cases/cases';
 
 const SCHEMA = 'mtrun.schema.json';
 
+// Each case runs once per file: the cases are deterministic, and the later tests reuse the outcomes.
+const outcomes = new Map<string, ReturnType<SimCase['run']>>();
+
 async function caseRun(name: string, setupName = 'Direct'): Promise<Run> {
-  const o = await CASES.find((c) => c.name === name)!.run();
+  let pending = outcomes.get(name);
+  if (!pending) outcomes.set(name, (pending = CASES.find((c) => c.name === name)!.run()));
+  const o = await pending;
   return {
     id: `${name}-${setupName}`,
     test: o.test,
@@ -29,8 +34,9 @@ async function caseRun(name: string, setupName = 'Direct'): Promise<Run> {
 }
 
 describe('mtrun.schema.json', () => {
-  test('a run file of every simulated case matches', async () => {
-    for (const c of CASES) expect(schemaProblems(runFile(await caseRun(c.name)), SCHEMA), c.name).toEqual([]);
+  // One test per case, so each has its own time budget instead of all of them sharing one.
+  test.each(CASES.map((c) => c.name))('the run file of simulated case %s matches', async (name) => {
+    expect(schemaProblems(runFile(await caseRun(name)), SCHEMA)).toEqual([]);
   });
 
   test('a comparison matches', async () => {

@@ -3,11 +3,10 @@
  * on two channels of one port). The clock comes from Timing, from device A, or from nowhere (free-run).
  */
 import { drift as driftStats, percentile } from '@miditools/core';
-import { floorFor } from '../analysis';
-import { analyzeDrift, pairBeats } from '../analysis/drift';
+import { pairBeats } from '../analysis/drift';
 import type { DriftRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
+import { analysed, byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 
@@ -67,9 +66,8 @@ export const driftRunner: Runner = (ctx) =>
         for (const off of offs) off();
         endClock(scheduler, midiClock, clock.now());
       },
-      finish(stoppedEarly) {
-        const a = analyzeDrift(raw, { bpm, floorMs: floorFor('drift', ctx.floor), stoppedEarly });
-        return { raw, ...a };
+      async finish(stoppedEarly) {
+        return { raw, ...(await analysed(ctx, 'drift', raw, { stoppedEarly })) };
       },
     };
   });
