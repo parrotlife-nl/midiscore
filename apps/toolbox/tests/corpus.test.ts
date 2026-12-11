@@ -7,6 +7,7 @@ import { readMidiFile, writeMidiFile } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { parseMidi } from 'midi-file';
+import { History } from '../src/history';
 import { runStep } from '../src/ops';
 import type { NamedFile, Step } from '../src/types';
 import { sampleFile as sample } from './helpers';
@@ -48,6 +49,13 @@ describe('round-trip corpus', () => {
     expect(skipped).toEqual([]);
     expect(events(writeMidiFile(file))).toEqual(events(original));
   });
+
+  test.each(files)('%s is byte-identical after open and save with no steps', (f) => {
+    const original = new Uint8Array(readFileSync(`${ROOT}/${f}`));
+    const { file } = readMidiFile(original);
+    const saved = new History({ name: 'x', file }).result().outputs[0].file;
+    expect(Buffer.from(writeMidiFile(saved)).equals(Buffer.from(original))).toBe(true);
+  });
 });
 
 describe('unknown chunks', () => {
@@ -78,6 +86,17 @@ describe('unknown chunks', () => {
     expect(readMidiFile(bytes).file.chunks.map((c) => [c.id, [...c.data]])).toEqual([['XFIH', [1, 2, 3]], ['XFKM', [4, 5]]]);
     expect(ids(bytes)[0]).toBe('XFIH');
     expect(ids(bytes).at(-1)).toBe('XFKM');
+  });
+
+  test('every file of a split keeps them, the trailing one after its last track', () => {
+    const outs = runStep([withChunks()], { op: 'splitPerTrack' }).outputs;
+    expect(outs.length).toBeGreaterThan(1);
+    for (const o of outs) {
+      const bytes = writeMidiFile(o.file);
+      expect(ids(bytes)[0]).toBe('XFIH');
+      expect(ids(bytes).at(-1)).toBe('XFKM');
+      expect(ids(bytes).filter((x) => x === 'MTrk')).toHaveLength(o.file.tracks.length);
+    }
   });
 
   test('a join keeps the first file’s chunks', () => {

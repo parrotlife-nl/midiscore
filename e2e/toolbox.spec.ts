@@ -358,7 +358,7 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await target.selectOption({ label: 'Roland TR-8S' });
   const problems = page.getByRole('region', { name: 'Problems' });
   await expect(problems).toContainText('Parts on channels the TR-8S doesn’t use');
-  await expect(problems).toContainText('No sequencer data for this device');
+  // Whether the TR-8S profile has sequencer data is the profiles' business; devices.test.ts covers both cases.
   const steps = page.getByRole('list', { name: 'Steps' });
 
   await page.getByRole('button', { name: 'Map to device', exact: true }).click();
@@ -398,4 +398,63 @@ test('target device: a TR-8S problem is fixed, drums are mapped with the table, 
   await expect(page.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
+});
+
+test('the shared shelf: put the result on it, open it back, see it in the storage view', async ({ page }) => {
+  await page.goto('/toolbox/');
+  const shelf = page.getByLabel('Shared shelf');
+  await expect(shelf).toContainText('The shelf is empty');
+
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
+  await page.getByRole('button', { name: 'Put on shelf' }).click();
+  await expect(page.locator('#status')).toContainText('faulty-edited is on the shelf');
+  const row = shelf.locator('.mt-shelf-row', { hasText: 'faulty-edited' });
+  await expect(row).toContainText('Toolbox');
+
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('#status')).toContainText('Opened faulty-edited');
+  await expect(page.getByRole('list', { name: 'Opened files' }).getByRole('listitem')).toHaveCount(2);
+  await expect(page.locator('#top .fname')).toHaveText('faulty-edited');
+  // The fix is in the file now: the problem it fixed is gone from the shelf copy.
+  await expect(page.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveCount(0);
+
+  // Toolbox's storage view shows Toolbox's data only; the shelf is managed in its own panel.
+  await page.getByText('Saved in this browser', { exact: true }).first().click();
+  await expect(page.locator('#files .storage')).toContainText('Nothing saved yet');
+  await expect(page.locator('.mt-storage-row')).toHaveCount(0);
+});
+
+test('a damaged file opens as far as possible and says what was skipped', async ({ page }) => {
+  await page.goto('/toolbox/');
+  const whole = faulty();
+  // Cut inside the second track: its length still claims the full track.
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'cut.mid', mimeType: 'audio/midi', buffer: whole.subarray(0, whole.length - 12) });
+  await expect(page.locator('#status')).toContainText('Opened cut.mid as far as possible');
+  const notice = page.getByRole('note').filter({ hasText: 'Damaged or non-standard file' });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('listitem').first()).not.toBeEmpty();
+  await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
+});
+
+test('saved recipes: a reminder to export them, gone once they are exported', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
+  await page.getByRole('button', { name: 'Save as recipe' }).click();
+  const save = page.getByRole('form', { name: 'Save as recipe' });
+  await save.getByLabel('Recipe name').fill('Just fix');
+  await save.getByRole('button', { name: 'Save recipe' }).click();
+
+  const reminder = page.locator('#files .reminder');
+  await expect(reminder).toContainText('Your Toolbox recipes are only in this browser');
+  const download = page.waitForEvent('download');
+  await reminder.getByRole('button', { name: 'Export' }).click();
+  expect((await download).suggestedFilename()).toBe('just-fix.mtrecipe');
+  await expect(reminder).toBeEmpty();
+  await expect(page.getByRole('button', { name: 'Export saved' })).toBeVisible();
+
+  await page.getByText('Saved in this browser', { exact: true }).first().click();
+  await expect(page.locator('.mt-storage-row')).toHaveCount(1);
+  await expect(page.locator('.mt-storage-row[data-ns="toolbox"]')).toContainText('Toolbox');
 });
