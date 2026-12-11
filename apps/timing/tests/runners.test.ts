@@ -1,21 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import { plannedDuration, RUNNERS } from '../src/runners';
-import { AcceleratedClock, VirtualClock } from '../src/sim/clock';
-import { createClockSource } from '../src/sim/clocksource';
+import { createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
+import { runScheduler } from '../src/runners/common';
+import { AcceleratedClock, inOrder } from '../src/sim/accelerated';
 import { createDriftPair } from '../src/sim/driftpair';
-import { createFollower } from '../src/sim/follower';
-import { createLoopback } from '../src/sim/loopback';
-import { createSimulatedRig, isSimulated, SIMULATED_PORT_NAMES } from '../src/sim/rig';
-import { Scheduler } from '../src/sim/scheduler';
-import { seededRandom } from '../src/sim/random';
-import type { TimerClock } from '../src/sim/types';
+import { createSimulatedRig, isSimulated, RunningClockSource, SIMULATED_PORT_NAMES } from '../src/sim/rig';
 import type { ClockStabilityResult, DriftResult, FollowResult, RoundTripResult, SelfTestResult } from '../src/types';
 import { FINE_FLOOR, runVirtual } from './helpers';
 
 describe('runners on a VirtualClock', () => {
   test('clock stability stopped early is short and keeps what it collected', async () => {
     const clock = new VirtualClock();
-    const input = createClockSource({ clock, bpm: 120, autoStart: true });
+    const input = new RunningClockSource({ clock, bpm: 120 });
     const { outcome, progress } = await runVirtual(clock, RUNNERS['clock-stability'], { settings: { length: 'default', bpm: 120 }, input, floor: FINE_FLOOR }, { stopAfterMs: 30_000 });
     expect(outcome.stoppedEarly).toBe(true);
     expect(outcome.judgement?.verdict).toBe('short');
@@ -71,7 +67,7 @@ describe('runners on a VirtualClock', () => {
 
   test('self-test without a loopback ends after the burst window', async () => {
     const clock = new VirtualClock();
-    const input = createClockSource({ clock, bpm: 120, autoStart: true });
+    const input = new RunningClockSource({ clock, bpm: 120 });
     const { outcome } = await runVirtual(clock, RUNNERS['self-test'], { settings: { length: 'default' }, input, floor: FINE_FLOOR });
     const r = outcome.result as SelfTestResult;
     expect(outcome.durationMs).toBeLessThan(3000);
@@ -81,7 +77,7 @@ describe('runners on a VirtualClock', () => {
 
   test('clock follow with a tempo step: the lagging follower settles after a couple of beats', async () => {
     const clock = new VirtualClock();
-    const f = createFollower({ clock, offset: { kind: 'normal', mean: 4, sd: 0.2 }, lagBeats: 2 });
+    const f = createFollower({ clock, offset: { kind: 'normal', mean: 4, sd: 0.2 }, tempoLagBeats: 2 });
     const { outcome } = await runVirtual(clock, RUNNERS['clock-follow'], { settings: { length: 'quick', bpm: 120, tempoStep: true }, input: f.input, output: f.output, floor: FINE_FLOOR });
     const r = outcome.result as FollowResult;
     expect(r.tempoChangeBeats).not.toBeNull();
@@ -120,33 +116,34 @@ describe('runners on a VirtualClock', () => {
 });
 
 describe('sim', () => {
-  test('scheduler: a MIDI clock records every pulse, and a tempo step changes the spacing', () => {
+  test('scheduler: onSent gives the scheduled time of every pulse, and a tempo step changes the spacing', () => {
     const clock = new VirtualClock();
     const received: [number, number][] = [];
     const l = createLoopback({ clock });
     l.input.addListener((m) => received.push([m.timeStamp, m.data[0]!]));
-    const s = new Scheduler({ clock });
+    const s = runScheduler(clock);
+    const pulses: number[] = [];
+    s.onSent((e) => e.data?.[0] === 0xf8 && pulses.push(e.t));
     const c = s.midiClock(l.output, { bpm: 120 });
     c.start(100);
     c.setTempo(125, 1100);
     clock.advanceTo(2000);
-    // Pulses up to the look-ahead are already in the port: clear them, as the runners do, then stop.
-    l.output.clear();
+    // Pulses up to the look-ahead are already in the port: Stop, then the scheduler clears them, as the runners do.
     c.stop(2000);
+    s.stop(2000);
     clock.advanceTo(2500);
-    s.dispose();
     expect(received[0]).toEqual([100, 0xfa]);
-    expect(c.pulses[1]! - c.pulses[0]!).toBeCloseTo(60000 / (120 * 24), 9);
-    expect(c.pulses.at(-1)! - c.pulses.at(-2)!).toBeCloseTo(60000 / (125 * 24), 9);
-    expect(received.filter((r) => r[1] === 0xf8).map((r) => r[0])).toEqual(c.pulses.filter((t) => t <= 2000));
-    expect(received.at(-1)![1]).toBe(0xfc);
+    expect(pulses[1]! - pulses[0]!).toBeCloseTo(60000 / (120 * 24), 9);
+    expect(pulses.at(-1)! - pulses.at(-2)!).toBeCloseTo(60000 / (125 * 24), 9);
+    expect(received.filter((r) => r[1] === 0xf8).map((r) => r[0])).toEqual(pulses.filter((t) => t <= 2000));
+    expect(received.at(-1)).toEqual([2000, 0xfc]);
   });
 
-  test('timers that fire late never leak into simulated timing', async () => {
-    // Like an accelerated clock behind throttled browser timers: every callback runs up to 150 ms late.
+  /** An own-clock run where every timer callback runs up to 150 ms late (an accelerated clock behind throttled browser timers). */
+  async function lateOwnClock(order: (c: TimerClock) => TimerClock) {
     const virtual = new VirtualClock();
     const rng = seededRandom(9);
-    const laggy: TimerClock = { now: () => virtual.now(), at: (t, fn) => virtual.at(t + 150 * rng.next(), fn) };
+    const laggy = order({ now: () => virtual.now(), at: (t, fn) => virtual.at(t + 150 * rng.next(), fn) });
     const l = createLoopback({ clock: laggy, delay: { kind: 'normal', mean: 2, sd: 0.1 } });
     const handle = RUNNERS['own-clock']({ clock: laggy, settings: { length: 'quick', bpm: 120 }, input: l.input, output: l.output, floor: FINE_FLOOR });
     let done = false;
@@ -156,9 +153,21 @@ describe('sim', () => {
       await Promise.resolve();
       await Promise.resolve();
     }
-    const r = (await handle.done).result as ClockStabilityResult;
+    return (await handle.done).result as ClockStabilityResult;
+  }
+
+  test('timers that fire late never leak into simulated timing', async () => {
+    // As the UI runs simulated ports: AcceleratedClock runs its timers in order through inOrder.
+    const r = await lateOwnClock(inOrder);
     expect(r).toMatchObject({ dropped: 0, extra: 0 });
     expect(r.phaseJitter.p99).toBeLessThan(0.4);
+  });
+
+  // Core's SimulatedOutput puts each message on its own timer, so late timers hand pulses to the loopback out of
+  // order. When this starts passing, core delivers in order itself: remove inOrder (src/sim/accelerated.ts).
+  test.fails('core alone: late timers reorder what a simulated output hands to its device', async () => {
+    const r = await lateOwnClock((c) => c);
+    expect(r).toMatchObject({ dropped: 0, extra: 0 });
   });
 
   test('accelerated clock runs faster than real time', async () => {
@@ -195,6 +204,10 @@ describe('sim', () => {
     expect(rig.outputs.map((p) => p.name)).toContain(SIMULATED_PORT_NAMES.loopback);
     expect([...rig.inputs, ...rig.outputs].every(isSimulated)).toBe(true);
     expect(new Set(rig.inputs.map((p) => p.id)).size).toBe(rig.inputs.length);
+    // One hub lists them, as in the app.
+    const hub = new MidiHub();
+    for (const p of [...rig.inputs, ...rig.outputs]) hub.add(p);
+    expect(hub.inputs().map((p) => p.name)).toEqual(names);
     rig.configure({ length: 'default', noteEvery: 'beat', driftClock: 'free-run' });
   });
 

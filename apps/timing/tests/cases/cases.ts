@@ -5,12 +5,16 @@
  */
 import type { RunOutcome } from '../../src/runners/api';
 import { RUNNERS } from '../../src/runners';
-import { VirtualClock } from '../../src/sim/clock';
-import { createClockSource, type ClockSourceOptions } from '../../src/sim/clocksource';
-import { coarseInput } from '../../src/sim/coarse';
-import { createDriftPair } from '../../src/sim/driftpair';
-import { createFollower } from '../../src/sim/follower';
-import { createLoopback, DIN_BYTE_MS, type LoopbackOptions } from '../../src/sim/loopback';
+import {
+  createClockSource,
+  createFollower,
+  createFreeRunner,
+  createLoopback,
+  DIN_BYTE_MS,
+  VirtualClock,
+  type ClockSourceOptions,
+  type LoopbackOptions,
+} from '@miditools/core';
 import type { ClockStabilityResult, Floor, SelfTestResult } from '../../src/types';
 import { FINE_FLOOR, runVirtual } from '../helpers';
 
@@ -22,9 +26,13 @@ export interface SimCase {
   /** Simulated (virtual) duration; documentation only. */
 }
 
-async function clockCase(source: Omit<ClockSourceOptions, 'clock' | 'autoStart'>, bpmSetting?: number): Promise<RunOutcome> {
+/** The device is already running when the run begins listening: Start 50 ms in. */
+const CLOCK_START_MS = 50;
+
+async function clockCase(source: Omit<ClockSourceOptions, 'clock'>, bpmSetting?: number): Promise<RunOutcome> {
   const clock = new VirtualClock();
-  const input = createClockSource({ ...source, clock, autoStart: true });
+  const input = createClockSource({ ...source, clock });
+  input.start(CLOCK_START_MS);
   const { outcome } = await runVirtual(clock, RUNNERS['clock-stability'], {
     settings: { length: 'default', bpm: bpmSetting },
     input,
@@ -72,7 +80,7 @@ export const CASES: SimCase[] = [
           kind: 'mixture',
           parts: [
             { weight: 0.95, dist: normal(7, 0.3) },
-            { weight: 0.05, dist: { kind: 'lognormal', median: 4, sigma: 0.5, shift: 7 } },
+            { weight: 0.05, dist: normal(10.5, 1.5) },
           ],
         },
         seed: 22,
@@ -80,9 +88,9 @@ export const CASES: SimCase[] = [
   },
   {
     name: 'loopback-loses-under-load',
-    // A DIN cable at 1,000 CC/s into an interface with a small buffer: a message finding more than two bytes
-    // queued in front of it is lost half the time.
-    run: () => roundTripCase({ delay: normal(2, 0.3), byteMs: DIN_BYTE_MS, overflow: { bytes: 2, loss: 0.5 }, seed: 23 }, 1000),
+    // A DIN cable at 1,000 CC/s into an interface with a small buffer: a message sent while more than 2.5 bytes
+    // still wait on the wire is lost.
+    run: () => roundTripCase({ delay: normal(2, 0.3), byteMs: DIN_BYTE_MS, queueLimitBytes: 2.5, seed: 23 }, 1000),
     derived: (o) => ({ adviceMentionsCongestion: /congested/.test(o.judgement?.advice ?? '') }),
   },
   {
@@ -105,22 +113,16 @@ export const CASES: SimCase[] = [
     name: 'drift-3ms-per-minute',
     async run() {
       const clock = new VirtualClock();
-      // 50 ppm at 120 BPM: 0.025 ms per 500 ms beat, 3 ms per minute.
-      const pair = createDriftPair({
-        clock,
-        mode: 'free-run',
-        bpm: 120,
-        a: { offset: normal(0, 0.2) },
-        b: { offset: normal(0, 0.2), tempoErrorPpm: 50 },
-        seed: 41,
-      });
+      // 50 ppm at 120 BPM: 0.025 ms per 500 ms beat, 3 ms per minute. Never synced: B starts 37 ms after A.
+      const a = createFreeRunner({ clock, bpm: 120, jitter: normal(0, 0.2), startAt: 100, seed: 41 });
+      const b = createFreeRunner({ clock, bpm: 120, jitter: normal(0, 0.2), tempoErrorPpm: 50, startAt: 137, seed: 42 });
       const { outcome } = await runVirtual(
         clock,
         RUNNERS.drift,
         {
           settings: { length: 'default', bpm: 120, driftClock: 'free-run', driftSplit: 'ports' },
-          input: pair.inputA,
-          inputB: pair.inputB,
+          input: a,
+          inputB: b,
           floor: FINE_FLOOR,
         },
         { stepMs: 2000 },
@@ -133,8 +135,8 @@ export const CASES: SimCase[] = [
     async run() {
       // The self-test sets the floor from the loopback's coarse stamps; the round trip is then judged with it.
       const clock = new VirtualClock();
-      const l = createLoopback({ clock, delay: normal(2, 0.3), seed: 51 });
-      const input = coarseInput(l.input, 1);
+      const l = createLoopback({ clock, delay: normal(2, 0.3), timestampGridMs: 1, seed: 51 });
+      const input = l.input;
       const self = await runVirtual(clock, RUNNERS['self-test'], { settings: { length: 'default' }, input, output: l.output, floor: FINE_FLOOR });
       const floor = { inputMs: (self.outcome.result as SelfTestResult).input.floorMs };
       const { outcome } = await runVirtual(clock, RUNNERS['round-trip'], { settings: { length: 'default' }, input, output: l.output, floor });

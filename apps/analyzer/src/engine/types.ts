@@ -37,7 +37,21 @@ export interface EngineOptions {
 
 export const DEFAULT_OPTIONS: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null };
 
-/** Beat grid on the ms timeline: beat n (0-based from bar 1 beat 1) falls at origin + n × beatMs. */
+/**
+ * Meter detected from the notes (clock gives the tempo only). The counted beat is the lower number: 7/8 and 6/8
+ * count eighths, 3/4 quarters. `grouping` gives the beat groups of an x/8 bar in eighths ([2, 2, 3]), null for x/4.
+ */
+export interface Meter {
+  count: number;
+  unit: number;
+  grouping: number[] | null;
+  confidence: number;
+}
+
+/**
+ * Beat grid on the ms timeline: counted beat n (0-based from bar 1 beat 1) falls at origin + n × beatMs. Beats are
+ * the meter's unit (eighths in 6/8 and 7/8), so beatsPerBar is the meter's count.
+ */
 export interface Grid {
   originMs: number;
   beatMs: number;
@@ -157,14 +171,17 @@ export interface GrooveVoice {
   /** Drum note number. */
   note: number;
   name: string;
-  /** Per 16th step (16 per bar in 4/4): mean velocity, mean offset (ms), hit count. null = no hits on that step. */
+  /** Per 16th step (16 per bar in 4/4, 12 in 3/4 and 6/8, 14 in 7/8): mean velocity, mean offset (ms), hit count. null = no hits on that step. */
   velocity: (number | null)[];
   offsetMs: (number | null)[];
   hits: number[];
 }
 
 export interface GrooveResult {
+  /** 16ths per bar. */
   steps: number;
+  /** Steps (0-based) where a beat or beat group starts: [0, 4, 8, 12] in 4/4, [0, 6] in 6/8, [0, 4, 8] in 7/8 2+2+3. */
+  beats: number[];
   voices: GrooveVoice[];
 }
 
@@ -204,6 +221,8 @@ export interface Snapshot {
   windowBars: { from: number; to: number } | null;
   position: { bar: number; beat: number } | null;
   grid: Grid | null;
+  /** Meter with confidence and hysteresis; null before a grid exists. */
+  meter: Meter | null;
   playing: boolean;
   tempo: TempoResult;
   clock: ClockResult;

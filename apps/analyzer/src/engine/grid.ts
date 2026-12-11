@@ -1,6 +1,7 @@
 /**
  * Where a moment falls in the music: the beat position of a timestamp, from MIDI clock or from an estimated tempo.
- * Positions are in beats (quarter notes) from bar 1 beat 1; every metric that needs a grid goes through a TimeMap.
+ * A TimeMap counts quarter notes from bar 1 beat 1; a MeterMap counts the meter's beats (eighths in 7/8) on top of
+ * it. Every metric that needs a grid goes through one.
  */
 import { PULSES_PER_QUARTER } from '@miditools/core';
 
@@ -8,14 +9,42 @@ export interface TimeMap {
   /** Changes whenever positions of earlier moments would change, so derived results must be rebuilt. */
   key: string;
   source: 'clock' | 'estimate' | 'none';
-  beatsPerBar: number;
   beat(t: number): number;
   time(beat: number): number;
   /** Local length of a beat in ms around t. */
   beatMs(t: number): number;
 }
 
-export const BEATS_PER_BAR = 4;
+/** One stretch of a single meter, from a downbeat (in quarter notes) to the next stretch. */
+export interface MeterSegment {
+  fromQuarter: number;
+  /** Beats per bar. */
+  count: number;
+  /** Quarter notes per counted beat (1/2 in x/8). */
+  quarters: number;
+}
+
+/**
+ * A TimeMap in the meter's beats, piecewise when the meter changes: beats and bars count on across the changes
+ * (a bar cut short by a change is a bar), so earlier bars keep their numbers.
+ */
+export interface MeterMap extends TimeMap {
+  /** The quarter-note map underneath. */
+  base: TimeMap;
+  /** Bar (0-based) of a beat position. */
+  bar(beat: number): number;
+  /** Beat position of a bar's downbeat. */
+  barStart(bar: number): number;
+  /** Beats in a full bar of this bar's meter. */
+  barBeats(bar: number): number;
+  /** Quarter notes per counted beat in this bar. */
+  quarters(bar: number): number;
+  /** Bar index plus the share of that bar played at a beat position. */
+  barPos(beat: number): number;
+  /** Quarter note of the first bar line at or after a quarter note. */
+  nextBarLine(quarter: number): number;
+}
+
 const DEFAULT_PULSE_MS = 60000 / (120 * PULSES_PER_QUARTER);
 /** Pulses the local fit uses: one beat, enough to smooth jitter, short enough to follow a tempo ramp. */
 const FIT_PULSES = PULSES_PER_QUARTER;
@@ -33,6 +62,8 @@ export class ClockTrack {
   /** Every pulse time from this port, running or not (tempo and jitter use these). */
   readonly allPulses: number[] = [];
   running = false;
+  /** Next bar line (in quarters) at or after a quarter note, so a new Start begins on a bar line of the meter. */
+  barLine: (quarter: number) => number = (q) => Math.ceil(q / 4 - 1e-9) * 4;
   /** Pulse count of the latest segment at Stop, for Continue. */
   private stoppedAt: number | null = null;
   private spp: number | null = null;
@@ -76,7 +107,7 @@ export class ClockTrack {
     const end = this.stoppedAt ?? last.base + last.pulses.length / PULSES_PER_QUARTER;
     if (kind === 'continue') return this.spp !== null ? Math.max(end, this.spp / 4) : end;
     // A new Start keeps bar numbers rising: the song starts again at the next whole bar.
-    return Math.ceil(end / BEATS_PER_BAR + 1e-9) * BEATS_PER_BAR;
+    return this.barLine(end + 1e-6);
   }
 
   /** Usable as a grid once one segment has two pulses. */
@@ -129,7 +160,6 @@ export function clockMap(track: ClockTrack, port: string): TimeMap {
   return {
     key: `clock:${port}:${segs.length ? segs[0].pulses[0] : 0}`,
     source: 'clock',
-    beatsPerBar: BEATS_PER_BAR,
     beat(t) {
       const s = segFor(t);
       const { a, b } = local(s, t);
@@ -155,9 +185,81 @@ export function linearMap(originMs: number, beatMs: number, source: 'estimate' |
   return {
     key,
     source,
-    beatsPerBar: BEATS_PER_BAR,
     beat: (t) => (t - originMs) / beatMs,
     time: (beat) => originMs + beat * beatMs,
     beatMs: () => beatMs,
+  };
+}
+
+interface Seg extends MeterSegment {
+  beat0: number;
+  bar0: number;
+}
+
+/** The quarter-note map counted in the meters' beats; `segments` start with one at quarter 0, in order. */
+export function meterMap(base: TimeMap, segments: MeterSegment[], meterKey: string): MeterMap {
+  const segs: Seg[] = [];
+  for (const m of segments) {
+    const prev = segs[segs.length - 1];
+    if (!prev) {
+      segs.push({ ...m, beat0: 0, bar0: 0 });
+      continue;
+    }
+    // The last beat and bar before a change may be cut short: they still count as one.
+    const beat0 = prev.beat0 + Math.ceil((m.fromQuarter - prev.fromQuarter) / prev.quarters - 1e-6);
+    segs.push({ ...m, beat0, bar0: prev.bar0 + Math.ceil((beat0 - prev.beat0) / prev.count - 1e-6) });
+  }
+  const byQuarter = (q: number) => {
+    let s = segs[0];
+    for (const x of segs) if (x.fromQuarter <= q + 1e-9) s = x;
+    return s;
+  };
+  const byBeat = (b: number) => {
+    let s = segs[0];
+    for (const x of segs) if (x.beat0 <= b + 1e-9) s = x;
+    return s;
+  };
+  const byBar = (bar: number) => {
+    let s = segs[0];
+    for (const x of segs) if (x.bar0 <= bar) s = x;
+    return s;
+  };
+  const bar = (b: number) => {
+    const s = byBeat(b);
+    return s.bar0 + Math.floor((b - s.beat0) / s.count + 1e-9);
+  };
+  const barStart = (n: number) => {
+    const s = byBar(n);
+    return s.beat0 + (n - s.bar0) * s.count;
+  };
+  return {
+    key: `${base.key}|${meterKey}`,
+    source: base.source,
+    base,
+    beat(t) {
+      const q = base.beat(t);
+      const s = byQuarter(q);
+      return s.beat0 + (q - s.fromQuarter) / s.quarters;
+    },
+    time(b) {
+      const s = byBeat(b);
+      const next = segs[segs.indexOf(s) + 1];
+      const q = s.fromQuarter + (b - s.beat0) * s.quarters;
+      return base.time(next ? Math.min(q, next.fromQuarter) : q);
+    },
+    beatMs: (t) => base.beatMs(t) * byQuarter(base.beat(t)).quarters,
+    bar,
+    barStart,
+    barBeats: (n) => byBar(n).count,
+    quarters: (n) => byBar(n).quarters,
+    barPos(b) {
+      const n = bar(b);
+      return n + (b - barStart(n)) / byBar(n).count;
+    },
+    nextBarLine(q) {
+      const s = byQuarter(q);
+      const len = s.count * s.quarters;
+      return s.fromQuarter + Math.ceil((q - s.fromQuarter) / len - 1e-9) * len;
+    },
   };
 }
