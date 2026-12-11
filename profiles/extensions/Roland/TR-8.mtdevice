@@ -1,0 +1,48 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "tr8",
+    "manufacturer": "Roland",
+    "model": "TR-8",
+    "sysex_manufacturer_id": [65]
+  },
+  "voices": {
+    "kick": { "name": "Bass drum", "note": 36, "controls": ["BD Tune", "BD Attack", "BD Comp", "BD Decay", "BD Level"] },
+    "rimshot": { "name": "Rim shot", "note": 37, "controls": ["RS Tune", "RS Decay", "RS Level"] },
+    "snare": { "name": "Snare drum", "note": 38, "controls": ["SD Tune", "SD Snappy", "SD Comp", "SD Decay", "SD Level"] },
+    "clap": { "name": "Hand clap", "note": 39, "controls": ["HC Tune", "HC Decay", "HC Level"] },
+    "hihat_closed": { "name": "Closed hi-hat", "note": 42, "controls": ["CH Tune", "CH Decay", "CH Level"] },
+    "tom_low": { "name": "Low tom", "note": 43, "controls": ["LT Tune", "LT Decay", "LT Level"] },
+    "hihat_open": { "name": "Open hi-hat", "note": 46, "controls": ["OH Tune", "OH Decay", "OH Level"] },
+    "tom_mid": { "name": "Mid tom", "note": 47, "controls": ["MT Tune", "MT Decay", "MT Level"] },
+    "crash": { "name": "Crash cymbal", "note": 49, "controls": ["CC Tune", "CC Decay", "CC Level"] },
+    "tom_hi": { "name": "High tom", "note": 50, "controls": ["HT Tune", "HT Decay", "HT Level"] },
+    "ride": { "name": "Ride cymbal", "note": 51, "controls": ["RC Tune", "RC Decay", "RC Level"] }
+  },
+  "engine": {
+    "device_type": "drum_machine",
+    "pitch_mode": "fixed",
+    "polyphony": 11,
+    "cc_types": {
+      "Scatter SW": { "type": "switch" }
+    }
+  },
+  "storage": {
+    "routes": [
+      { "type": "files", "items": ["kit", "pattern"], "level": "keep", "notes": ["USB drive mode: boot holding STEP 2; 16 kits and 16 patterns as .PRM files in a BACKUP folder, restore by copying into RESTORE."] }
+    ]
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "voices (notes)", "source": "Same default note map as the TR-8S; not in MIDI Guide", "status": "untested" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "TODO: confirm the voice notes against the TR-8 MIDI Implementation, then send them upstream as a MIDI Guide TR-8.triggers.csv and replace note with trigger.",
+    "TODO: velocity response, clock behaviour, SysEx model id and Identity Reply.",
+    "TODO: sequencer limits from the Owner's Manual."
+  ]
+}

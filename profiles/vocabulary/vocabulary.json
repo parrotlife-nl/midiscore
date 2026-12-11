@@ -1,0 +1,121 @@
+{
+  "app": "miditools",
+  "kind": "vocabulary",
+  "schemaVersion": 1,
+  "modes": {
+    "major": { "name": "major", "intervals": [0, 2, 4, 5, 7, 9, 11], "musicxml": "major", "same_as": "ionian" },
+    "minor": { "name": "minor", "intervals": [0, 2, 3, 5, 7, 8, 10], "musicxml": "minor", "same_as": "aeolian" },
+    "harmonic_minor": { "name": "harmonic minor", "intervals": [0, 2, 3, 5, 7, 8, 11], "musicxml": "minor" },
+    "ionian": { "name": "Ionian", "intervals": [0, 2, 4, 5, 7, 9, 11], "musicxml": "ionian", "same_as": "major" },
+    "dorian": { "name": "Dorian", "intervals": [0, 2, 3, 5, 7, 9, 10], "musicxml": "dorian" },
+    "phrygian": { "name": "Phrygian", "intervals": [0, 1, 3, 5, 7, 8, 10], "musicxml": "phrygian" },
+    "lydian": { "name": "Lydian", "intervals": [0, 2, 4, 6, 7, 9, 11], "musicxml": "lydian" },
+    "mixolydian": { "name": "Mixolydian", "intervals": [0, 2, 4, 5, 7, 9, 10], "musicxml": "mixolydian" },
+    "aeolian": { "name": "Aeolian", "intervals": [0, 2, 3, 5, 7, 8, 10], "musicxml": "aeolian", "same_as": "minor" },
+    "locrian": { "name": "Locrian", "intervals": [0, 1, 3, 5, 6, 8, 10], "musicxml": "locrian" }
+  },
+  "numerals": {
+    "degrees": ["I", "II", "III", "IV", "V", "VI", "VII"],
+    "case": { "upper": "major or augmented triad", "lower": "minor or diminished triad (no m: i7 is a minor seventh)" },
+    "accidentals": { "flat": "b", "sharp": "#" },
+    "suffixes": {
+      "o": "diminished",
+      "o7": "diminished seventh",
+      "+": "augmented",
+      "7": "seventh (with b5: half-diminished, vii7b5)",
+      "maj7": "major seventh",
+      "maj9": "major ninth",
+      "6": "sixth, or first inversion",
+      "64": "second inversion",
+      "65": "seventh, first inversion",
+      "43": "seventh, second inversion",
+      "42": "seventh, third inversion",
+      "2": "seventh, third inversion (short)",
+      "9": "ninth",
+      "11": "eleventh",
+      "13": "thirteenth",
+      "sus2": "suspended second",
+      "sus4": "suspended fourth",
+      "add9": "added ninth",
+      "b5": "flat fifth",
+      "#5": "sharp fifth",
+      "b9": "flat ninth",
+      "#9": "sharp ninth",
+      "#11": "sharp eleventh",
+      "b13": "flat thirteenth"
+    },
+    "secondary_separator": "/",
+    "examples": {
+      "i7": "minor seventh on the tonic",
+      "bVII": "major triad on the flattened seventh degree",
+      "viio": "diminished triad",
+      "viio7": "diminished seventh",
+      "vii7b5": "half-diminished seventh",
+      "V/V": "dominant of the dominant"
+    }
+  },
+  "chords": {
+    "maj": { "intervals": [0, 4, 7], "ascii": "", "standard": "", "jazz": "" },
+    "min": { "intervals": [0, 3, 7], "ascii": "m", "standard": "m", "jazz": "–" },
+    "dim": { "intervals": [0, 3, 6], "ascii": "dim", "standard": "dim", "jazz": "°" },
+    "aug": { "intervals": [0, 4, 8], "ascii": "aug", "standard": "aug", "jazz": "+" },
+    "sus2": { "intervals": [0, 2, 7], "ascii": "sus2", "standard": "sus2", "jazz": "sus2" },
+    "sus4": { "intervals": [0, 5, 7], "ascii": "sus4", "standard": "sus4", "jazz": "sus4" },
+    "6": { "intervals": [0, 4, 7, 9], "ascii": "6", "standard": "6", "jazz": "6" },
+    "m6": { "intervals": [0, 3, 7, 9], "ascii": "m6", "standard": "m6", "jazz": "–6" },
+    "7": { "intervals": [0, 4, 7, 10], "ascii": "7", "standard": "7", "jazz": "7" },
+    "maj7": { "intervals": [0, 4, 7, 11], "ascii": "maj7", "standard": "maj7", "jazz": "△7" },
+    "m7": { "intervals": [0, 3, 7, 10], "ascii": "m7", "standard": "m7", "jazz": "–7" },
+    "m7b5": { "intervals": [0, 3, 6, 10], "ascii": "m7b5", "standard": "m7♭5", "jazz": "ø7" },
+    "dim7": { "intervals": [0, 3, 6, 9], "ascii": "dim7", "standard": "dim7", "jazz": "°7" },
+    "add9": { "intervals": [0, 4, 7, 14], "ascii": "add9", "standard": "add9", "jazz": "add9" },
+    "9": { "intervals": [0, 4, 7, 10, 14], "ascii": "9", "standard": "9", "jazz": "9" }
+  },
+  "swing": {
+    "match_tolerance_pct": 2,
+    "presets": [
+      { "id": "straight", "name": "Straight", "pct": 50 },
+      { "id": "light", "name": "Light swing", "pct": 54 },
+      { "id": "medium", "name": "Medium swing", "pct": 58 },
+      { "id": "heavy", "name": "Heavy swing", "pct": 62 },
+      { "id": "triplet", "name": "Triplet swing", "pct": 66.67 },
+      { "id": "hard", "name": "Hard swing", "pct": 71 }
+    ]
+  },
+  "voices": {
+    "alt_suffix": "_alt",
+    "drums": {
+      "kick": { "name": "Kick", "gm_note": 36 },
+      "rimshot": { "name": "Rimshot", "gm_note": 37 },
+      "snare": { "name": "Snare", "gm_note": 38 },
+      "clap": { "name": "Clap", "gm_note": 39 },
+      "snare_electric": { "name": "Electric snare", "gm_note": 40 },
+      "tom_floor": { "name": "Floor tom", "gm_note": 41 },
+      "hihat_closed": { "name": "Closed hi-hat", "gm_note": 42 },
+      "tom_low": { "name": "Low tom", "gm_note": 43 },
+      "hihat_pedal": { "name": "Pedal hi-hat", "gm_note": 44 },
+      "hihat_open": { "name": "Open hi-hat", "gm_note": 46 },
+      "tom_mid": { "name": "Mid tom", "gm_note": 47 },
+      "crash": { "name": "Crash", "gm_note": 49 },
+      "tom_hi": { "name": "High tom", "gm_note": 50 },
+      "ride": { "name": "Ride", "gm_note": 51 },
+      "china": { "name": "China cymbal", "gm_note": 52 },
+      "ride_bell": { "name": "Ride bell", "gm_note": 53 },
+      "tambourine": { "name": "Tambourine", "gm_note": 54 },
+      "splash": { "name": "Splash", "gm_note": 55 },
+      "cowbell": { "name": "Cowbell", "gm_note": 56 },
+      "conga_hi": { "name": "High conga", "gm_note": 62 },
+      "conga_low": { "name": "Low conga", "gm_note": 64 },
+      "maracas": { "name": "Maracas", "gm_note": 70 },
+      "clave": { "name": "Clave", "gm_note": 75 }
+    },
+    "melodic": {
+      "bass": { "name": "Bass" },
+      "synth": { "name": "Synth" },
+      "lead": { "name": "Lead" },
+      "pad": { "name": "Pad" },
+      "chords": { "name": "Chords" },
+      "keys": { "name": "Keys" }
+    }
+  }
+}

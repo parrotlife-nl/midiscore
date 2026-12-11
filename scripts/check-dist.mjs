@@ -1,5 +1,5 @@
 // Cloudflare Workers static assets: at most 25 MiB per file and 20,000 files (we keep a 5,000 margin).
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_FILE = 25 * 1024 * 1024;
@@ -20,13 +20,16 @@ const big = [];
     }
   }
 })(root);
-// Pages at their public URLs (Core spec §2) and Verovio as its own files (LGPL, loaded at runtime).
+// Pages at their public URLs (Core spec §2), Verovio as its own files (LGPL, loaded at runtime), and the profiles.
 // Every apps/<tool>/index.html must reach /<tool>/, matching the page discovery in vite.config.ts.
 const appsDir = new URL('../apps', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const tools = readdirSync(appsDir, { withFileTypes: true })
   .filter((e) => e.isDirectory() && existsSync(join(appsDir, e.name, 'index.html')))
   .map((e) => `${e.name}/index.html`);
-const REQUIRED = ['index.html', '404.html', ...tools, 'vendor/verovio/verovio-module.mjs', 'vendor/verovio/verovio.mjs'];
+// Resolved device profiles under the repository version (Core spec §5.3): the index and the built-in General MIDI.
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const profiles = [`data/profiles/${version}/index.json`, `data/profiles/${version}/gm.json`, `data/profiles/${version}/LICENSE-midi-guide.txt`];
+const REQUIRED = ['index.html', '404.html', ...tools, 'vendor/verovio/verovio-module.mjs', 'vendor/verovio/verovio.mjs', ...profiles];
 const missing = REQUIRED.filter((f) => !existsSync(join(root, f)));
 if (missing.length) {
   console.error(`dist check failed: missing ${missing.join(', ')}`);
