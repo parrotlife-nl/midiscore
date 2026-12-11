@@ -3,8 +3,8 @@
  * stop() that ends early and still analyses what was collected. Everything is timed with ctx.clock, so a run behaves
  * the same on a VirtualClock (tests), an AcceleratedClock (simulated ports in the UI) and real time.
  */
-import { performanceClock, Scheduler, type MidiClock, type TimerClock } from '@miditools/core';
-import { AcceleratedClock, clockTicks } from '../sim/accelerated';
+import { clockTicks, performanceClock, Scheduler, type MidiClock, type TimerClock } from '@miditools/core';
+import { AcceleratedClock } from '../sim/accelerated';
 import type { Length, TestId } from '../types';
 import type { Progress, RunContext, RunHandle, RunOutcome } from './api';
 

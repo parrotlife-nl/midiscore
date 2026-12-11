@@ -80,9 +80,8 @@ export const CASES: SimCase[] = [
           kind: 'mixture',
           parts: [
             { weight: 0.95, dist: normal(7, 0.3) },
-            { weight: 0.046, dist: normal(10.5, 1.5) },
-            // Rare stragglers far beyond P99, as a busy USB bus or driver gives: the tail the case is named for.
-            { weight: 0.004, dist: { kind: 'uniform', min: 15, max: 40 } },
+            // A long right tail, as a busy USB bus or driver gives: lognormal around 10 ms, rare stragglers far out.
+            { weight: 0.05, dist: { kind: 'lognormal', mu: Math.log(10), sigma: 0.45 } },
           ],
         },
         seed: 22,

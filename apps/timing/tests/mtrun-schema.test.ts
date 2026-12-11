@@ -38,13 +38,27 @@ describe('mtrun.schema.json', () => {
     expect(schemaProblems(file, SCHEMA)).toEqual([]);
   });
 
-  test('damaged or foreign files do not match', async () => {
+  test('damaged or foreign files fail, each for its own reason', async () => {
     const run = await caseRun('loopback-2ms');
     const ok = runFile(run);
-    expect(schemaProblems({ ...ok, schemaVersion: 2 }, SCHEMA)).not.toEqual([]);
-    expect(schemaProblems({ ...ok, kind: 'score-project' }, SCHEMA)).not.toEqual([]);
-    expect(schemaProblems({ ...ok, run: undefined }, SCHEMA)).not.toEqual([]);
-    expect(schemaProblems({ ...ok, run: { ...run, raw: { kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 } } }, SCHEMA)).not.toEqual([]);
-    expect(schemaProblems({ ...comparisonFile([run, run]), runs: [run] }, SCHEMA)).not.toEqual([]);
+    const cmp = comparisonFile([run, run]);
+    expect(schemaProblems({ ...ok, schemaVersion: 2 }, SCHEMA)).toEqual(['/schemaVersion: must be 1']);
+    expect(schemaProblems({ ...ok, kind: 'score-project' }, SCHEMA)).toEqual([
+      '/kind: must be one of "timing-run", "timing-comparison"',
+      '(root): matches none of the allowed forms',
+    ]);
+    expect(schemaProblems({ ...ok, run: undefined }, SCHEMA)).toEqual(['/run: expected object, got undefined']);
+    const badRaw = { ...ok, run: { ...run, raw: { kind: 'pings', pings: 5, loadPerSecond: 0, unmatched: 0 } } };
+    expect(schemaProblems(badRaw, SCHEMA)).toEqual(['/run/raw: matches none of the allowed forms']);
+    expect(schemaProblems({ ...cmp, runs: [run] }, SCHEMA)).toEqual(['/runs: fewer than 2 items']);
+  });
+
+  test('a file carries run or runs, never both', async () => {
+    const run = await caseRun('loopback-2ms');
+    const ok = runFile(run);
+    const cmp = comparisonFile([run, run]);
+    // The only problem is the extra key: without it each file matches (above).
+    expect(schemaProblems({ ...ok, runs: [run, run] }, SCHEMA)).toEqual(['(root): matches none of the allowed forms']);
+    expect(schemaProblems({ ...cmp, run }, SCHEMA)).toEqual(['(root): matches none of the allowed forms']);
   });
 });

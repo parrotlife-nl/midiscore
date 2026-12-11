@@ -5,9 +5,9 @@
     "sent": 500,
     "lost": 0,
     "median": { "value": 7, "tolerance": 0.1 },
-    "p99": { "value": 13, "tolerance": 1.5 },
-    "spread": { "value": 6, "tolerance": 1.5 },
-    "tailBeyondP99Ms": { "value": 23, "tolerance": 15 },
+    "p99": { "value": 17, "tolerance": 2 },
+    "spread": { "value": 10, "tolerance": 2 },
+    "tailBeyondP99Ms": { "value": 7.5, "tolerance": 4 },
     "verdict": "loose"
   }
 }
