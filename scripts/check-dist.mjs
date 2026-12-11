@@ -21,7 +21,12 @@ const big = [];
   }
 })(root);
 // Pages at their public URLs (Core spec §2) and Verovio as its own files (LGPL, loaded at runtime).
-const REQUIRED = ['index.html', '404.html', 'score/index.html', 'vendor/verovio/verovio-module.mjs', 'vendor/verovio/verovio.mjs'];
+// Every apps/<tool>/index.html must reach /<tool>/, matching the page discovery in vite.config.ts.
+const appsDir = new URL('../apps', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const tools = readdirSync(appsDir, { withFileTypes: true })
+  .filter((e) => e.isDirectory() && existsSync(join(appsDir, e.name, 'index.html')))
+  .map((e) => `${e.name}/index.html`);
+const REQUIRED = ['index.html', '404.html', ...tools, 'vendor/verovio/verovio-module.mjs', 'vendor/verovio/verovio.mjs'];
 const missing = REQUIRED.filter((f) => !existsSync(join(root, f)));
 if (missing.length) {
   console.error(`dist check failed: missing ${missing.join(', ')}`);
