@@ -181,7 +181,7 @@ All thresholds are starting values. They are tuned in the structured test with r
 
 ### 11.2 Packs
 
-Rendered up front by a MIDI generator that knows what it intended, shipped as static files: a `.mid` per exercise plus a pack metadata file (`.mtpack`, in the shared envelope with kind `pack`, *Core and conventions* §5.2) with title, key, difficulty (1–5), tempo range, mode and tags. Practice never depends on the generator.
+Rendered up front by the repository's generator (*Core and conventions* §9), which knows what it intended, shipped as static files: a `.mid` per exercise plus a pack metadata file (`.mtpack`, in the shared envelope with kind `pack`, *Core and conventions* §5.2) with title, key, difficulty (1–5), tempo range, mode and tags. Practice never depends on the generator at runtime.
 
 **v1 contents:**
 

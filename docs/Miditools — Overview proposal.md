@@ -45,7 +45,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 - **Views:** falling notes or real notation (from the shared notation package), with a keyboard or drum lanes at the bottom.
 - **Practice aids:** wait mode, loop a section, slow down, metronome and count-in.
 - **Feedback:** a score per take, misses and timing per voice with the shared timing visuals, progress over takes.
-- **Material:** your own MIDI files, plus exercise packs rendered up front by a MIDI generator and shipped as files.
+- **Material:** your own MIDI files, plus exercise packs rendered up front by the repository's generator and shipped as files.
 - Details: *Practice — Proposal*.
 
 ## 6. Toolbox
@@ -81,7 +81,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 - Built on MIDI Guide (the open CC, NRPN and note dataset), plus a small extension for what it doesn't cover: voices, engine facts, storage recipes, timing hints.
 - Browse devices, test a profile on the real device, make your own, contribute back.
-- Also the home of the shared formats (schemas, music vocabulary) and the source of MIDAS's device profiles.
+- Also the home of the shared formats (schemas, music vocabulary), open for other projects to use.
 - Details: *Profiles — Proposal*.
 
 ## 10. What all tools share

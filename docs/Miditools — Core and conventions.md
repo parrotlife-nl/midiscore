@@ -88,7 +88,7 @@ site/                start page
 - **Precision self-test** (implemented in `core`, shown in full in Timing), in two parts:
   - **Timestamp resolution** runs quietly the first time per browser and setup; the result, the **precision floor**, is shown by every live tool.
   - **Output scheduling jitter** needs a loopback cable, so it runs only in Timing (or when a loopback is present).
-- **Setup:** a named combination of ports, cables and interface, with browser, OS, precision floor, MIDI round-trip latency (measured in Timing), audio output latency (calibrated in Practice's tap test), and the **device assignments**: per device an alias, its profile, port, channel and a polyphony override (as in MIDAS's `config.yaml`).
+- **Setup:** a named combination of ports, cables and interface, with browser, OS, precision floor, MIDI round-trip latency (measured in Timing), audio output latency (calibrated in Practice's tap test), and the **device assignments**: per device an alias, its profile, port, channel and a polyphony override.
 - Practice may reuse Timing's MIDI-side figures; audio output latency always comes from Practice's tap test, because Timing measures no audio.
 - **Names:** channel names for a session ("Bass") live in the tool's project; voice display names belong to the device profile and are changed in Profiles.
 
@@ -200,7 +200,7 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 ## 9. Testing
 
 - **One harness:** the simulated ports (§4.1) and the fixture convention (§5.5) for every tool.
-- **Rendered fixtures** from MIDAS (issue #249), extended with Practice performances and Toolbox operation cases; captured dumps and folders from the author's devices for the Librarian.
+- **Rendered fixtures** from the repository's own generator (`tools/fixtures/`, a deterministic Node script, MIT): it writes each case's `<case>.mid` with its `<case>.expected.json`, including Practice performances and Toolbox operation cases, and also renders Practice's packs. Fixtures from other generators can be added later in the same convention; captured dumps and folders from the author's devices for the Librarian.
 - After each build: a structured test with real gear, feature by feature; findings fixed in a follow-up session. Then a usability test with two or three musicians on the tool's main task.
 
 ## 10. Shared spike
@@ -209,7 +209,7 @@ Once, before the first tool built on the new `core`: timestamp precision in Chro
 
 ## 11. Build order
 
-1. **Foundation:** rename the repository; extract `core`, `notation` and `ui` from today's Midiscore code; add what isn't there yet: the scheduler, simulated ports, the precision self-test, statistics and verdict tables, the profile API and `profiles/` with General MIDI and the author's devices, and the grand staff in `notation`; run the shared spike.
+1. **Foundation:** rename the repository; extract `core`, `notation` and `ui` from today's Midiscore code; add what isn't there yet: the scheduler, simulated ports, the precision self-test, statistics and verdict tables, the profile API and `profiles/` with General MIDI and the author's devices, the grand staff in `notation`, and the fixture generator (§9); run the shared spike.
 2. **Tools in any order**, possibly in parallel, each against this spec.
 
 ## 12. Desktop app (later)
