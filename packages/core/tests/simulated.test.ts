@@ -172,7 +172,7 @@ describe('clock source', () => {
 describe('SysEx device', () => {
   test('answers an Identity Request after the reply delay', () => {
     const clock = new VirtualClock();
-    const dev = createSysexDevice({ clock, deviceId: 0x10, replyDelay: 8, identity: { manufacturer: [0x00, 0x20, 0x32], family: 0x1234, model: 2, version: [1, 2, 3, 4] } });
+    const dev = createSysexDevice({ clock, sysex: true, deviceId: 0x10, replyDelay: 8, identity: { manufacturer: [0x00, 0x20, 0x32], family: 0x1234, model: 2, version: [1, 2, 3, 4] } });
     const got = collect(dev.input);
     dev.output.send(IDENTITY_REQUEST, 100);
     clock.advanceTo(200);
@@ -186,6 +186,7 @@ describe('SysEx device', () => {
     const clock = new VirtualClock();
     const dev = createSysexDevice({
       clock,
+      sysex: true,
       replyDelay: { kind: 'uniform', min: 2, max: 3 },
       gapMs: 50,
       rules: [{ match: 'F0 41 ?? 11 F7', reply: ['F0 41 10 12 01 F7', 'F0 41 10 12 02 F7'] }],
@@ -198,6 +199,42 @@ describe('SysEx device', () => {
     expect(got[1].timeStamp - got[0].timeStamp).toBe(50);
     expect(got[0].timeStamp).toBeGreaterThanOrEqual(2);
     expect(got[0].timeStamp).toBeLessThan(3);
+  });
+});
+
+describe('SysEx permission', () => {
+  test('a simulated port refuses SysEx unless it was requested, like Web MIDI', () => {
+    const clock = new VirtualClock();
+    const dev = createSysexDevice({ clock });
+    const refused = (fn: () => void) => {
+      try {
+        fn();
+      } catch (e) {
+        return (e as DOMException).name;
+      }
+      return 'sent';
+    };
+    expect(refused(() => dev.output.send(IDENTITY_REQUEST))).toBe('InvalidAccessError');
+    expect(refused(() => dev.input.emitAt(0, [0xf0, 0x7e, 0x10, 0x06, 0x02, 0xf7]))).toBe('InvalidAccessError');
+    // Other messages pass as always.
+    expect(refused(() => dev.output.send([0x90, 60, 100]))).toBe('sent');
+    expect(dev.requests).toHaveLength(1);
+  });
+
+  test("MidiHub.add gives a simulated port the hub's SysEx permission", () => {
+    const clock = new VirtualClock();
+    const asked = new MidiHub({ sysex: true });
+    const dev = createSysexDevice({ clock });
+    asked.add(dev.output);
+    asked.add(dev.input);
+    const got = collect(dev.input);
+    dev.output.send(IDENTITY_REQUEST);
+    clock.advance(100);
+    expect(got).toHaveLength(1);
+    const plain = new MidiHub();
+    const granted = createSysexDevice({ clock, sysex: true });
+    plain.add(granted.output);
+    expect(() => granted.output.send(IDENTITY_REQUEST)).toThrow(/SysEx was not requested/);
   });
 });
 
