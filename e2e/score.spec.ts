@@ -9,7 +9,7 @@ async function expectNotation(page: Page) {
 }
 
 test('records the demo sequencer and engraves it', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/score/');
   // The demo input is always offered, with or without Web MIDI, so no hardware or permission is involved.
   await page.getByLabel('MIDI input').selectOption('demo');
   await page.getByRole('button', { name: 'Record' }).click();
@@ -23,7 +23,7 @@ test('records the demo sequencer and engraves it', async ({ page }) => {
 });
 
 test('opens a MIDI file and engraves it', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expect(page.locator('#status')).toContainText('Opened bassline.mid');
   await expectNotation(page);

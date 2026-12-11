@@ -43,17 +43,29 @@ Requires Node.js 22 or newer.
 
 ```sh
 npm install
-npm run dev          # http://localhost:5173
+npm run dev          # http://localhost:5173 (start page), /score/ for Score
 npm test             # unit and round-trip tests
 npm run build        # type check and production build to dist/
 npm run check:licenses
 npm run check:dist
 ```
 
-Code layout: `src/transcribe` (timing, quantization, notation rules),
-`src/engrave` (MEI generation and Verovio), `src/export`, `src/import`,
-`src/editor`, `src/playback`, `src/capture` (Web MIDI and the demo sequencer),
-`src/ui`.
+Code layout (Core spec §3):
+
+- `packages/core`: runtime for every tool: Web MIDI and the demo sequencer
+  (`capture`), raw recordings and fractions (`model`), MIDI file read and write
+  (`files`), timeline and bar grid (`timeline`), key, spelling, chords,
+  quantize and swing (`theory`), built-in sound (`sound`), browser storage
+  (`storage`).
+- `packages/notation`: score model and settings, transcription, engraving
+  (MEI and Verovio), MusicXML, score playback and MIDI export.
+- `packages/ui`: design tokens, piano roll, DOM helpers.
+- `apps/score`: the Score app (`/score/`).
+- `site`: the start page (`/`).
+
+Each package is imported by its name only (`@miditools/core`, never a file
+inside it); `tests/architecture.test.ts` enforces the dependency rules.
+Package tests sit in `packages/<name>/tests`, shared fixtures in `tests/fixtures`.
 
 ## Deployment
 

@@ -8,8 +8,8 @@ import { env } from 'node:process';
 import { parseMidi } from 'midi-file';
 import { scoreCases } from './fixtures/build';
 import { file, run } from './helpers';
-import { chordText } from '../src/transcribe/chords';
-import type { TranscriptionSettings } from '../src/model/settings';
+import { chordText } from '@miditools/core';
+import type { TranscriptionSettings } from '@miditools/notation';
 
 const ROOT = decodeURIComponent(new URL('./fixtures', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
 const join = (...parts: string[]) => parts.join('/');

@@ -1,10 +1,7 @@
 import createVerovioModule from 'verovio/wasm';
 import { VerovioToolkit } from 'verovio/esm';
-import { createEngraver, type Engraver } from '../src/engrave/engraver';
-import { importMidiFile } from '../src/import/midifile';
-import { transcribe } from '../src/transcribe';
-import { defaultSettings, defaultChannel, type TranscriptionSettings } from '../src/model/settings';
-import type { RawRecording } from '../src/model/raw';
+import { importMidiFile, type RawRecording } from '@miditools/core';
+import { createEngraver, defaultChannel, defaultSettings, transcribe, type Engraver, type TranscriptionSettings } from '@miditools/notation';
 
 let eng: Engraver | null = null;
 export async function engraver(): Promise<Engraver> {

@@ -1,0 +1,109 @@
+/**
+ * Dependency rules of Core spec §3, checked on every import in the repository:
+ * - core imports nothing else in the repository; notation and ui may import core only (not each other);
+ * - apps import packages, never another app; nothing imports from an app or the start page;
+ * - across areas, code imports a package by its bare name (`@miditools/core`), never a file inside it
+ *   (`@miditools/core/...` or a relative path into another package, app or the start page); only tests use tests/.
+ */
+import { describe, expect, test } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+
+const ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1').replace(/\/$/, '');
+const PACKAGES = ['core', 'notation', 'ui'];
+/** Which packages each package may import. Apps and other areas may import every package. */
+const PACKAGE_DEPS: Record<string, string[]> = { core: [], notation: ['core'], ui: ['core'] };
+
+/** Area of a repository path: 'core' | 'notation' | 'ui' | 'app:<name>' | top-level folder name. */
+function areaOf(path: string): string {
+  const [top, name] = path.split('/');
+  if (top === 'packages') return name;
+  if (top === 'apps') return `app:${name}`;
+  return top;
+}
+
+const isTestFile = (path: string) => /(^|\/)(tests|e2e)\//.test(path);
+
+function resolve(from: string, spec: string): string {
+  const parts = from.split('/').slice(0, -1);
+  for (const seg of spec.split('/')) {
+    if (seg === '..') parts.pop();
+    else if (seg !== '.') parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+/** Rule violations for one import of `spec` in the repository file `from` (path relative to the root). */
+function violations(from: string, spec: string): string[] {
+  const src = areaOf(from);
+  const out: string[] = [];
+  let target: string | null = null;
+  if (spec.startsWith('@miditools/')) {
+    const [, name, ...rest] = spec.split('/');
+    if (rest.length) out.push(`deep import ${spec}: import from @miditools/${name} instead`);
+    if (!PACKAGES.includes(name)) out.push(`unknown package ${spec}`);
+    target = name;
+  } else if (spec.startsWith('.')) {
+    const path = resolve(from, spec);
+    const dst = areaOf(path);
+    if (dst !== src && (PACKAGES.includes(dst) || dst.startsWith('app:') || dst === 'site')) out.push(`relative import into ${dst} (${spec}): use its package name`);
+    if (dst !== src && dst === 'tests' && !isTestFile(from)) out.push(`only tests may import from tests/ (${spec})`);
+    target = dst;
+  } else return out; // npm dependency or node: builtin
+  if (target === src) return out;
+  if (PACKAGES.includes(src) && PACKAGES.includes(target) && !PACKAGE_DEPS[src].includes(target)) out.push(`${src} may not import ${target}`);
+  if (target.startsWith('app:') || target === 'site') out.push(`nothing may import from ${target}`);
+  return out;
+}
+
+function listTs(dir: string, rel = ''): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(`${ROOT}/${dir}${rel}`, { withFileTypes: true })) {
+    const path = `${rel}/${e.name}`;
+    if (e.isDirectory()) {
+      if (e.name !== 'node_modules') out.push(...listTs(dir, path));
+    } else if (e.name.endsWith('.ts')) out.push(`${dir}${path}`);
+  }
+  return out;
+}
+
+const IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|[\s;])import\s*['"]([^'"]+)['"]|import\(\s*(?:\/\*.*?\*\/\s*)?['"]([^'"]+)['"]\s*\)/gm;
+
+function importsOf(path: string): string[] {
+  const text = readFileSync(`${ROOT}/${path}`, 'utf8');
+  return [...text.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]);
+}
+
+describe('dependency rules (Core spec §3)', () => {
+  const dirs = readdirSync(ROOT, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && ['packages', 'apps', 'site', 'tests', 'e2e', 'spike'].includes(e.name))
+    .map((e) => e.name);
+  const files = dirs.flatMap((d) => listTs(d));
+
+  test('every package has an index', () => {
+    for (const p of PACKAGES) expect(files).toContain(`packages/${p}/src/index.ts`);
+  });
+
+  test('no import breaks a rule', () => {
+    const problems = files.flatMap((f) => importsOf(f).flatMap((spec) => violations(f, spec).map((v) => `${f}: ${v}`)));
+    expect(problems).toEqual([]);
+  });
+
+  test('the scan sees imports', () => {
+    expect(importsOf('apps/score/src/app.ts')).toContain('@miditools/core');
+    expect(importsOf('apps/score/src/app.ts')).toContain('./pdf');
+  });
+
+  test('the rules catch what they forbid', () => {
+    expect(violations('packages/core/src/a.ts', '@miditools/notation')).toHaveLength(1);
+    expect(violations('packages/ui/src/a.ts', '@miditools/notation')).toHaveLength(1);
+    expect(violations('packages/notation/src/a.ts', '@miditools/ui')).toHaveLength(1);
+    expect(violations('packages/notation/src/a.ts', '@miditools/core/model/raw')).toHaveLength(1);
+    expect(violations('packages/notation/src/a/b.ts', '../../../core/src/model/raw')).not.toHaveLength(0);
+    expect(violations('apps/score/src/a.ts', '../../practice/src/b')).not.toHaveLength(0);
+    expect(violations('packages/core/src/a.ts', '../../../../apps/score/src/app')).not.toHaveLength(0);
+    expect(violations('apps/score/src/a.ts', '@miditools/notation')).toEqual([]);
+    expect(violations('packages/notation/src/a/b.ts', '../model/score')).toEqual([]);
+    expect(violations('packages/notation/tests/a.test.ts', '../../../tests/helpers')).toEqual([]);
+    expect(violations('packages/notation/src/a.ts', '../../../tests/helpers')).not.toHaveLength(0);
+  });
+});

@@ -1,6 +1,6 @@
 /** Programmatic fixture recordings (proposal §11). Each builds a Standard MIDI File or a live raw log. */
 import { writeMidi, type MidiEvent } from 'midi-file';
-import type { RawRecording } from '../../src/model/raw';
+import type { RawRecording } from '@miditools/core';
 
 export interface N {
   ch: number;

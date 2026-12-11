@@ -1,0 +1,431 @@
+/** Edits are commands on the score model (proposal §5.5, §7). Each returns a new model; the history keeps snapshots. */
+import { barTicks, beatTicks, fracToTicks, parseChord, respell, spell, ticksToFrac, type KeySig } from '@miditools/core';
+import {
+  beamVoice,
+  durTicks,
+  newId,
+  splitSpan,
+  type BarContext,
+  type ClefName,
+  type Event,
+  type Mark,
+  type Note,
+  type NoteEvent,
+  type ScoreModel,
+} from '@miditools/notation';
+
+export interface Loc {
+  pi: number;
+  mi: number;
+  ei: number;
+  event: Event;
+  note?: Note;
+}
+
+export const clone = (s: ScoreModel): ScoreModel => structuredClone(s);
+
+/** Find an event by event id or note id. */
+export function locate(score: ScoreModel, id: string): Loc | null {
+  for (let pi = 0; pi < score.parts.length; pi++) {
+    const st = score.parts[pi].staves[0];
+    for (let mi = 0; mi < st.measures.length; mi++) {
+      const evs = st.measures[mi].voices[0].events;
+      for (let ei = 0; ei < evs.length; ei++) {
+        const e = evs[ei];
+        if (e.id === id) return { pi, mi, ei, event: e, note: e.kind === 'note' && e.notes.length === 1 ? e.notes[0] : undefined };
+        if (e.kind === 'note') {
+          const n = e.notes.find((x) => x.id === id);
+          if (n) return { pi, mi, ei, event: e, note: n };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Linear list of events of a part, for navigation. */
+export function eventsOf(score: ScoreModel, pi: number): { mi: number; e: Event }[] {
+  return score.parts[pi].staves[0].measures.flatMap((m, mi) => m.voices[0].events.map((e) => ({ mi, e })));
+}
+
+export function neighbour(score: ScoreModel, id: string, dir: 1 | -1): string | null {
+  const loc = locate(score, id);
+  if (!loc) return null;
+  const list = eventsOf(score, loc.pi);
+  const i = list.findIndex((x) => x.e.id === loc.event.id);
+  const nx = list[i + dir];
+  return nx ? nx.e.id : null;
+}
+
+export function staffNeighbour(score: ScoreModel, id: string, dir: 1 | -1): string | null {
+  const loc = locate(score, id);
+  if (!loc) return null;
+  const pi = loc.pi + dir;
+  if (pi < 0 || pi >= score.parts.length) return null;
+  const evs = score.parts[pi].staves[0].measures[loc.mi].voices[0].events;
+  const at = fracToTicks(loc.event.at);
+  let best = evs[0];
+  for (const e of evs) if (fracToTicks(e.at) <= at) best = e;
+  return best?.id ?? null;
+}
+
+function keyAt(score: ScoreModel, mi: number): KeySig {
+  let k: KeySig = { fifths: 0, mode: 'major' };
+  for (let i = 0; i <= mi; i++) if (score.measures[i]?.key) k = score.measures[i].key!;
+  return k;
+}
+
+function markEdited(score: ScoreModel, mi: number) {
+  if (score.measures[mi]) score.measures[mi].edited = true;
+}
+
+function rebeam(score: ScoreModel, pi: number, mi: number) {
+  const st = score.parts[pi].staves[0];
+  beamVoice(st.measures[mi].voices[0].events, beatTicks(score.measures[mi].meter), `${st.id}b${mi}e`);
+}
+
+/** Pitch up/down. Tied continuations follow; drums move to the next drum-map instrument. */
+export function changePitch(score: ScoreModel, id: string, delta: number): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note') return score;
+  const part = s.parts[loc.pi];
+  const targets = loc.note ? [loc.note] : loc.event.notes;
+  for (const n of targets) {
+    const oldPitch = n.pitch;
+    if (part.drum && part.drumMap) {
+      const entries = [...part.drumMap].sort((a, b) => a.position - b.position || a.notes[0] - b.notes[0]);
+      const cur = entries.findIndex((d) => d.notes.includes(n.pitch));
+      const nx = entries[Math.max(0, Math.min(entries.length - 1, (cur < 0 ? 0 : cur) + Math.sign(delta)))];
+      n.pitch = nx.notes[0];
+      const idx = 2 + nx.position;
+      n.spelling = { step: 'CDEFGAB'[idx % 7], alter: 0, octave: 4 + Math.floor(idx / 7) };
+      n.head = nx.head;
+    } else {
+      n.pitch = Math.max(0, Math.min(127, n.pitch + delta));
+      n.spelling = spell(n.pitch, keyAt(s, loc.mi), Math.sign(delta));
+      delete n.spellingLocked;
+    }
+    followTie(s, loc.pi, loc.mi, loc.ei, oldPitch, n);
+  }
+  markEdited(s, loc.mi);
+  return s;
+}
+
+/** Apply pitch/spelling of a note to the notes it is tied to. */
+function followTie(s: ScoreModel, pi: number, mi: number, ei: number, oldPitch: number, n: Note) {
+  if (!n.tieToNext) return;
+  const list = eventsOf(s, pi);
+  let i = list.findIndex((x) => x.mi === mi && x.e === s.parts[pi].staves[0].measures[mi].voices[0].events[ei]);
+  let cur: Note | undefined = n;
+  while (cur?.tieToNext && i + 1 < list.length) {
+    const nx = list[++i].e;
+    if (nx.kind !== 'note') break;
+    const t: Note | undefined = nx.notes.find((x) => x.pitch === oldPitch);
+    if (!t) break;
+    t.pitch = n.pitch;
+    t.spelling = { ...n.spelling };
+    t.head = n.head;
+    cur = t;
+  }
+}
+
+export function respellNote(score: ScoreModel, id: string): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note' || s.parts[loc.pi].drum) return score;
+  for (const n of loc.note ? [loc.note] : loc.event.notes) {
+    n.spelling = respell(n.pitch, n.spelling);
+    n.spellingLocked = true;
+    followTie(s, loc.pi, loc.mi, loc.ei, n.pitch, n);
+  }
+  markEdited(s, loc.mi);
+  return s;
+}
+
+/** Delete: a note of a chord is removed; otherwise the event becomes a rest. */
+export function deleteNote(score: ScoreModel, id: string): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note') return score;
+  const evs = s.parts[loc.pi].staves[0].measures[loc.mi].voices[0].events;
+  const e = loc.event;
+  const removed = loc.note && e.notes.length > 1 ? [loc.note] : e.notes;
+  // untie notes that pointed at the removed ones
+  const list = eventsOf(s, loc.pi);
+  const i = list.findIndex((x) => x.e === e);
+  const prev = list[i - 1]?.e;
+  if (prev?.kind === 'note') for (const pn of prev.notes) if (removed.some((r) => r.pitch === pn.pitch)) delete pn.tieToNext;
+  if (loc.note && e.notes.length > 1) e.notes = e.notes.filter((n) => n !== loc.note);
+  else {
+    evs[loc.ei] = { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] };
+    rebeam(s, loc.pi, loc.mi);
+  }
+  markEdited(s, loc.mi);
+  return s;
+}
+
+/** Enter a note on a rest: pitch from the previous note on the staff. */
+export function enterNote(score: ScoreModel, id: string): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'rest') return score;
+  const part = s.parts[loc.pi];
+  const list = eventsOf(s, loc.pi);
+  const i = list.findIndex((x) => x.e === loc.event);
+  let pitch = part.drum ? 38 : 60;
+  for (let j = i - 1; j >= 0; j--) {
+    const e = list[j].e;
+    if (e.kind === 'note') {
+      pitch = e.notes[e.notes.length - 1].pitch;
+      break;
+    }
+  }
+  const evs = part.staves[0].measures[loc.mi].voices[0].events;
+  const r = loc.event;
+  let dur = { ...r.dur };
+  if (r.measureRest) {
+    const m = s.measures[loc.mi].meter;
+    const len = barTicks(m);
+    dur = len === 1920 ? { base: 1, dots: 0 } : len === 1440 ? { base: 2, dots: 1 } : len === 960 ? { base: 2, dots: 0 } : { base: 4, dots: 0 };
+  }
+  let note: Note;
+  if (part.drum) {
+    const d = part.drumMap?.find((x) => x.notes.includes(pitch)) ?? part.drumMap?.[0];
+    const idx = 2 + (d?.position ?? 5);
+    note = { id: newId('m'), pitch: d?.notes.includes(pitch) ? pitch : d?.notes[0] ?? 38, vel: 90, spelling: { step: 'CDEFGAB'[idx % 7], alter: 0, octave: 4 + Math.floor(idx / 7) }, head: d?.head ?? 'normal' };
+  } else note = { id: newId('m'), pitch, vel: 90, spelling: spell(pitch, keyAt(s, loc.mi)) };
+  const ne: NoteEvent = { id: newId('n'), kind: 'note', at: r.at, dur, marks: [], notes: [note] };
+  evs[loc.ei] = ne;
+  if (r.measureRest) fillBar(s, loc.pi, loc.mi);
+  rebeam(s, loc.pi, loc.mi);
+  markEdited(s, loc.mi);
+  return s;
+}
+
+function plainCtx(score: ScoreModel, mi: number): BarContext {
+  const meter = score.measures[mi].meter;
+  const length = barTicks(meter);
+  const B = beatTicks(meter);
+  const beats = [];
+  for (let st = 0; st < length; st += B) beats.push({ start: st, length: Math.min(B, length - st), grid: '16' });
+  return { meter, length, beats };
+}
+
+/** Rebuild the bar's events: keep notes and their positions, refill gaps with properly split rests. */
+function fillBar(s: ScoreModel, pi: number, mi: number) {
+  const evs = s.parts[pi].staves[0].measures[mi].voices[0].events;
+  const ctx = plainCtx(s, mi);
+  const notes = evs.filter((e) => e.kind === 'note').sort((a, b) => fracToTicks(a.at) - fracToTicks(b.at));
+  const keepRests = evs.filter((e) => e.kind === 'rest' && e.dur.tuplet);
+  const out: Event[] = [];
+  let p = 0;
+  const items = [...notes, ...keepRests].sort((a, b) => fracToTicks(a.at) - fracToTicks(b.at));
+  for (const e of items) {
+    const st = fracToTicks(e.at);
+    if (st > p) for (const pc of splitSpan(ctx, p, st, 'rest')) out.push({ id: newId('r'), kind: 'rest', at: ticksToFrac(pc.at), dur: pc.dur, marks: [] });
+    if (st < p) continue; // overlapped, dropped
+    out.push(e);
+    p = st + durTicks(e);
+  }
+  if (p < ctx.length) for (const pc of splitSpan(ctx, p, ctx.length, 'rest')) out.push({ id: newId('r'), kind: 'rest', at: ticksToFrac(pc.at), dur: pc.dur, marks: [] });
+  if (!out.some((e) => e.kind === 'note')) {
+    evs.splice(0, evs.length, { id: newId('r'), kind: 'rest', at: { n: 0, d: 1 }, dur: { base: 1, dots: 0 }, marks: [], measureRest: true });
+    return;
+  }
+  evs.splice(0, evs.length, ...out);
+}
+
+/**
+ * Change duration within the bar. Longer takes time from the following events (they are shortened or removed);
+ * shorter leaves a rest.
+ */
+export function setDuration(score: ScoreModel, id: string, base: number, dots?: number): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc) return score;
+  const e = loc.event;
+  if (e.dur.tuplet || (e.kind === 'rest' && e.measureRest)) return score;
+  const evs = s.parts[loc.pi].staves[0].measures[loc.mi].voices[0].events;
+  const barLen = barTicks(s.measures[loc.mi].meter);
+  const start = fracToTicks(e.at);
+  const newDur = { base, dots: dots ?? 0 };
+  const len = durTicks({ ...e, dur: newDur } as Event);
+  if (start + len > barLen) return score; // does not fit in the bar
+  e.dur = newDur;
+  const end = start + len;
+  // events after: remove covered, shorten partially covered notes into rests
+  for (let i = evs.length - 1; i > loc.ei; i--) {
+    const x = evs[i];
+    const xs = fracToTicks(x.at);
+    const xe = xs + durTicks(x);
+    if (xs >= end) continue;
+    // covered or partially covered: removed; the remainder of a partly covered event becomes a rest via fillBar
+    if (xe > xs) evs.splice(i, 1);
+  }
+  if (e.kind === 'note') for (const n of e.notes) if (n.tieToNext && end < barLen) delete n.tieToNext;
+  fillBar(s, loc.pi, loc.mi);
+  rebeam(s, loc.pi, loc.mi);
+  markEdited(s, loc.mi);
+  return s;
+}
+
+export function toggleDot(score: ScoreModel, id: string): ScoreModel {
+  const loc = locate(score, id);
+  if (!loc) return score;
+  return setDuration(score, id, loc.event.dur.base, loc.event.dur.dots ? 0 : 1);
+}
+
+export function toggleTie(score: ScoreModel, id: string): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note' || s.parts[loc.pi].drum) return score;
+  const targets = loc.note ? [loc.note] : loc.event.notes;
+  const on = !targets.every((n) => n.tieToNext);
+  for (const n of targets) {
+    if (on) n.tieToNext = true;
+    else delete n.tieToNext;
+  }
+  markEdited(s, loc.mi);
+  return s;
+}
+
+export function toggleMark(score: ScoreModel, id: string, mark: Mark): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note') return score;
+  const e = loc.event;
+  e.marks = e.marks.includes(mark) ? e.marks.filter((m) => m !== mark) : [...e.marks, mark];
+  markEdited(s, loc.mi);
+  return s;
+}
+
+export function toggleGhost(score: ScoreModel, id: string): ScoreModel {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note') return score;
+  const targets = loc.note ? [loc.note] : loc.event.notes;
+  const on = !targets.every((n) => n.ghost);
+  for (const n of targets) {
+    if (on) n.ghost = true;
+    else delete n.ghost;
+  }
+  markEdited(s, loc.mi);
+  return s;
+}
+
+export function setClef(score: ScoreModel, partId: string, clef: ClefName): ScoreModel {
+  const s = clone(score);
+  const p = s.parts.find((x) => x.id === partId);
+  if (!p) return score;
+  p.staves[0].clefs = [{ measure: 0, at: { n: 0, d: 1 }, clef }];
+  return s;
+}
+
+/** Key signature override: respells every note that the user did not respell by hand. */
+export function setKey(score: ScoreModel, key: KeySig): ScoreModel {
+  const s = clone(score);
+  s.measures[0].key = key;
+  for (let i = 1; i < s.measures.length; i++) delete s.measures[i].key;
+  for (const p of s.parts) {
+    if (p.drum) continue;
+    const list = eventsOf(s, s.parts.indexOf(p));
+    list.forEach(({ e }, i) => {
+      if (e.kind !== 'note') return;
+      for (const n of e.notes) {
+        if (n.spellingLocked) continue;
+        const nx = list.slice(i + 1).find((x) => x.e.kind === 'note')?.e as NoteEvent | undefined;
+        const step = nx ? nx.notes[0].pitch - n.pitch : 0;
+        const dir = Math.abs(step) <= 2 ? Math.sign(step) : 0;
+        n.spelling = spell(n.pitch, key, dir);
+      }
+    });
+  }
+  return s;
+}
+
+/** Add, change (text) or delete (null/empty) the chord symbol at a position. */
+export function setChord(score: ScoreModel, mi: number, atTicks: number, text: string | null): ScoreModel | string {
+  const s = clone(score);
+  const at = ticksToFrac(atTicks);
+  const i = s.harmony.findIndex((h) => h.measure === mi && fracToTicks(h.at) === atTicks);
+  if (!text || !text.trim()) {
+    if (i >= 0) s.harmony.splice(i, 1);
+    return s;
+  }
+  const sym = parseChord(text);
+  if (!sym) return `Not a chord symbol: "${text}"`;
+  if (i >= 0) s.harmony[i].symbol = sym;
+  else {
+    s.harmony.push({ measure: mi, at, symbol: sym });
+    s.harmony.sort((a, b) => a.measure - b.measure || fracToTicks(a.at) - fracToTicks(b.at));
+  }
+  markEdited(s, mi);
+  return s;
+}
+
+export function setTitle(score: ScoreModel, title: string, composer?: string): ScoreModel {
+  const s = clone(score);
+  s.meta.title = title;
+  s.meta.composer = composer || undefined;
+  return s;
+}
+
+/** Undo/redo with model snapshots. */
+export class History {
+  private past: ScoreModel[] = [];
+  private future: ScoreModel[] = [];
+  constructor(public current: ScoreModel) {}
+  apply(next: ScoreModel): boolean {
+    if (next === this.current) return false;
+    this.past.push(this.current);
+    if (this.past.length > 200) this.past.shift();
+    this.future = [];
+    this.current = next;
+    return true;
+  }
+  undo(): boolean {
+    const p = this.past.pop();
+    if (!p) return false;
+    this.future.push(this.current);
+    this.current = p;
+    return true;
+  }
+  redo(): boolean {
+    const f = this.future.pop();
+    if (!f) return false;
+    this.past.push(this.current);
+    this.current = f;
+    return true;
+  }
+  get canUndo() {
+    return this.past.length > 0;
+  }
+  get canRedo() {
+    return this.future.length > 0;
+  }
+}
+
+/**
+ * Re-transcribe a bar range: take bars from the fresh transcription, keep edited bars outside the range (and inside
+ * it unless forced) when the bar layout is unchanged.
+ */
+export function mergeRetranscribed(old: ScoreModel, fresh: ScoreModel, from: number, to: number, overwriteEdited: boolean): ScoreModel {
+  const s = clone(fresh);
+  const sameLayout = old.measures.length === s.measures.length && old.measures.every((m, i) => m.meter.count === s.measures[i].meter.count && m.meter.unit === s.measures[i].meter.unit);
+  if (!sameLayout) return s;
+  for (let mi = 0; mi < s.measures.length; mi++) {
+    const inRange = mi >= from && mi <= to;
+    const keepOld = !inRange || (old.measures[mi].edited && !overwriteEdited);
+    if (!keepOld) continue;
+    s.measures[mi] = { ...old.measures[mi], key: s.measures[mi].key ?? old.measures[mi].key };
+    for (const p of s.parts) {
+      const op = old.parts.find((x) => x.id === p.id);
+      if (op) p.staves[0].measures[mi] = structuredClone(op.staves[0].measures[mi]);
+    }
+    s.harmony = s.harmony.filter((h) => h.measure !== mi).concat(old.harmony.filter((h) => h.measure === mi));
+  }
+  s.harmony.sort((a, b) => a.measure - b.measure || fracToTicks(a.at) - fracToTicks(b.at));
+  s.meta = { ...old.meta, swing: s.meta.swing };
+  return s;
+}

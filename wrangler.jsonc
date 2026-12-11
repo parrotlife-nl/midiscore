@@ -3,9 +3,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "miditools",
   "compatibility_date": "2026-12-01",
+  // Every page is its own HTML file (/, /score/); no tool uses client-side routes, so an unknown path gets
+  // dist/404.html with status 404 instead of a start page that pretends the address exists.
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "404-page"
   },
   // Production is served only on the custom domain; pull requests get a
   // pr-<n>-miditools.<subdomain>.workers.dev Version URL from CI.
