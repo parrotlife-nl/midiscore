@@ -14,16 +14,19 @@ import {
 import { h } from './dom';
 import './storage.css';
 
-/** How each namespace is named to the user: the tool, and its saved data as the subject of a sentence. */
-export const STORAGE_LABELS: Record<StorageNamespace, { tool: string; data: string }> = {
-  score: { tool: 'Score', data: 'Your Score projects' },
-  analyzer: { tool: 'Analyzer', data: 'Your Analyzer sessions' },
-  practice: { tool: 'Practice', data: 'Your practice history' },
-  timing: { tool: 'Timing', data: 'Your Timing runs' },
-  librarian: { tool: 'Librarian', data: 'Your Librarian patches and banks' },
-  toolbox: { tool: 'Toolbox', data: 'Your Toolbox recipes' },
-  profiles: { tool: 'Profiles', data: 'Your device profiles' },
-  shelf: { tool: 'Shared shelf', data: 'The files on the shared shelf' },
+/**
+ * How each namespace is named to the user: the tool, its saved data as the subject of a sentence, and the same data
+ * as the object of a button's accessible name ("Delete your Timing runs…").
+ */
+export const STORAGE_LABELS: Record<StorageNamespace, { tool: string; data: string; object: string }> = {
+  score: { tool: 'Score', data: 'Your Score projects', object: 'your Score projects' },
+  analyzer: { tool: 'Analyzer', data: 'Your Analyzer sessions', object: 'your Analyzer sessions' },
+  practice: { tool: 'Practice', data: 'Your practice history', object: 'your practice history' },
+  timing: { tool: 'Timing', data: 'Your Timing runs', object: 'your Timing runs' },
+  librarian: { tool: 'Librarian', data: 'Your Librarian patches and banks', object: 'your Librarian patches and banks' },
+  toolbox: { tool: 'Toolbox', data: 'Your Toolbox recipes', object: 'your Toolbox recipes' },
+  profiles: { tool: 'Profiles', data: 'Your device profiles', object: 'your device profiles' },
+  shelf: { tool: 'Shared shelf', data: 'The files on the shared shelf', object: 'the files on the shared shelf' },
 };
 
 /** 0 bytes, 512 bytes, 1.5 KB, 12 MB, 2.1 GB. */
@@ -78,7 +81,8 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
       h('span', { class: 'mt-storage-size' }, formatBytes(bytes)),
       records > 0 &&
         confirming !== ns &&
-        h('button', { type: 'button', class: 'mt-storage-btn', onclick: () => ((confirming = ns), void refresh()) }, 'Delete…'),
+        // Every row has a "Delete…" button; the accessible name says which tool's data it deletes.
+        h('button', { type: 'button', class: 'mt-storage-btn', 'aria-label': `Delete ${label.object}…`, onclick: () => ((confirming = ns), void refresh()) }, 'Delete…'),
     );
     if (confirming !== ns || records === 0) return li;
     const yes = h(
@@ -86,6 +90,7 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
       {
         type: 'button',
         class: 'mt-storage-btn mt-storage-danger',
+        'aria-label': `Delete ${label.object} now`,
         onclick: async () => {
           confirming = null;
           await clearNamespace(ns);
@@ -95,7 +100,7 @@ export function mountStorageView(el: HTMLElement, opts: StorageViewOptions = {})
       },
       'Delete',
     );
-    const no = h('button', { type: 'button', class: 'mt-storage-btn', onclick: () => ((confirming = null), void refresh()) }, 'Cancel');
+    const no = h('button', { type: 'button', class: 'mt-storage-btn', 'aria-label': `Keep ${label.object}`, onclick: () => ((confirming = null), void refresh()) }, 'Keep');
     li.append(
       h(
         'div',
