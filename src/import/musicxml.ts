@@ -1,5 +1,5 @@
 /**
- * MusicXML reader for the subset Midiscore writes. Phase 3 grows this into the full importer with extras and an
+ * MusicXML reader for the subset Score writes. Phase 3 grows this into the full importer with extras and an
  * import report (proposal §5.8); in phase 2 it backs the round-trip tests (§7.1). Uses the browser DOMParser.
  */
 import { frac, ticksToFrac } from '../model/fraction';
