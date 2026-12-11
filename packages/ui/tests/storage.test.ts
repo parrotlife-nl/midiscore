@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { storeKeys, storePut } from '@miditools/core';
+import { exportReminderBanner, formatBytes, mountStorageView } from '@miditools/ui';
+import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
+
+/** Lets the view's IndexedDB reads (fake: microtasks) and re-renders settle. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+function stubStorage(s: Partial<StorageManager> | undefined) {
+  Object.defineProperty(navigator, 'storage', { value: s, configurable: true });
+}
+
+const button = (el: HTMLElement, text: string) =>
+  [...el.querySelectorAll('button')].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+
+beforeEach(() => {
+  installFakeIndexedDB();
+  document.body.innerHTML = '';
+});
+afterEach(() => stubStorage(undefined));
+
+describe('storage view', () => {
+  it('formats sizes in plain units', () => {
+    expect(formatBytes(0)).toBe('0 bytes');
+    expect(formatBytes(1536)).toBe('1.5 KB');
+    expect(formatBytes(12 * 1024 * 1024)).toBe('12 MB');
+  });
+
+  it('shows space per tool and the browser figures', async () => {
+    stubStorage({ estimate: async () => ({ usage: 2048, quota: 1024 ** 3 }), persisted: async () => false, persist: async () => true });
+    await storePut('timing', 'run:1', 'x'.repeat(1536));
+    await storePut('score', 'current', 'abc');
+    const el = document.body.appendChild(document.createElement('div'));
+    mountStorageView(el);
+    await settle();
+    const rows = [...el.querySelectorAll('.mt-storage-row')].map((r) => r.textContent);
+    expect(rows).toEqual(['Score3 bytesDelete…', 'Timing1.5 KBDelete…']);
+    expect(el.textContent).toContain('2.0 KB');
+    expect(el.textContent).toContain('1.0 GB');
+    expect(button(el, 'Keep my data')).toBeTruthy();
+  });
+
+  it('asks before deleting, names what will be lost, and deletes only that tool', async () => {
+    await storePut('timing', 'run:1', '{}');
+    await storePut('score', 'current', '{}');
+    const el = document.body.appendChild(document.createElement('div'));
+    const onDeleted = vi.fn();
+    mountStorageView(el, { onDeleted });
+    await settle();
+    button(el.querySelector('[data-ns="timing"]')!, 'Delete…')!.click();
+    await settle();
+    expect(await storeKeys('timing')).toEqual(['run:1']);
+    expect(el.querySelector('.mt-storage-confirm')!.textContent).toContain('Your Timing runs');
+    button(el, 'Cancel')!.click();
+    await settle();
+    expect(el.querySelector('.mt-storage-confirm')).toBeNull();
+    expect(await storeKeys('timing')).toEqual(['run:1']);
+    button(el.querySelector('[data-ns="timing"]')!, 'Delete…')!.click();
+    await settle();
+    button(el, 'Delete')!.click();
+    await settle();
+    expect(await storeKeys('timing')).toEqual([]);
+    expect(await storeKeys('score')).toEqual(['current']);
+    expect(onDeleted).toHaveBeenCalledWith('timing');
+    expect(el.querySelector('[data-ns="timing"]')).toBeNull();
+  });
+
+  it('shows one tool only when asked, and says when the browser has no figures', async () => {
+    await storePut('score', 'current', '{}');
+    const el = document.body.appendChild(document.createElement('div'));
+    mountStorageView(el, { ns: 'timing' });
+    await settle();
+    expect(el.querySelectorAll('.mt-storage-row')).toHaveLength(0);
+    expect(el.textContent).not.toContain('Score');
+    expect(el.textContent).toContain('Nothing saved yet.');
+    expect(el.textContent).toContain("doesn't say how much space");
+  });
+});
+
+describe('export reminder banner', () => {
+  it('shows when due, and hides after an export the tool records', async () => {
+    const { noteExport } = await import('@miditools/core');
+    await storePut('timing', 'run:1', '{}');
+    const el = document.body.appendChild(document.createElement('div'));
+    const onExport = vi.fn(() => noteExport('timing'));
+    exportReminderBanner(el, 'timing', onExport);
+    await settle();
+    expect(el.textContent).toContain('Your Timing runs are only in this browser.');
+    button(el, 'Export')!.click();
+    await settle();
+    expect(onExport).toHaveBeenCalledOnce();
+    expect(el.textContent).toBe('');
+  });
+
+  it('stays hidden when nothing is saved, and Not now hides it', async () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    const b = exportReminderBanner(el, 'timing', () => {});
+    await settle();
+    expect(el.textContent).toBe('');
+    await storePut('timing', 'run:1', '{}');
+    expect(await b.refresh()).toBe(true);
+    button(el, 'Not now')!.click();
+    await settle();
+    expect(el.textContent).toBe('');
+  });
+});
