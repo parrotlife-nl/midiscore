@@ -364,8 +364,8 @@ describe('SimulatedOutput', () => {
     out.send([1], 30);
     out.send([2], 10);
     out.send([3], 20);
+    // Fire in the order set, not by time: a busy page runs late timers in whatever order they come due.
     while (timers.length) {
-      timers.sort((a, b) => a.at - b.at);
       const next = timers.shift()!;
       t = Math.max(t, next.at);
       next.fn();
