@@ -11,7 +11,7 @@ Every Miditools tool needs to know the gear: which note is the kick, what CC 74 
 **Profiles** brings it into one place:
 
 - **The data:** a device profile per device, built from **MIDI Guide** (the open CC, NRPN and note dataset) plus a small **Miditools extension** for what MIDI Guide doesn't cover.
-- **The formats:** the extension schema, the music vocabulary file and the exporters (such as MIDNAM and maybe MIDAS), versioned with the data.
+- **The formats:** the extension schema, the music vocabulary file and the future exporters (such as MIDNAM and maybe MIDAS), versioned with the data.
 - **The tool:** browse and search devices, see what Miditools knows, test it on the real device, make your own, and contribute back.
 
 Standards first: Profiles adds no new format where an existing one works, and sends corrections to MIDI Guide rather than keeping its own copy of CC data.
