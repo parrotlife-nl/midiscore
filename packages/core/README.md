@@ -19,6 +19,10 @@ const off = hub.input(id)?.addListener(({ data, timeStamp }) => record(timeStamp
 hub.output(id)?.send([0x90, 60, 100], performance.now() + 50);
 ```
 
+`timeStamp` is always on the `performance.now()` timeline. Web MIDI's own event stamps can be off by a constant
+(about 20 ms early in Chromium on Windows); the input corrects that per port from the smallest delay between a stamp
+and its handler (`midi/stamps.ts`), so tools never see raw event stamps.
+
 Use several inputs and outputs at once; a voice is a port plus a channel. Recognise devices by `port.name`.
 
 ### Scheduler (`src/scheduler/`)
