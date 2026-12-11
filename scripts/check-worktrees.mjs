@@ -10,6 +10,7 @@ import { globSync } from 'tinyglobby';
 import { loadConfigFromFile } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// Reserved name: the check deletes this folder before and after it runs, so never name a worktree __probe__.
 const probe = join(root, '.worktrees', '__probe__');
 const inProbe = (p) => resolve(root, p).startsWith(probe);
 const PROBE_FILES = {
