@@ -88,8 +88,49 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .notice ul { margin: var(--s1) 0 0; padding-left: var(--s4); }
 .notice.err { border-left-color: var(--accent); }
 .outputs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); flex-shrink: 0; }
-.rollwrap { flex: 1; min-height: 160px; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); }
-#roll { display: block; }
+/* editor: tabs, transport, editable roll, event list */
+.edtabs { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; flex-shrink: 0; border-bottom: 1px solid var(--line); }
+.tab { background: none; border: 1px solid transparent; border-bottom: 0; border-radius: var(--r) var(--r) 0 0; padding: var(--s1) var(--s3); cursor: pointer; color: var(--text-dim); min-height: 28px; }
+.tab.on { color: var(--text); border-color: var(--line); background: var(--frame-1); }
+.transport { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; padding-bottom: var(--s1); }
+.transport .ab { display: inline-flex; gap: 2px; margin-left: var(--s2); }
+.transport .pos { min-width: 72px; text-align: right; margin-left: var(--s2); }
+.transport .state { margin: 0 0 0 var(--s2); min-width: 96px; }
+.roll { flex: 1; min-height: 240px; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--frame-1); }
+.rolltools { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
+.rolltools .lbl { margin: 0; display: inline-flex; align-items: center; gap: var(--s1); }
+.rolltools select { width: auto; min-height: 22px; padding: 0 var(--s1); }
+.rollarea { position: relative; flex: 1; min-height: 0; }
+.rollarea canvas { position: absolute; left: 0; top: 0; display: block; }
+.rollscroll { position: absolute; inset: 0; overflow: auto; cursor: default; touch-action: none; }
+.rollscroll.drawing { cursor: crosshair; }
+.rollscroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.rollspacer { pointer-events: none; }
+.rollstatus { margin: 0; padding: 2px var(--s2); border-top: 1px solid var(--line); min-height: 1.6em; }
+.events { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.events .row { margin: 0; }
+.events select { width: auto; }
+.evscroll { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); background: var(--frame-1); padding: 0 var(--s2); }
+.evtable th { position: sticky; top: 0; background: var(--frame-1); }
+.evtable .evval { width: 120px; min-height: 22px; padding: 0 var(--s1); }
+.evtable .x { background: none; border: 1px solid transparent; border-radius: var(--r); color: var(--text-dim); cursor: pointer; }
+.evtable .x:hover { border-color: var(--line); color: var(--text); }
+.scope { border-top: 1px solid var(--line); padding-top: var(--s2); margin-bottom: var(--s2); }
+.scope .field input { width: 56px; }
+#panes { display: none; }
+
+/* narrow screens (tablets and below): the three columns become tabs, so no panel covers the editor */
+@media (max-width: 1100px) {
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  #panes { display: flex; gap: var(--s1); padding: var(--s1) var(--s3) 0; background: var(--frame-1); border-bottom: 1px solid var(--line); }
+  #files, #main, #side { grid-column: 1; grid-row: 3; border: 0; }
+  #app.pane-main #files, #app.pane-main #side, #app.pane-files #main, #app.pane-files #side, #app.pane-side #files, #app.pane-side #main { display: none; }
+  #inspector { grid-template-columns: minmax(0, 1fr); max-height: 40%; }
+  /* One column: what needs fixing comes before the facts. */
+  #inspector .problems { order: -1; }
+  #status .keys, #status > span:nth-child(4) { display: none; }
+  #top { flex-wrap: wrap; }
+}
 .empty { margin: auto; max-width: 440px; text-align: center; padding: var(--s6) var(--s4); }
 .empty p { color: var(--text); margin: 0 0 var(--s3); }
 .empty p.dim { color: var(--text-dim); }

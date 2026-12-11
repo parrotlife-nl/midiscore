@@ -2,11 +2,12 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download } from '@miditools/core';
-import { drawRoll, h, type LiveNote } from '@miditools/ui';
+import { download, Scheduler } from '@miditools/core';
+import { h } from '@miditools/ui';
+import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
-import { pairNotes, type Note } from '../notes';
+import { fileLength, meterMap, pairNotes, trackName, type Note } from '../notes';
 import { OPERATIONS, getOp, runStep } from '../ops';
 import { readMidi } from '../smf/read';
 import { writeMidi } from '../smf/write';
@@ -14,6 +15,11 @@ import type { NamedFile, OpGroup, OpResult, Operation, Options, Step } from '../
 import { optionForm } from './forms';
 import { RecipeUI } from './recipes';
 import { summaryOf, type SummaryView } from './summary';
+import { EventList } from './events';
+import { Player } from './player';
+import { barsOf, bbt, type Bar } from './roll/model';
+import { EditableRoll, type Target } from './roll/roll';
+import { ScopePicker, barTicks } from './scope';
 
 interface Opened {
   id: number;
@@ -23,6 +29,8 @@ interface Opened {
   data: Uint8Array;
   skipped: string[];
   history: History;
+  /** The original's notes, for the before/after overlay. */
+  origNotes: Note[];
 }
 
 /** What the page shows for the current file, computed once per render. */
@@ -33,6 +41,8 @@ interface View {
   shown: NamedFile | null;
   notes: Note[];
   summary: SummaryView | null;
+  bars: Bar[];
+  length: number;
 }
 
 const GROUPS: [OpGroup, string][] = [
@@ -46,9 +56,6 @@ const GROUPS: [OpGroup, string][] = [
 /** Above these the page says the file is large and the roll may be cut short. */
 const LARGE_NOTES = 20_000;
 const LARGE_BYTES = 2_000_000;
-const PX_PER_BEAT = 28; // drawRoll's fixed scale
-const LABEL_W = 96;
-const MAX_CANVAS = 30_000; // browsers refuse wider canvases
 
 export class App {
   files: Opened[] = [];
@@ -60,6 +67,26 @@ export class App {
   view: View | null = null;
   centre: 'file' | 'recipe' | 'batch' = 'file';
   recipes = new RecipeUI(this);
+  scope = new ScopePicker(() => this.renderSide());
+  events = new EventList((edits, label) => this.edit(edits, label, []));
+  /** The page's one scheduler (Core spec §4.2). */
+  scheduler = new Scheduler();
+  player = new Player(this.scheduler);
+  /** Piano roll or event list in the centre. */
+  tab: 'roll' | 'events' = 'roll';
+  /** Which panel shows on narrow screens, where the three columns become tabs. */
+  pane: 'files' | 'main' | 'side' = 'main';
+  /** Changes with every history change; a keyboard nudge merges into the previous step only while it matches. */
+  private histRev = 0;
+  private rollFile = -1;
+  roll = new EditableRoll({
+    edit: (edits, label, select, merge) => this.edit(edits, label, select, merge),
+    token: () => this.histRev,
+    seek: (tick) => this.seek(tick),
+    selectionChanged: () => {
+      if (this.op?.scoped && this.scope.mode === 'notes') this.renderSide();
+    },
+  });
   private nextId = 1;
 
   el = {
@@ -70,13 +97,16 @@ export class App {
     side: h('aside', { id: 'side', 'aria-label': 'Operations and history' }),
     status: h('footer', { id: 'status' }),
     input: h('input', { type: 'file', accept: '.mid,.midi,audio/midi', multiple: true, hidden: true, 'aria-label': 'Open MIDI files' }) as HTMLInputElement,
-    canvas: h('canvas', { id: 'roll', role: 'img', 'aria-label': 'Piano roll of the result' }),
+    panes: h('nav', { id: 'panes', 'aria-label': 'Panels' }),
+    transport: h('div', { class: 'transport', role: 'toolbar', 'aria-label': 'Playback' }),
     preview: h('p', { class: 'preview', role: 'status', 'aria-live': 'polite', 'aria-label': 'Preview' }),
   };
 
   init(root: HTMLElement) {
-    const { app, top, files, main, side, status, input } = this.el;
-    app.append(top, files, main, side, status, input);
+    const { app, top, panes, files, main, side, status, input } = this.el;
+    app.append(top, panes, files, main, side, status, input);
+    this.player.onTick = (tick) => this.onPlayTick(tick);
+    this.player.onStop = () => this.renderTransport();
     root.append(app);
     input.addEventListener('change', () => {
       void this.openFiles([...(input.files ?? [])]);
@@ -94,7 +124,7 @@ export class App {
       void this.openFiles([...(e.dataTransfer?.files ?? [])]);
     });
     document.addEventListener('keydown', (e) => this.onKey(e));
-    window.addEventListener('resize', () => this.drawRoll());
+
     this.render();
   }
 
@@ -111,7 +141,7 @@ export class App {
       try {
         const data = new Uint8Array(await f.arrayBuffer());
         const { file, skipped } = readMidi(data);
-        const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }) };
+        const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }), origNotes: pairNotes(file) };
         this.files.push(o);
         // Files opened while batching join the batch; they don't pull the page back to the file view.
         if (this.centre === 'batch') this.cur = o;
@@ -128,6 +158,8 @@ export class App {
     this.cur = o;
     this.outIndex = 0;
     this.centre = 'file';
+    this.pane = 'main';
+    this.histRev++;
     if (render) this.render();
   }
 
@@ -146,8 +178,80 @@ export class App {
     this.changed();
   }
 
+  /** The current operation as a step, with the chosen scope when the operation honours one. */
+  private opStep(): Step | null {
+    if (!this.op) return null;
+    const sc = this.op.scoped && this.view ? this.scope.scope(this.view.bars, this.roll.selectedNotes()) : undefined;
+    return { op: this.op.id, ...(sc ? { scope: sc } : {}), ...this.opValues };
+  }
+
   apply() {
-    if (this.op) this.push({ op: this.op.id, ...this.opValues }, this.op.name);
+    const st = this.opStep();
+    if (st) this.push(st, this.op!.name);
+  }
+
+  /** A hand edit from the roll or the event list: one history step, or merged into the previous one. */
+  edit(edits: Edit[], label: string, select: Target[], merge?: number): number {
+    const c = this.cur;
+    if (!c || !edits.length) return this.histRev;
+    const last = c.history.last;
+    if (merge !== undefined && merge === this.histRev && last && isEditStep(last)) c.history.update(c.history.steps.length - 1, { ...last, label, edits });
+    else c.history.push({ op: 'edit', label, file: this.outIndex, edits } satisfies EditStep);
+    const r = c.history.result();
+    const per = r.perStep[r.perStep.length - 1];
+    this.flash(r.error ? `${label}: ${r.error}` : per?.warnings.length ? `${label}: ${per.warnings.join(' ')}` : label, !!r.error || !!per?.warnings.length);
+    this.changed();
+    this.roll.selectTargets(select);
+    return this.histRev;
+  }
+
+  seek(tick: number) {
+    this.player.seekTick(tick);
+    this.roll.playhead = tick;
+    this.roll.draw();
+    this.renderTransport();
+  }
+
+  togglePlay() {
+    const v = this.view;
+    if (!v?.shown || !v.notes.length) return;
+    if (!this.player.playing) this.player.seekTick(this.roll.playhead);
+    this.player.toggle();
+    this.roll.playing = this.player.playing;
+    this.renderTransport();
+    this.roll.draw();
+  }
+
+  toggleAB() {
+    if (!this.view?.shown) return;
+    this.player.switchTo(this.player.which === 'a' ? 'b' : 'a');
+    this.flash(this.player.which === 'a' ? 'Hearing A: the original' : 'Hearing B: the edited file');
+    this.renderTransport();
+  }
+
+  toggleLoop() {
+    const v = this.view;
+    if (!v?.shown) return;
+    if (this.player.loop) this.player.loop = null;
+    else {
+      const sel = this.roll.selectionRange();
+      const bars = this.scope.mode === 'bars' ? barTicks(v.bars, ...this.scope.bars) : null;
+      this.player.loop = sel ? this.roll.barRange(sel) : bars ?? [0, v.bars.length ? v.bars[v.bars.length - 1].tick + v.bars[v.bars.length - 1].len : v.length];
+    }
+    this.roll.loop = this.player.loop;
+    const lp = this.player.loop;
+    this.flash(lp ? `Loop bars ${bbt(v.bars, lp[0]).split(':')[0]}–${bbt(v.bars, lp[1] - 1).split(':')[0]}` : 'Loop off');
+    this.roll.draw();
+    this.renderTransport();
+  }
+
+  private onPlayTick(tick: number) {
+    this.roll.playhead = tick;
+    this.roll.playing = this.player.playing;
+    if (this.player.playing) this.roll.follow();
+    this.roll.draw();
+    const pos = this.el.transport.querySelector('.pos');
+    if (pos && this.view) pos.textContent = bbt(this.view.bars, Math.round(tick));
   }
 
   undo() {
@@ -175,6 +279,7 @@ export class App {
   }
 
   private changed() {
+    this.histRev++;
     if (this.cur) this.outIndex = Math.min(this.outIndex, Math.max(0, this.cur.history.result().outputs.length - 1));
     this.render();
   }
@@ -190,6 +295,19 @@ export class App {
     if (t.matches('input[type=text], input[type=number], textarea')) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    const inField = t.matches('select, input');
+    if (this.centre === 'file' && this.roll.focused && !(mod && (k === 'z' || k === 'y')) && this.roll.key(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (!mod && !e.altKey && !inField && this.centre === 'file') {
+      const act = e.key === ' ' ? () => this.togglePlay() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
+      if (act) {
+        e.preventDefault();
+        act();
+        return;
+      }
+    }
     if (mod && k === 'z') {
       e.preventDefault();
       if (e.shiftKey) this.redo();
@@ -207,11 +325,25 @@ export class App {
     const r = this.cur.history.result();
     const shown = r.outputs[this.outIndex] ?? null;
     const notes = shown ? pairNotes(shown.file) : [];
-    return { ...r, shown, notes, summary: shown ? summaryOf(shown.file, shown.name) : null };
+    const length = shown ? fileLength(shown.file).ticks : 0;
+    const summary = shown ? summaryOf(shown.file, shown.name) : null;
+    return { ...r, shown, notes, summary, length, bars: shown ? barsOf(meterMap(shown.file), summary!.ppq, length) : [] };
   }
 
   render() {
     this.view = this.compute();
+    if (this.cur && this.rollFile !== this.cur.id) {
+      this.rollFile = this.cur.id;
+      this.player.stop();
+      this.player.loop = this.roll.loop = null;
+      this.roll.selected.clear();
+      this.roll.playhead = 0;
+      this.player.seekTick(0);
+    }
+    const v = this.view;
+    if (v?.shown && this.cur) this.player.setVersions(this.cur.history.original.file, v.shown.file);
+    this.el.app.className = `pane-${this.pane}`;
+    this.renderPanes();
     this.renderTop();
     this.renderFiles();
     this.renderMain();
@@ -281,12 +413,42 @@ export class App {
       : null;
 
     let stage: HTMLElement;
+    const tabs = h('div', { class: 'edtabs', role: 'tablist', 'aria-label': 'Editor' },
+      ...([['roll', 'Piano roll'], ['events', 'Event list']] as const).map(([id, label]) => h('button', {
+        class: `tab ${this.tab === id ? 'on' : ''}`, role: 'tab', 'aria-selected': String(this.tab === id), onclick: () => { this.tab = id; this.renderMain(); },
+      }, label)),
+      h('span', { class: 'spacer' }), this.el.transport);
     if (!v.outputs.length) stage = h('div', { class: 'empty' }, h('h2', {}, 'The result is empty'), h('p', {}, 'The last operation left no file. Undo it, switch it off in History, or change its options.'));
-    else if (!v.notes.length) stage = h('div', { class: 'empty' }, h('h2', {}, 'No notes'), h('p', {}, 'This result holds no notes. Tempo, controller and other events are still kept.'));
-    else stage = h('div', { class: 'rollwrap' }, this.el.canvas);
+    else if (this.tab === 'events') stage = this.events.el(v.shown!.file, v.bars);
+    else if (!v.notes.length) stage = h('div', { class: 'empty' }, h('h2', {}, 'No notes'), h('p', {}, 'This result holds no notes. Tempo, controller and other events are still kept: see the event list.'));
+    else stage = this.roll.el;
 
-    m.replaceChildren(...notices, h('section', { id: 'inspector', 'aria-label': 'Inspector' }, this.summaryEl(v), this.problemsEl(v)), outs ?? '', stage);
-    this.drawRoll();
+    const hadFocus = this.roll.focused; // moving the roll in the page drops its focus
+    m.replaceChildren(...notices, h('section', { id: 'inspector', 'aria-label': 'Inspector' }, this.summaryEl(v), this.problemsEl(v)), outs ?? '', v.outputs.length ? tabs : '', stage);
+    this.renderTransport();
+    if (stage === this.roll.el && v.shown)
+      this.roll.setData({ notes: v.notes, ppq: v.summary!.ppq, meters: meterMap(v.shown.file), length: v.length, trackNames: v.shown.file.tracks.map(trackName), ghost: this.cur.origNotes });
+    if (hadFocus && stage === this.roll.el) this.roll.focus();
+  }
+
+  private renderTransport() {
+    const p = this.player;
+    const v = this.view;
+    const ok = !!v?.shown && v.notes.length > 0;
+    this.el.transport.replaceChildren(
+      h('button', { class: `btn small ${p.playing ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space)', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
+      h('button', { class: `btn small ${p.loop ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L)', onclick: () => this.toggleLoop() }, 'Loop'),
+      h('span', { class: 'ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
+        h('button', { class: `btn small ${p.which === 'a' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
+        h('button', { class: `btn small ${p.which === 'b' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
+      h('span', { class: 'pos num', 'aria-label': 'Position' }, v?.bars.length ? bbt(v.bars, Math.round(this.roll.playhead)) : ''),
+      h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}` : 'Stopped'),
+    );
+  }
+
+  private renderPanes() {
+    this.el.panes.replaceChildren(...([['files', 'Files'], ['main', 'Editor'], ['side', 'Operations']] as const).map(([id, label]) =>
+      h('button', { class: `tab ${this.pane === id ? 'on' : ''}`, 'aria-pressed': String(this.pane === id), onclick: () => { this.pane = id; this.el.app.className = `pane-${id}`; this.renderPanes(); if (id === 'main') this.roll.layout(); } }, label)));
   }
 
   private summaryEl(v: View) {
@@ -313,20 +475,6 @@ export class App {
         : h('p', { class: 'lbl' }, 'No problems found.'));
   }
 
-  drawRoll() {
-    const v = this.view;
-    const cv = this.el.canvas;
-    if (!v?.summary || !v.notes.length || !cv.isConnected) return;
-    const ppq = v.summary.ppq;
-    const chans = [...new Set(v.notes.map((n) => n.ch))].sort((a, b) => a - b);
-    const wrap = cv.parentElement!;
-    cv.style.width = `${Math.min(MAX_CANVAS, Math.max(wrap.clientWidth, LABEL_W + v.summary.beats * PX_PER_BEAT + 40))}px`;
-    cv.style.height = `${Math.max(160, wrap.clientHeight - 2)}px`;
-    const notes: LiveNote[] = v.notes.map((n) => ({ ch: n.ch, pitch: n.pitch, vel: n.vel, start: n.start / ppq, end: n.end / ppq }));
-    // drawRoll is a live view that follows "now"; a now far before bar 1 pins it to the start and hides its cursor.
-    drawRoll(cv, { notes, now: -1e6, beatsPerBar: v.summary.beatsPerBar, channels: chans.map((ch) => ({ ch, name: ch === 9 ? 'Ch 10 drums' : `Ch ${ch + 1}` })) });
-  }
-
   private renderSide() {
     const s = this.el.side;
     const has = !!this.view?.shown;
@@ -344,6 +492,7 @@ export class App {
       ? h('section', { class: 'opdetail', 'aria-label': `${op.name} options` },
           h('h3', {}, op.name), h('p', { class: 'lbl' }, op.description),
           optionForm(op.options, this.opValues, (vals) => { this.opValues = vals; this.renderPreview(); }),
+          op.scoped && this.view?.summary ? this.scope.el(this.view.summary.tracks, this.view.bars, this.roll.selectedNotes()) : h('p', { class: 'lbl' }, 'Works on the whole file.'),
           this.el.preview,
           h('button', { class: 'btn primary', disabled: !has, onclick: () => this.apply() }, 'Apply'))
       : h('p', { class: 'lbl' }, 'Pick an operation to see its options and what it would change.');
@@ -359,7 +508,7 @@ export class App {
     p.classList.remove('err');
     if (!op || !v?.shown) return void (p.textContent = op ? 'Open a file to preview.' : '');
     try {
-      const r = runStep(v.outputs, { op: op.id, ...this.opValues });
+      const r = runStep(v.outputs, this.opStep()!);
       const outs = r.outputs.length === v.outputs.length ? '' : r.outputs.length ? ` → ${r.outputs.length} files` : ' → empty result';
       p.textContent = (r.changed ? r.summary : 'Nothing to change') + outs + (r.warnings.length ? ` (${r.warnings.join('; ')})` : '');
     } catch (err) {
@@ -378,7 +527,7 @@ export class App {
         h('button', { class: 'btn small', disabled: !c?.history.canRedo, 'aria-label': 'Redo step', onclick: () => this.redo() }, 'Redo')),
       steps.length
         ? h('ol', { 'aria-label': 'Steps' }, ...steps.map((st, i) => {
-            const name = getOp(st.op)?.name ?? st.op;
+            const name = isEditStep(st) ? String(st.label ?? 'Hand edit') : getOp(st.op)?.name ?? st.op;
             return h('li', { class: st.off ? 'off' : '' },
               h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !st.off, 'aria-label': `Step ${i + 1} ${name} on`, onchange: () => { c!.history.toggle(i); this.changed(); } }), h('span', {}, name)),
               h('span', { class: 'lbl hsum' }, st.off ? 'off' : per[i]?.summary ?? ''),
@@ -396,7 +545,7 @@ export class App {
       h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
       h('span', { class: 'spacer' }),
       h('span', {}, 'Works without Web MIDI: files never leave this computer.'),
-      h('span', { class: 'keys' }, h('kbd', {}, 'Ctrl+Z'), ' undo ', h('kbd', {}, 'Ctrl+Shift+Z'), ' redo'),
+      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play ', h('kbd', {}, 'B'), ' A/B ', h('kbd', {}, 'L'), ' loop ', h('kbd', {}, 'Ctrl+Z'), ' undo'),
       h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
     );
   }
