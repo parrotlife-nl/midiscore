@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import capture from './fixtures/minilogue-xd-running.json';
+import capture from './fixtures/raw/minilogue-xd-running.json';
 import { run } from './helpers';
 import { summarize } from '../src/transcribe/summary';
 import { beatPhase } from '../src/transcribe/timing';

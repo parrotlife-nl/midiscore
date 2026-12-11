@@ -1,0 +1,20 @@
+{
+  "case": "chord-pad-ties",
+  "description": "Four-note pad, Am7 - Fmaj7 - C/G - G, each 1.5 bars, so notes tie across bar lines.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 120, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 6,
+    "key": { "tonic": "C", "mode": "major" },
+    "notes_total": 16,
+    "grid": "16",
+    "clefs": ["treble"],
+    "chords": [
+      { "bar": 1, "beat": 1, "symbol": "Am7" },
+      { "bar": 2, "beat": 3, "symbol": "Fmaj7" },
+      { "bar": 4, "beat": 1, "symbol": "C/G" },
+      { "bar": 5, "beat": 3, "symbol": "G" }
+    ]
+  }
+}

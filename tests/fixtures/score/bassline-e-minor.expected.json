@@ -1,0 +1,16 @@
+{
+  "case": "bassline-e-minor",
+  "description": "16th-note bassline in E minor with accents on the beat and three overlapping (sliding) notes per bar.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 120, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 2,
+    "key": { "tonic": "E", "mode": "minor" },
+    "notes_total": 32,
+    "swing_pct": { "value": 50, "tolerance": 1 },
+    "grid": "16",
+    "clefs": ["bass"],
+    "chords": []
+  }
+}

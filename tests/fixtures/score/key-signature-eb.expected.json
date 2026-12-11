@@ -1,0 +1,14 @@
+{
+  "case": "key-signature-eb",
+  "description": "A quarter-note melody in E-flat major at 110 BPM, with a key-signature meta event (-3, major), 4 bars.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 110, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 4,
+    "key": { "tonic": "Eb", "mode": "major" },
+    "notes_total": 16,
+    "grid": "16",
+    "clefs": ["treble"]
+  }
+}

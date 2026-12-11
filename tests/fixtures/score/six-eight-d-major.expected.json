@@ -1,0 +1,13 @@
+{
+  "case": "six-eight-d-major",
+  "description": "A 6/8 melody in D major, 4 bars.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 120, "tolerance": 0.5 },
+    "meter": "6/8",
+    "bars": 4,
+    "key": { "tonic": "D", "mode": "major" },
+    "notes_total": 15,
+    "clefs": ["treble"]
+  }
+}

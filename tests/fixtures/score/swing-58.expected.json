@@ -1,0 +1,14 @@
+{
+  "case": "swing-58",
+  "description": "Sequencer-tight 8ths with 58% swing (long:short 58:42 per 8th pair, from the straight grid), C major scale up and down, 96 BPM, 2 bars.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 96, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 2,
+    "key": { "tonic": "C", "mode": "major" },
+    "notes_total": 16,
+    "swing_pct": { "value": 58, "tolerance": 1 },
+    "clefs": ["treble"]
+  }
+}
