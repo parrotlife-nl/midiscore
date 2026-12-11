@@ -37,8 +37,11 @@ export interface MidiOutputPort extends MidiPortInfo {
   readonly direction: 'output';
   /** Send one message, at `timestamp` (performance.now() ms) or now when omitted or past. */
   send(data: ArrayLike<number>, timestamp?: number): void;
-  /** Drop messages queued with a future timestamp that have not left yet, where the port supports it. */
-  clear(): void;
+  /**
+   * Drop messages queued with a future timestamp that have not left yet. Returns false where the port cannot
+   * (no MIDIOutput.clear() in this browser): those messages still go out.
+   */
+  clear(): boolean;
 }
 
 export type MidiPort = MidiInputPort | MidiOutputPort;

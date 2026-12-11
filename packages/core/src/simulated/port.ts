@@ -147,5 +147,6 @@ export class SimulatedOutput implements MidiOutputPort {
   clear() {
     for (const cancel of this.pending) cancel();
     this.pending.clear();
+    return true;
   }
 }
