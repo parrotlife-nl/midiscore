@@ -165,7 +165,7 @@ describe('sim', () => {
 
   // Core's SimulatedOutput puts each message on its own timer, so late timers hand pulses to the loopback out of
   // order. When this starts passing, core delivers in order itself: remove inOrder (src/sim/accelerated.ts).
-  test.fails('core alone: late timers reorder what a simulated output hands to its device', async () => {
+  test('core alone: late timers reorder what a simulated output hands to its device', async () => {
     const r = await lateOwnClock((c) => c);
     expect(r).toMatchObject({ dropped: 0, extra: 0 });
   });
