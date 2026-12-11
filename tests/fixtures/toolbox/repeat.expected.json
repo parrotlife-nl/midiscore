@@ -1,0 +1,16 @@
+{
+  "case": "repeat",
+  "description": "Play a one-bar file twice: tempo, meter, program and notes repeat from bar 2; track names do not.",
+  "source": "generated",
+  "expect": {
+    "op": "repeat",
+    "options": {
+      "times": 2
+    },
+    "notes_total": 2,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    }
+  }
+}

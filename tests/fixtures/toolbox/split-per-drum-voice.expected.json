@@ -1,0 +1,24 @@
+{
+  "case": "split-per-drum-voice",
+  "description": "One file per drum sound, named after its GM name; the bass track is left out.",
+  "source": "generated",
+  "expect": {
+    "op": "splitPerDrumVoice",
+    "options": {},
+    "notes_total": 5,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "split-per-drum-voice-Bass Drum 1",
+        "notes": 2
+      },
+      {
+        "name": "split-per-drum-voice-Closed Hi-Hat",
+        "notes": 2
+      }
+    ]
+  }
+}

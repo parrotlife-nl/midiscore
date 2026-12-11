@@ -29,6 +29,16 @@ The complete, machine-checked list of production packages and licences is produc
 by `npm run check:licenses`, which fails the build when anything outside the
 allow-list appears.
 
+## Device data — MIDI Guide, CC BY-SA 4.0
+
+CC, NRPN and note data of the device profiles comes from MIDI Guide by Pencil Research
+(<https://midi.guide>, source: <https://github.com/pencilresearch/midi>), licensed under
+Creative Commons Attribution-ShareAlike 4.0. A pinned, unmodified copy is in
+`profiles/midi-guide/` with its `LICENSE` and the commit in `source.json`. The resolved
+profiles published at `/data/profiles/<version>/` are built on it and carry the same
+licence, as do the extensions and overrides in `profiles/`. The vocabulary, the schemas
+and the General MIDI profile are CC0. See `profiles/README.md`.
+
 ## Fonts
 
 None are shipped. The interface uses system fonts; music symbols come from

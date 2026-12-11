@@ -1,0 +1,26 @@
+{
+  "case": "split-every-bars",
+  "description": "Split a two-bar file every bar; the second part starts with the tempo, meter and track names.",
+  "source": "generated",
+  "expect": {
+    "op": "splitEveryBars",
+    "options": {
+      "bars": 1
+    },
+    "notes_total": 4,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "split-every-bars-bar1",
+        "notes": 2
+      },
+      {
+        "name": "split-every-bars-bar2",
+        "notes": 2
+      }
+    ]
+  }
+}

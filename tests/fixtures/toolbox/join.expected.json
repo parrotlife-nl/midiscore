@@ -1,0 +1,20 @@
+{
+  "case": "join",
+  "description": "Join two files: the second starts on the bar line after the first ends, with its own tempo; its track names are dropped.",
+  "source": "generated",
+  "expect": {
+    "op": "join",
+    "options": {},
+    "notes_total": 2,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    },
+    "outputs": [
+      {
+        "name": "join-joined",
+        "notes": 4
+      }
+    ]
+  }
+}

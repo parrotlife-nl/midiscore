@@ -1,0 +1,36 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "virus",
+    "manufacturer": "Access",
+    "model": "Virus TI",
+    "sysex_manufacturer_id": [0, 32, 51]
+  },
+  "voices": {
+    "synth": { "name": "Synth" }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "multitimbral_parts": 16
+  },
+  "storage": {
+    "routes": [
+      { "type": "sysex", "items": ["sound", "program"], "level": "keep", "notes": ["Single programs (sound) and multi programs (program), RAM banks.", "TODO: dump recipes; decoding for Read is still to verify."] }
+    ]
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "identity.sysex_manufacturer_id", "source": "MIDI Association manufacturer id list (Access Music)", "status": "documentation" },
+    { "about": "engine.multitimbral_parts", "source": "Access Virus TI manual (16-part multi mode)", "status": "documentation" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "Polyphony depends on the patches' load on the DSP, so the profile gives none; set it per setup.",
+    "TODO: cc_types for bipolar and switch controls, note range, clock behaviour and the Identity Reply from the Virus TI manual.",
+    "TODO: sequencer: the Virus TI has an arpeggiator but no pattern sequencer; confirm before leaving the section out."
+  ]
+}

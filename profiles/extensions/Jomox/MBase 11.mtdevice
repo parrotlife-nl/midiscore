@@ -1,0 +1,37 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "mbase11",
+    "manufacturer": "Jomox",
+    "model": "MBase 11"
+  },
+  "voices": {
+    "kick": { "name": "Kick", "controls": ["Tune", "Pitch", "Decay", "Harmonics", "Pulse", "Noise", "Attack", "EQ", "Compression", "Gate Time", "Metal Noise", "Volume"] }
+  },
+  "engine": {
+    "device_type": "drum_machine",
+    "pitch_mode": "fixed",
+    "polyphony": 1,
+    "velocity_response": "loudness",
+    "cc_types": {
+      "LFO Sync": { "type": "switch" },
+      "LFO One Shot": { "type": "switch" }
+    }
+  },
+  "storage": {
+    "routes": [
+      { "type": "sysex", "items": ["program"], "level": "keep", "notes": ["Presets, single and all; the manual has a SysEx dump section.", "TODO: recipes from the manual's SysEx section."] }
+    ]
+  },
+  "sources": [
+    { "about": "controls, velocity_response (Volume: velocity scales up to this level)", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "voices, engine", "source": "A single kick voice: the MBase 11 is a one-voice bass drum", "status": "documentation" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "TODO: the note that triggers the kick (and whether other notes play it at other pitches), SysEx manufacturer id, Identity Reply and sequencer limits from the MBase 11 manual."
+  ]
+}

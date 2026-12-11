@@ -1,0 +1,19 @@
+{
+  "case": "trim",
+  "description": "Trim to the first note: names, tempo, meter, program, volume and channel pressure move to 0; the marker and lyric before it are left out and counted.",
+  "source": "generated",
+  "expect": {
+    "op": "trim",
+    "options": {
+      "to": "note"
+    },
+    "notes_total": 2,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    },
+    "warnings": [
+      "1 marker and 1 lyric before the cut were left out."
+    ]
+  }
+}

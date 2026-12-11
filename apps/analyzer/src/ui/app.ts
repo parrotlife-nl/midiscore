@@ -11,6 +11,7 @@ import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard, defaultLayout } from './dashboard';
 import { drawAnalyzerRoll, type RollNote } from './roll';
+import { hasNotes, idleText, noNotesNotice } from './states';
 
 type Transport = 'idle' | 'recording' | 'playing';
 
@@ -154,13 +155,7 @@ export class App {
 
   /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
   private async autoConnect() {
-    if (this.inputs.status !== 'idle' || !navigator.permissions) return;
-    try {
-      const p = await navigator.permissions.query({ name: 'midi' as PermissionName });
-      if (p.state === 'granted') await this.inputs.request();
-    } catch {
-      /* permission query not supported */
-    }
+    await this.inputs.requestIfGranted();
     this.renderBar();
   }
 
@@ -289,6 +284,11 @@ export class App {
     this.renderNotice();
   }
 
+  /** An opened file that holds MIDI but no notes (only tempo, CC or SysEx): say so instead of "nothing playing". */
+  private fileWithoutNotes(): boolean {
+    return this.source === 'file' && !!this.file && !hasNotes(this.file.events);
+  }
+
   private clockLost(source: string | null): boolean {
     if (!source || this.transport !== 'recording' || this.clockStopped.has(source)) return false;
     const last = this.lastClock.get(source);
@@ -325,6 +325,11 @@ export class App {
       parts.push({ key: 'silent', node: () => h('p', {}, h('strong', {}, 'Nothing coming in. '), 'No MIDI from the selected inputs. Check the cable, that the device sends MIDI out, and its MIDI channel settings.') });
     if (this.transport === 'idle' && st === 'ready' && this.inputs.devices().length === 0 && !this.source)
       parts.push({ key: 'nodevices', node: () => h('p', {}, h('strong', {}, 'No MIDI devices found. '), 'Plug one in (it appears under Inputs), try the demo sequencer, or open a MIDI file.') });
+    if (this.fileWithoutNotes())
+      parts.push({
+        key: 'nonotes',
+        node: () => noNotesNotice(this.file!.name),
+      });
     if (this.transport === 'idle' && !this.source)
       parts.push({
         key: 'welcome',
@@ -394,6 +399,7 @@ export class App {
         this.rollDirty = true;
       },
       live: this.transport !== 'idle',
+      idle: idleText(this.source === 'file' ? this.file : null),
     };
   }
 

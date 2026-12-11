@@ -1,0 +1,17 @@
+{
+  "case": "humanize",
+  "description": "Humanize by up to ±20 ticks with the default seed 1: each note moves by a fixed amount and keeps its length.",
+  "source": "generated",
+  "expect": {
+    "op": "humanize",
+    "options": {
+      "amount": 20,
+      "unit": "ticks"
+    },
+    "notes_total": 4,
+    "notes_out": 4,
+    "changed": {
+      "min": 1
+    }
+  }
+}

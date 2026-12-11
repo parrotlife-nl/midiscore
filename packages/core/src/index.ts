@@ -21,3 +21,5 @@ export * from './storage/local';
 export * from './stats/index';
 export * from './verdicts/index';
 export * from './precision/index';
+// Device profiles and the music vocabulary (foundation F4).
+export * from './profiles/index';
