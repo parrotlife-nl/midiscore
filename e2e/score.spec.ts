@@ -28,3 +28,29 @@ test('opens a MIDI file and engraves it', async ({ page }) => {
   await expect(page.locator('#status')).toContainText('Opened bassline.mid');
   await expectNotation(page);
 });
+
+test('the shared shelf: put the score on it, open it back, delete the saved project', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
+  await expectNotation(page);
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('button', { name: 'Put on shelf' }).click();
+  await expect(page.locator('#status')).toContainText('"bassline" is on the shelf');
+
+  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
+  const shelf = page.getByLabel('Shared shelf');
+  await expect(shelf.locator('.mt-shelf-row', { hasText: 'bassline' })).toContainText('Score');
+  page.once('dialog', (d) => void d.accept());
+  await shelf.getByRole('button', { name: 'Open bassline' }).click();
+  await expect(page.locator('#status')).toContainText('Opened bassline');
+  await expectNotation(page);
+
+  // The auto-saved project shows in Score's storage view once the save is in (the open panel follows each save),
+  // and can be deleted there.
+  await page.getByRole('button', { name: 'Shelf', exact: true }).click();
+  await expect(page.locator('.mt-storage-row[data-ns="score"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete your Score projects…' }).click();
+  await page.getByRole('button', { name: 'Delete your Score projects now' }).click();
+  await expect(page.locator('#status')).toContainText('Deleted the saved project');
+  await expect(page.locator('.mt-storage-row[data-ns="score"]')).toHaveCount(0);
+});
