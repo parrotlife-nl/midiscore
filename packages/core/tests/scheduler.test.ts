@@ -1,0 +1,193 @@
+import { describe, expect, test } from 'vitest';
+import { Scheduler, VirtualClock, type MidiOutputPort } from '../src/index';
+
+/** An output that records what it is handed: the clock time it was handed over, the bytes and the timestamp. */
+function recorder(clock: VirtualClock) {
+  const sent: { at: number; data: number[]; ts: number | undefined }[] = [];
+  let clears = 0;
+  const port: MidiOutputPort = {
+    id: 'rec',
+    name: 'Recorder',
+    manufacturer: '',
+    kind: 'simulated',
+    direction: 'output',
+    state: 'connected',
+    send: (data, ts) => sent.push({ at: clock.now(), data: Array.from(data), ts }),
+    clear: () => clears++,
+  };
+  return { port, sent, clears: () => clears };
+}
+
+function setup(lookAheadMs = 200, intervalMs = 25) {
+  const clock = new VirtualClock(1000);
+  const scheduler = new Scheduler({ clock, ticks: clock.ticks(), lookAheadMs, intervalMs });
+  const out = recorder(clock);
+  return { clock, scheduler, out };
+}
+
+describe('Scheduler', () => {
+  test('hands events over within the look-ahead, with their timestamps', () => {
+    const { clock, scheduler, out } = setup();
+    scheduler.send(out.port, [0x90, 60, 100], 1100); // within reach: at once
+    scheduler.send(out.port, [0x80, 60, 0], 2000); // later: on a refill
+    expect(out.sent).toEqual([{ at: 1000, data: [0x90, 60, 100], ts: 1100 }]);
+    clock.advanceTo(1700);
+    expect(out.sent).toHaveLength(1);
+    clock.advanceTo(1825);
+    expect(out.sent[1]).toEqual({ at: 1825, data: [0x80, 60, 0], ts: 2000 });
+    expect(scheduler.stats).toMatchObject({ sent: 2, late: 0 });
+  });
+
+  test('every event goes out between look-ahead − interval and look-ahead before its time', () => {
+    const { clock, scheduler, out } = setup(200, 25);
+    for (let i = 0; i < 500; i++) scheduler.send(out.port, [0xf8], 1300 + i * 7.3);
+    clock.advanceTo(6000);
+    expect(out.sent).toHaveLength(500);
+    for (const s of out.sent) {
+      const lead = s.ts! - s.at;
+      expect(lead).toBeGreaterThanOrEqual(175 - 1e-9);
+      expect(lead).toBeLessThanOrEqual(200);
+    }
+  });
+
+  test('stops ticking when idle and starts again on new work', () => {
+    const { clock, scheduler, out } = setup();
+    scheduler.send(out.port, [0xf8], 1500);
+    clock.advanceTo(2000);
+    const refills = scheduler.stats.refills;
+    clock.advanceTo(5000);
+    expect(scheduler.stats.refills).toBe(refills);
+    scheduler.send(out.port, [0xf8], 6000);
+    clock.advanceTo(6000);
+    expect(out.sent).toHaveLength(2);
+  });
+
+  test('late refills send overdue events at once, without a timestamp, and count them', () => {
+    const { clock, scheduler, out } = setup();
+    let fired = false;
+    // A tick source that never ticks: the page was frozen.
+    const frozen = new Scheduler({ clock, ticks: { start() {}, stop() {} } });
+    frozen.send(out.port, [0x90, 60, 1], 1500);
+    frozen.at(1510, (_t, late) => (fired = late));
+    clock.advanceTo(1600);
+    frozen.refill();
+    expect(out.sent).toEqual([{ at: 1600, data: [0x90, 60, 1], ts: undefined }]);
+    expect(fired).toBe(true);
+    expect(frozen.stats).toMatchObject({ sent: 2, late: 2, maxLateMs: 100 });
+    // Scheduling in the past is late too.
+    scheduler.send(out.port, [0xf8], 1590);
+    expect(scheduler.stats.late).toBe(1);
+  });
+
+  test('cancel and stop: nothing further is sent, outputs are cleared', () => {
+    const { clock, scheduler, out } = setup();
+    const h = scheduler.send(out.port, [1], 1500);
+    scheduler.send(out.port, [2], 1100);
+    h.cancel();
+    const clk = scheduler.midiClock(out.port, { bpm: 120 });
+    clk.start(1000);
+    clock.advanceTo(1300);
+    const before = out.sent.length;
+    scheduler.stop();
+    expect(out.clears()).toBe(1);
+    clock.advanceTo(3000);
+    expect(out.sent.length).toBe(before);
+    expect(out.sent.some((s) => s.data[0] === 1)).toBe(false);
+  });
+
+  test('callbacks run ahead of their time and may schedule more', () => {
+    const { clock, scheduler, out } = setup();
+    const calls: number[] = [];
+    scheduler.at(1500, (t) => {
+      calls.push(clock.now());
+      scheduler.send(out.port, [0x99], t + 10);
+    });
+    clock.advanceTo(1400);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toBeGreaterThanOrEqual(1300);
+    expect(out.sent.map((s) => s.ts)).toEqual([1510]);
+  });
+
+  test('patterns repeat at their interval and end after count', () => {
+    const { clock, scheduler, out } = setup();
+    scheduler.pattern({ start: 1100, intervalMs: 100, count: 5, events: (i, t) => [{ t, output: out.port, data: [0x90, 60 + i, 1] }, { t: t + 450, output: out.port, data: [0x80, 60 + i, 0] }] });
+    clock.advanceTo(3000);
+    const ons = out.sent.filter((s) => s.data[0] === 0x90).map((s) => s.ts);
+    const offs = out.sent.filter((s) => s.data[0] === 0x80).map((s) => s.ts);
+    expect(ons).toEqual([1100, 1200, 1300, 1400, 1500]);
+    expect(offs).toEqual([1550, 1650, 1750, 1850, 1950]);
+    // Note-offs beyond the horizon waited for their turn.
+    for (const s of out.sent) expect(s.ts! - s.at).toBeLessThanOrEqual(200);
+  });
+
+  test('onSent reports every event with its scheduled time', () => {
+    const { clock, scheduler, out } = setup();
+    const times: number[] = [];
+    scheduler.onSent((e) => times.push(e.t));
+    scheduler.send(out.port, [1], 1200);
+    scheduler.send(out.port, [2], 1250);
+    clock.advanceTo(1300);
+    expect(times).toEqual([1200, 1250]);
+  });
+});
+
+describe('MidiClock', () => {
+  test('Start, then 24 pulses per quarter at the tempo; Stop ends the pulses', () => {
+    const { clock, scheduler, out } = setup();
+    const clk = scheduler.midiClock(out.port, { bpm: 120 });
+    clk.start(1100);
+    clk.stop(1100 + 500 * 4); // four quarters at 120 bpm
+    clock.advanceTo(5000);
+    expect(out.sent[0]).toMatchObject({ data: [0xfa], ts: 1100 });
+    const pulses = out.sent.filter((s) => s.data[0] === 0xf8).map((s) => s.ts!);
+    expect(pulses).toHaveLength(96);
+    expect(pulses[0]).toBe(1100);
+    pulses.forEach((t, i) => expect(t).toBeCloseTo(1100 + (i * 500) / 24, 9));
+    expect(out.sent[out.sent.length - 1]).toMatchObject({ data: [0xfc], ts: 3100 });
+    expect(clk.position).toBe(96);
+    expect(clk.playing).toBe(false);
+  });
+
+  test('tempo change at a time: pulses after it use the new interval', () => {
+    const { clock, scheduler, out } = setup();
+    const clk = scheduler.midiClock(out.port, { bpm: 120 });
+    clk.start(1100);
+    clk.setTempo(60, 1600); // after one quarter
+    clock.advanceTo(2600);
+    const pulses = out.sent.filter((s) => s.data[0] === 0xf8).map((s) => s.ts!);
+    expect(pulses[24]).toBeCloseTo(1600, 9);
+    expect(pulses[25] - pulses[24]).toBeCloseTo(1000 / 24, 9);
+    expect(pulses[24] - pulses[23]).toBeCloseTo(500 / 24, 9);
+    expect(clk.bpmAt(2000)).toBe(60);
+  });
+
+  test('Continue resumes the position; Song Position sets it; runWhileStopped keeps pulses going', () => {
+    const { clock, scheduler, out } = setup();
+    const clk = scheduler.midiClock(out.port, { bpm: 120, runWhileStopped: true });
+    clk.start(1100);
+    clk.stop(1600);
+    clock.advanceTo(1700);
+    expect(clk.position).toBe(24);
+    clk.songPosition(16, 1800); // bar 2 in 4/4
+    clk.continue(1900);
+    clock.advanceTo(2400);
+    const spp = out.sent.find((s) => s.data[0] === 0xf2)!;
+    expect(spp.data).toEqual([0xf2, 16, 0]);
+    // Pulses never stopped: their grid is unbroken, and Continue went out right before a pulse.
+    const pulses = out.sent.filter((s) => s.data[0] === 0xf8).map((s) => s.ts!);
+    for (let i = 1; i < pulses.length; i++) expect(pulses[i] - pulses[i - 1]).toBeCloseTo(500 / 24, 9);
+    const cont = out.sent.findIndex((s) => s.data[0] === 0xfb);
+    expect(out.sent[cont + 1].data).toEqual([0xf8]);
+    expect(out.sent[cont + 1].ts).toBe(out.sent[cont].ts);
+    expect(clk.position).toBeGreaterThan(16 * 6);
+  });
+
+  test('sends to several outputs at once', () => {
+    const { clock, scheduler, out } = setup();
+    const b = recorder(clock);
+    scheduler.midiClock([out.port, b.port], { bpm: 100 }).start(1100);
+    clock.advanceTo(1600);
+    expect(out.sent.length).toBeGreaterThan(10);
+    expect(b.sent).toEqual(out.sent);
+  });
+});
