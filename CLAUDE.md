@@ -61,6 +61,7 @@ The plan's usage limits (5-hour and weekly) are shared by every session, the PM 
 - **Stop:** when you get "To all: usage stop" or see 98 %: finish the current step only if you can commit it within a minute. Otherwise commit the partial state to your branch (never `main`) and write in your issue where it stops and what comes next. Stop your running subagents, start no new ones, and end your turn.
 - **Restart:** before stopping itself, the PM schedules a one-shot wake-up in its own session for 5 minutes after the reset. When it fires, the PM continues and sends every stopped session "To all: usage restart"; a session that doesn't answer is started again with its kickoff prompt and continues from its issue.
 - Until the restart nobody works around the limit: no new sessions, no extra usage.
+
 ## Done for a workstream
 
 - The spec's acceptance criteria pass with simulated ports and fixtures, including a Playwright test of the tool's main flow.
