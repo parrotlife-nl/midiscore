@@ -75,7 +75,21 @@
       "PowerShell(gh secret *)",
       "PowerShell(gh repo delete*)",
       "PowerShell(gh api *protection*)",
-      "PowerShell(gh api *rulesets*)"
+      "PowerShell(gh api *rulesets*)",
+      "Bash(npm x *wrangler* deploy*)",
+      "Bash(npm x *wrangler* rollback*)",
+      "Bash(wrangler delete*)",
+      "Bash(npx *wrangler* delete*)",
+      "Bash(npm exec *wrangler* delete*)",
+      "Bash(npm x *wrangler* delete*)",
+      "Bash(node *wrangler* delete*)",
+      "PowerShell(npm x *wrangler* deploy*)",
+      "PowerShell(npm x *wrangler* rollback*)",
+      "PowerShell(wrangler delete*)",
+      "PowerShell(npx *wrangler* delete*)",
+      "PowerShell(npm exec *wrangler* delete*)",
+      "PowerShell(npm x *wrangler* delete*)",
+      "PowerShell(node *wrangler* delete*)"
     ]
   }
 }
