@@ -81,6 +81,30 @@ Pass one `VirtualClock` to the scheduler (`clock`, `ticks: clock.ticks()`) and t
 then `clock.advanceTo(t)`: minutes of MIDI run instantly and the same way every time. Measure with core's statistics
 (`clockJitter`, `latencySpread`, `tempoAccuracy`, …). See `tests/clock-loopback.test.ts`.
 
+## Lossless MIDI files (`src/files/smf/`)
+
+For tools that open a Standard MIDI File and save it again (Toolbox §14): what a tool doesn't change comes back as
+it was. `importMidiFile` and `writeSmf` (`files/midifile.ts`, `files/midiwrite.ts`) stay the lossy recording
+import and simple export.
+
+```ts
+const { file, skipped } = readMidiFile(bytes);   // throws only when there is no MIDI header at all
+// file.format: 0 | 1 | 2; file.division: { ppq } or SMPTE { fps, ticksPerFrame }, as found
+// file.tracks[i]: { events: { tick, ev }[], end }   ev in midi-file's shapes, without deltaTime
+// file.chunks: { id, data, afterTrack }[]           e.g. Yamaha XF blocks; afterTrack 0 = right after the header
+const out = writeMidiFile(file);                 // Uint8Array
+```
+
+- Kept: every event (unknown meta, SysEx including divided and escape `F7` packets, sequencer-specific), track
+  order, the order of events at equal ticks, each track's end tick, note-offs written as note-on velocity 0
+  (`byte9`), running status (`running`, midi-file's flags), and unknown chunks at their place among the tracks.
+- Read → write → read gives the same model; for a file written the standard way the bytes are identical too.
+  Not kept: running status across meta or SysEx (written with a status byte), longer-than-needed lengths, extra
+  header bytes, a RIFF wrapper (written as a plain `.mid`).
+- Damaged files are read as far as they go; `skipped` lists in plain words what was left out or repaired (a track
+  cut short, a broken event, a missing end marker, garbage between chunks).
+- Events without `running` get their own status byte, so events a tool creates never depend on what precedes them.
+
 ## Device profiles and vocabulary (`src/profiles/`)
 
 Every tool reads device data only through these functions (Core spec §3, §5.3); the data lives in `profiles/`
