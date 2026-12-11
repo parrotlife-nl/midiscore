@@ -1,6 +1,6 @@
 /**
- * A simulated device sending MIDI clock (Timing §6.1 cases): tempo error, phase jitter, warm-up drift and dropped
- * pulses, all seeded so a run is repeatable.
+ * A simulated device sending MIDI clock (Timing §6.1, §17 cases): tempo error, phase jitter, warm-up drift, dropped
+ * and extra pulses, all seeded so a run is repeatable.
  */
 import { simulatedId, SimulatedInput, type SimulatedPortOptions } from './port';
 import { eventRandom, sampler, seededRandom, type Distribution, type Random } from './random';
@@ -19,6 +19,11 @@ export interface ClockSourceOptions extends SimulatedPortOptions {
   driftPpmPerMinute?: number;
   /** Pulses that are not sent: each with this probability, and/or these pulse numbers (0 = the first after Start). */
   drop?: { probability?: number; pulses?: number[] };
+  /**
+   * A spurious pulse halfway between pulse k and k + 1: after each pulse with this probability, and/or after these
+   * pulse numbers. Extras have no pulse number of their own, so `idealTimes` keeps counting the real pulses.
+   */
+  extra?: { probability?: number; pulses?: number[] };
 }
 
 export class SimulatedClockSource extends SimulatedInput {
@@ -26,23 +31,25 @@ export class SimulatedClockSource extends SimulatedInput {
   readonly idealTimes: number[] = [];
   /** Pulse numbers that were dropped. */
   readonly dropped: number[] = [];
+  /** Pulse numbers followed by an extra pulse. */
+  readonly extras: number[] = [];
   private readonly nominalMs: number;
   private readonly drawJitter: () => number;
-  private readonly dropRng: Random;
-  private readonly rng: Random;
+  private readonly eventRng: Random;
   private readonly dropSet: Set<number>;
+  private readonly extraSet: Set<number>;
   private gen = 0;
   private t0 = 0;
   private lastSent = -Infinity;
 
   constructor(readonly options: ClockSourceOptions) {
-    super({ id: options.id ?? simulatedId('clock'), name: options.name ?? 'Clock source (simulated)', clock: options.clock });
+    super({ ...options, id: options.id ?? simulatedId('clock'), name: options.name ?? 'Clock source (simulated)' });
     if (!(options.bpm > 0)) throw new RangeError(`clock source: bpm must be > 0 (got ${options.bpm})`);
     this.nominalMs = 60000 / (options.bpm * 24);
-    this.rng = seededRandom(options.seed ?? 1);
-    this.drawJitter = sampler(options.jitter ?? 0, this.rng);
-    this.dropRng = eventRandom(options.seed ?? 1);
+    this.drawJitter = sampler(options.jitter ?? 0, seededRandom(options.seed ?? 1));
+    this.eventRng = eventRandom(options.seed ?? 1);
     this.dropSet = new Set(options.drop?.pulses ?? []);
+    this.extraSet = new Set(options.extra?.pulses ?? []);
   }
 
   /** Start (0xFA) at `t`, the first pulse at `t`. */
@@ -51,6 +58,7 @@ export class SimulatedClockSource extends SimulatedInput {
     this.dropQueued();
     this.idealTimes.length = 0;
     this.dropped.length = 0;
+    this.extras.length = 0;
     this.t0 = t;
     this.lastSent = t;
     this.emitAt(t, [0xfa]);
@@ -80,21 +88,34 @@ export class SimulatedClockSource extends SimulatedInput {
   private next(gen: number, k: number, ideal: number) {
     if (gen !== this.gen) return;
     this.idealTimes[k] = ideal;
-    const nextIdeal = ideal + this.interval(ideal);
-    const p = this.options.drop?.probability ?? 0;
-    // Draw jitter for every pulse, dropped or not, so the drop settings do not shift the jitter sequence
-    // (drops have their own random stream for the same reason).
+    const step = this.interval(ideal);
+    const nextIdeal = ideal + step;
+    // Draw the jitter and both coins for every pulse, so switching drops or extras on shifts neither the jitter
+    // (its own stream) nor the other fault's coins.
     const jitter = this.drawJitter();
-    if (this.dropSet.has(k) || (p > 0 && this.dropRng.next() < p)) {
+    const dropCoin = this.eventRng.next();
+    const extraCoin = this.eventRng.next();
+    const drop = this.dropSet.has(k) || dropCoin < (this.options.drop?.probability ?? 0);
+    const extra = this.extraSet.has(k) || extraCoin < (this.options.extra?.probability ?? 0);
+    const queueNext = () => this.next(gen, k + 1, nextIdeal);
+    const afterPulse = !extra
+      ? queueNext
+      : () => {
+          this.extras.push(k);
+          const te = Math.max(ideal + step / 2, this.lastSent);
+          this.lastSent = te;
+          this.emitAt(te, [0xf8], queueNext);
+        };
+    if (drop) {
       this.dropped.push(k);
-      // Nothing to deliver: wake at the dropped pulse's time to queue the next one.
-      this.clock.at(ideal, () => this.next(gen, k + 1, nextIdeal));
+      // Nothing to deliver: wake at the dropped pulse's time to go on from there.
+      this.clock.at(ideal, () => gen === this.gen && afterPulse());
       return;
     }
     // A device sends its pulses in order, so jitter never swaps two of them.
     const t = Math.max(ideal + jitter, this.lastSent);
     this.lastSent = t;
-    this.emitAt(t, [0xf8], () => this.next(gen, k + 1, nextIdeal));
+    this.emitAt(t, [0xf8], afterPulse);
   }
 }
 

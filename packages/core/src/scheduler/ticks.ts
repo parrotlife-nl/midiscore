@@ -2,21 +2,26 @@
 export interface TickSource {
   /** Call `onTick` about every `intervalMs` until stopped. Starting again replaces the previous callback. */
   start(intervalMs: number, onTick: () => void): void;
+  /** No ticks until the next start(), keeping what is needed to start again cheaply (the scheduler is idle). */
+  pause(): void;
+  /** No ticks, and release everything (the scheduler is stopped). */
   stop(): void;
 }
 
 /** Main-thread timers: throttled to about once a second when the tab is hidden, so only a fallback. */
 export function timerTicks(): TickSource {
   let id: ReturnType<typeof setInterval> | null = null;
+  const clear = () => {
+    if (id !== null) clearInterval(id);
+    id = null;
+  };
   return {
     start(intervalMs, onTick) {
-      if (id !== null) clearInterval(id);
+      clear();
       id = setInterval(onTick, intervalMs);
     },
-    stop() {
-      if (id !== null) clearInterval(id);
-      id = null;
-    },
+    pause: clear,
+    stop: clear,
   };
 }
 
@@ -27,7 +32,8 @@ const WORKER_SOURCE = 'let id=null;onmessage=(e)=>{if(id!==null)clearInterval(id
  * Ticks from a dedicated worker created from a blob URL (same origin, so it inherits cross-origin isolation).
  * Falls back to main-thread timers where workers are unavailable or refused (for example by a CSP).
  */
-// One blob URL per page for the worker source, which never changes; workers themselves end on stop().
+// One blob URL per page for the worker source, which never changes. A worker is kept while the scheduler is idle
+// (pause), so sparse one-off events do not create a worker each, and ends on stop().
 let workerUrl: string | null = null;
 
 export function workerTicks(): TickSource {
@@ -68,9 +74,13 @@ export function workerTicks(): TickSource {
       if (w) w.postMessage(intervalMs);
       else fallback.start(intervalMs, onTick);
     },
+    pause() {
+      current = null;
+      worker?.postMessage(0);
+      fallback.pause();
+    },
     stop() {
       current = null;
-      // Terminate rather than pause, so a scheduler that is dropped while idle leaves no worker behind.
       worker?.terminate();
       worker = null;
       fallback.stop();
