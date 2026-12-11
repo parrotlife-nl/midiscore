@@ -44,7 +44,7 @@ import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES,
 import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
 import { workerAnalyser } from './analysis/analyser';
-import { importedSetup, runChange } from './setup';
+import { importedSetup, runChange, timingEdits } from './setup';
 
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
 type View = 'test' | 'runs' | 'compare';
@@ -270,8 +270,7 @@ export class App {
   private async persistSetup(setup: Setup = this.setup, current = false): Promise<void> {
     if (this.storageOff) return;
     try {
-      const { name, description, ports, browser } = setup;
-      const saved = await updateSetup(setup.id, (s) => Object.assign(s, { name, description, ports, browser }));
+      const saved = await updateSetup(setup.id, timingEdits(setup));
       if (!saved) await saveSetup(setup, { makeCurrent: current });
       else if (current) await setCurrentSetup(setup.id);
     } catch (e) {

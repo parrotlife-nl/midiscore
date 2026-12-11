@@ -17,7 +17,7 @@ export { inputPrecision, outputScheduling } from './selftest';
 export { part, judgement } from './judge';
 
 /**
- * SetupFloor a test is judged with. Clock follow is measured against Timing's scheduled sends, so the output jitter blurs
+ * Floor a test is judged with. Clock follow is measured against Timing's scheduled sends, so the output jitter blurs
  * it too. Round trip and own clock measure the output path itself; in drift both devices hear the same clock, so its
  * jitter cancels.
  */

@@ -17,6 +17,12 @@ export function importedSetup(run: Run): Setup {
   return s;
 }
 
+/** Copies the fields Timing edits into the saved setup; the rest (another tool's audio latency, devices) stays. */
+export function timingEdits(setup: Setup): (s: Setup) => void {
+  const { name, description, ports, browser } = setup;
+  return (s) => void Object.assign(s, { name, description, ports, browser });
+}
+
 /**
  * What a valid run tells about its setup: a self-test sets the floor and browser, a round trip the latency
  * (Timing §6.3, §7). Null when the run tells nothing; the change goes to updateSetup and to the page's copy alike.
