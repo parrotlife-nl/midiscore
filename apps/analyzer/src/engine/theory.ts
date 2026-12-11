@@ -61,9 +61,6 @@ export function chordSymbol(rootPc: number, kind: string, bassPc: number | null,
 }
 
 const ROMAN = vocabulary().numerals.degrees;
-const LOWER = new Set(['min', 'm6', 'm7', 'm7b5', 'dim', 'dim7']);
-/** Numeral suffix per chord kind; every value is a suffix the vocabulary defines (checked by a test). */
-export const QUALITY: Record<string, string> = { maj: '', min: '', dim: 'o', aug: '+', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: '6', '7': '7', maj7: 'maj7', m7: '7', m7b5: '7b5', dim7: 'o7', add9: 'add9', '9': '9' };
 
 /**
  * Roman numeral against the major scale for modes with a major third and the natural minor scale for the others,
@@ -92,8 +89,11 @@ export function numeral(rootPc: number, kind: string, bassPc: number | null, key
       acc = vocabulary().numerals.accidentals.sharp;
     }
   }
-  const roman = LOWER.has(kind) ? ROMAN[deg].toLowerCase() : ROMAN[deg];
-  let quality = QUALITY[kind] ?? '';
+  const written = vocabulary().chords[kind]?.numeral;
+  // A kind the vocabulary doesn't know would be written wrongly without notice.
+  if (!written) throw new Error(`The vocabulary has no numeral for chord kind "${kind}"`);
+  const roman = written.case === 'lower' ? ROMAN[deg].toLowerCase() : ROMAN[deg];
+  let quality = written.suffix;
   const tpl = TEMPLATES.find((t) => t.kind === kind);
   if (tpl && bassPc !== null && bassPc !== rootPc) {
     const iv = (bassPc - rootPc + 12) % 12;
