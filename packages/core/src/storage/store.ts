@@ -13,7 +13,7 @@ const STORE = 'records';
 const DB_VERSION = 1;
 
 /** One namespace per tool, plus the shared shelf. */
-export const STORAGE_NAMESPACES = ['score', 'analyzer', 'practice', 'timing', 'librarian', 'toolbox', 'profiles', 'shelf'] as const;
+export const STORAGE_NAMESPACES = ['score', 'analyzer', 'practice', 'timing', 'librarian', 'toolbox', 'profiles', 'shelf', 'setups'] as const;
 export type StorageNamespace = (typeof STORAGE_NAMESPACES)[number];
 
 /**

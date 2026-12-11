@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "setups.schema.json",
+  "title": "Miditools setups",
+  "description": "Every setup of this browser (Core spec §4.3), in browser storage (namespace setups, key setups), shared by all tools: Timing writes the precision floor and MIDI round trip, Practice the audio output latency, and every live tool reads them and the device assignments.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "setups"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "setups" },
+    "schemaVersion": { "const": 1 },
+    "current": { "type": "string", "minLength": 1, "description": "Id of the setup in use; it names one of setups." },
+    "setups": { "type": "array", "items": { "$ref": "#/$defs/setup" } }
+  },
+  "$defs": {
+    "port": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "description": "A MIDI port as the browser named it when the setup was saved.",
+      "properties": { "id": { "type": "string" }, "name": { "type": "string" } }
+    },
+    "setup": {
+      "type": "object",
+      "required": ["id", "name", "description", "ports", "browser", "os", "devices", "created"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "ports": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/port" },
+          "description": "Ports by role: input and output, plus any a tool adds (Timing's inputB for drift)."
+        },
+        "browser": { "type": "string", "description": "Browser and major version, as 'Chrome 131'." },
+        "os": { "type": "string" },
+        "floor": {
+          "type": "object",
+          "required": ["inputMs"],
+          "additionalProperties": false,
+          "description": "Precision floor from the self-test (Core spec §4.3).",
+          "properties": { "inputMs": { "type": "number", "minimum": 0 }, "outputMs": { "type": "number", "minimum": 0 } }
+        },
+        "roundTripMs": { "type": "number", "minimum": 0, "description": "Median MIDI round trip, measured in Timing." },
+        "audioLatencyMs": { "type": "number", "description": "Audio output latency, calibrated in Practice's tap test." },
+        "devices": { "type": "array", "items": { "$ref": "#/$defs/device" } },
+        "created": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T" }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["alias", "profile", "channel"],
+      "additionalProperties": false,
+      "description": "One device in the setup.",
+      "properties": {
+        "alias": { "type": "string", "minLength": 1, "description": "The user's name for this unit; unique within the setup." },
+        "profile": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,15}$", "description": "Device profile id." },
+        "port": { "$ref": "#/$defs/port", "description": "The output port that reaches it." },
+        "channel": { "type": "integer", "minimum": 1, "maximum": 16, "description": "MIDI channel as the device shows it, 1-16." },
+        "polyphony": { "type": "integer", "minimum": 1, "description": "Overrides the profile's polyphony." }
+      }
+    }
+  }
+}

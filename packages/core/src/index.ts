@@ -26,5 +26,7 @@ export * from './shelf/index';
 export * from './stats/index';
 export * from './verdicts/index';
 export * from './precision/index';
+// Setups: ports, devices and what was measured on them (§4.3).
+export * from './setup/index';
 // Device profiles and the music vocabulary (foundation F4).
 export * from './profiles/index';
