@@ -125,7 +125,9 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
   #panes { display: flex; gap: var(--s1); padding: var(--s1) var(--s3) 0; background: var(--frame-1); border-bottom: 1px solid var(--line); }
   #files, #main, #side { grid-column: 1; grid-row: 3; border: 0; }
   #app.pane-main #files, #app.pane-main #side, #app.pane-files #main, #app.pane-files #side, #app.pane-side #files, #app.pane-side #main { display: none; }
-  #inspector { grid-template-columns: minmax(0, 1fr); max-height: 30%; }
+  #inspector { grid-template-columns: minmax(0, 1fr); max-height: 40%; }
+  /* One column: what needs fixing comes before the facts. */
+  #inspector .problems { order: -1; }
   #status .keys, #status > span:nth-child(4) { display: none; }
   #top { flex-wrap: wrap; }
 }
