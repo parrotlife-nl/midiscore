@@ -78,7 +78,7 @@ Sources: **Joris's own gear**, **Reverb's 2025 best-seller lists** (synths, plus
 - **Wave 2:** the format is known only from reverse-engineering, mostly in GPL/AGPL code, or Read needs a format that still has to be studied. Licence rules for wave 2: §14.
 - **Wave 3:** only reachable through the maker's app. Enters when that changes.
 
-Anything marked *verify* is confirmed against hardware or the published MIDI implementation before its profile ships. Wave 1 is large, so it is built in two steps: **1a** own gear (checked in the spike, §15) and **1b** the rest, added profile by profile.
+Anything marked *verify* is confirmed against hardware or the published MIDI implementation before its profile ships. Wave 1 is large, so it is built in two steps: **1a** own gear (checked in the shared spike, *Core and conventions* §10) and **1b** the rest, added profile by profile.
 
 ### 7.2 Wave 1: documented, MIT-compatible, or file-based Keep
 

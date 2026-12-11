@@ -2,7 +2,7 @@
 
 Dec 11, 2026 · @Joris · Draft
 
-*A browser tool that measures how tight your MIDI setup really is: clock stability, how well devices follow a clock, round-trip latency, and drift between devices, each with a clear verdict and the numbers behind it. The Timing tool (clock and latency lab) of Miditools. Shared conventions: see* Miditools — Core and conventions.
+*A browser tool that measures how tight your MIDI setup really is: clock stability, how well devices follow a clock, round-trip latency, and drift between devices, each with a clear verdict and the numbers behind it. The Timing tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 
 ## 1. Summary
 
@@ -127,7 +127,7 @@ Every measurement is only as good as the timestamps under it. The self-test is i
 
 ## 8. Verdicts: what good looks like
 
-The shared verdict scale (*Core and conventions* §4.4): *tight / acceptable / loose*, plus *can't tell* (§7) and *short*. Each verdict names the number it is based on. All thresholds are starting values, kept as rows in `core`'s threshold config and tuned in the test with real gear (§16).
+The shared verdict scale (*Core and conventions* §4.4): *tight / acceptable / loose*, plus *can't tell* (§7) and *short*. Each verdict names the number it is based on. All thresholds are starting values, kept as rows in `core`'s threshold config and tuned in the test with real gear (§17, *Core and conventions* §9).
 
 For scale: one 16th at 120 BPM is 125 ms; a clock pulse is 20.8 ms; a 3-byte DIN message takes about 1 ms on the wire; USB full-speed MIDI is polled every 1 ms; flams start to be heard at roughly 10 ms between hits.
 
