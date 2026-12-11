@@ -175,7 +175,10 @@ const kvTable = (rows: [string, string][], caption: string) =>
   h('table', { class: 'data kv-table' }, h('caption', {}, caption), h('tbody', {}, ...rows.map(([k, v]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', { class: 'num' }, v)))));
 
 export interface ReportActions {
-  runAgain(): void;
+  runAgain?(): void;
+  /** Open compare with this run picked. */
+  compare?(): void;
+  exportFile?(): void;
 }
 
 /** Renders the card; returns the element and a function that draws the chart once it is in the page. */
@@ -254,7 +257,13 @@ export function reportCard(run: Run, actions: ReportActions): { el: HTMLElement;
       parts,
     ),
     h('dl', { class: 'meta' }, ...meta.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
-    h('div', { class: 'btnrow' }, h('button', { class: 'btn', type: 'button', onclick: () => actions.runAgain() }, 'Run again')),
+    h(
+      'div',
+      { class: 'btnrow noprint' },
+      actions.runAgain ? h('button', { class: 'btn', type: 'button', onclick: () => actions.runAgain!() }, 'Run again') : null,
+      actions.compare ? h('button', { id: 'report-compare', class: 'btn', type: 'button', onclick: () => actions.compare!() }, 'Compare') : null,
+      actions.exportFile ? h('button', { class: 'btn', type: 'button', onclick: () => actions.exportFile!() }, 'Export') : null,
+    ),
   );
   return { el, drawChart: () => spec && chart?.draw(spec) };
 }
