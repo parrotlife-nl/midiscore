@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import type { Connect, Plugin } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
-import { isolationHeaders } from './scripts/isolation';
+import { isolationHeaders } from './scripts/isolation.ts';
 
 /** Topic worktrees live in .worktrees/ inside the repository: whole checkouts no tool may scan or watch. */
 export const WORKTREES = '**/.worktrees/**';
