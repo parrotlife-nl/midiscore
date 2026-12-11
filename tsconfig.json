@@ -12,7 +12,10 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "@miditools/core": ["./packages/core/src/index.ts"]
+    }
   },
-  "include": ["src", "spike", "tests"]
+  "include": ["src", "spike", "tests", "packages"]
 }

@@ -25,6 +25,11 @@ const spikeIsolation: Plugin = {
 
 export default defineConfig({
   base: './',
+  resolve: {
+    alias: {
+      '@miditools/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)),
+    },
+  },
   plugins: [spikeIsolation],
   build: {
     target: 'es2022',
@@ -38,7 +43,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'packages/**/*.test.ts'],
     environment: 'node',
     testTimeout: 30000,
   },
