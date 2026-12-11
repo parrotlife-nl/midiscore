@@ -38,11 +38,13 @@
     "ports": "GLOBAL EDIT: MIDI Rx CC On; MIDI Route USB+MIDI; En Rx Transport Off unless the internal sequencer should start with the clock.",
     "hints": ["Auto Power Off is on from the factory (4 hours without panel or key activity); turn it off for long sessions."]
   },
+  "sequencer": { "pattern_steps": [1, 16], "step_resolutions": ["16th", "8th", "4th"], "patterns": 500, "tracks": 1 },
   "sources": [
     { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
     { "about": "engine, timing", "source": "MIDAS device profile minilogue_xd.json, from the KORG minilogue xd MIDI Implementation rev 1.01 and Owner's Manual", "status": "documentation" },
     { "about": "engine.cc_types VCO 1 wave positions", "source": "MIDAS, checked by ear on the unit", "status": "hardware" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": "sequencer", "source": "KORG minilogue xd Owner's Manual (E8): p. 41 SEQ EDIT (Step Length, Step Resolution), Introduction (500 programs)", "status": "documentation" }
   ],
   "notes": [
     "Polyphony 4 is the POLY voice-mode maximum: DUO plays 2, UNISON is mono, CHORD plays a chord per note. Voice mode is per program, so the setup's polyphony override follows the program.",
@@ -50,6 +52,6 @@
     "Most knobs are 10-bit inside; CC 63 carries the LSB.",
     "TODO: SysEx model id (family) and Identity Reply from the MIDI Implementation.",
     "TODO: cc_types for the remaining switches (VCO octaves, VCO 2 wave, EG and LFO target, LFO wave and mode, sync, ring, effect sub-types, multi type) from the MIDI Implementation.",
-    "TODO: sequencer limits (16 steps per program per the Owner's Manual, to confirm)."
+    "One sequence per program (500 programs); step resolutions also include 1/2 and a whole bar. Up to four motion sequences."
   ]
 }

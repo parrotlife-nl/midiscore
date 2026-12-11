@@ -36,18 +36,19 @@
     "follow_clock": "Send it a streamed MIDI clock: without it, note onsets wander off the grid even when they are sent on time (seen with MIDAS).",
     "hints": ["Default MIDI channel per the manual is 2."]
   },
+  "sequencer": { "pattern_steps": [1, 32], "step_resolutions": ["16th", "8th_triplet"], "patterns": 64, "tracks": 1 },
   "sources": [
     { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
     { "about": "engine, voices", "source": "MIDAS device profile tb3.json, from the Roland TB-3 MIDI Implementation v1.10", "status": "documentation" },
     { "about": "engine.clock_sync, timing.follow_clock, slide as legato", "source": "MIDAS, checked on the unit", "status": "hardware" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": "sequencer", "source": "Roland TB-3 Owner's Manual (static.roland.com/assets/media/pdf/TB-3_OM.pdf, a two-page leaflet without printed page numbers), PDF p. 1: 'What is a pattern?' (64 patterns, 8 patterns x 8 banks), 'What is step?' (16 steps, changeable in the range 1-32), 'Selecting a triplet grid' (off: 16th note, on: 8th-note triplet)", "status": "documentation" }
   ],
   "notes": [
     "Monophonic (mode 4, omni off, mono). It recognizes notes 12 to 108; note_range is the True Voice range C0 to C6, the pitches that really sound.",
     "Accent: velocity 100 to 127 turns accent on; CC 16 sets the accent amount.",
     "Slide is legato: overlapping notes glide. Pattern slide (CC 102) and pattern accent (CC 103) act on the internal sequencer only.",
     "Decay has no CC (SysEx only).",
-    "TODO: SysEx model id and Identity Reply (TB-3 MIDI Implementation).",
-    "TODO: sequencer limits from the Owner's Manual."
+    "TODO: SysEx model id and Identity Reply (TB-3 MIDI Implementation)."
   ]
 }

@@ -25,6 +25,7 @@
     { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
   ],
   "notes": [
-    "TODO: voices (its kits are user-defined, so likely per setup rather than per model), polyphony, SysEx manufacturer id and Identity Reply, sequencer limits."
+    "TODO: voices (its kits are user-defined, so likely per setup rather than per model), polyphony, SysEx manufacturer id and Identity Reply.",
+    "No sequencer limits: the Deluge sequences in clips of any length with no fixed pattern slots (Deluge Official Guidebook, OS 3.1, pp. 53, 56, 269), so it has no sequencer block."
   ]
 }
