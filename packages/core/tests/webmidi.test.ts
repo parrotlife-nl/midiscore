@@ -1,7 +1,6 @@
 // Names the Web MIDI API: it tests the wrapper around it (tests/architecture.test.ts exempts this file).
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { requestWebMidi } from '../src/midi/webmidi';
-import { SETTLE_MESSAGES } from '../src/midi/stamps';
 
 type Handler = ((e: { data: Uint8Array; timeStamp: number }) => void) | null;
 interface FakeInput { id: string; name: string; manufacturer: string; type: 'input'; state: string; onmidimessage: Handler }
@@ -31,7 +30,6 @@ describe('Web MIDI input', () => {
       now += 25;
       input.onmidimessage!({ data: new Uint8Array([0x90, 60, 100]), timeStamp: now - early });
     };
-    for (let i = 0; i < SETTLE_MESSAGES; i++) send(20);
     send(20);
     expect(got.at(-1)).toBe(now);
 
@@ -45,7 +43,8 @@ describe('Web MIDI input', () => {
     access.onstatechange!({ port: input });
     input.state = 'connected';
     access.onstatechange!({ port: input });
-    send(20);
-    expect(got.at(-1)).toBe(now - 20);
+    // The first message after a replug learns afresh: a device back with stamps 30 ms early reads 30 ms, not 20.
+    send(30);
+    expect(got.at(-1)).toBe(now);
   });
 });

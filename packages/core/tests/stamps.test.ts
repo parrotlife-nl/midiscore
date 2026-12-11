@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { OFFSET_LIMIT_MS, SETTLE_MESSAGES, StampMapper } from '../src/midi/stamps';
+import { OFFSET_LIMIT_MS, StampMapper } from '../src/midi/stamps';
 
 /** Feeds messages sent every 25 ms, back after 1.5 ms, stamped `early` ms early, handled `delays[i]` ms after arrival. */
 function run(m: StampMapper, early: number, delays: number[]) {
@@ -17,20 +17,31 @@ describe('StampMapper', () => {
     expect(m.offset).toBe(0);
   });
 
-  test('Chromium on Windows: stamps 20 ms early are moved onto performance.now() once the offset has settled', () => {
+  test('Chromium on Windows: stamps 20 ms early are corrected from the first message', () => {
     const m = new StampMapper();
-    const delays = [0.6, 2.2, 0.9, 3.0, 0.7, 1.4, 0.8, 1.1, 0.9, 2.0, 0.7, 1.2];
+    const delays = [0.6, 2.2, 0.9, 3.0, 0.7, 1.4, 0.8, 1.1];
     const out = run(m, 20, delays);
     expect(m.offset).toBeCloseTo(20.6, 9);
-    // After settling, every time sits within the handler spread of the true arrival: the smallest delay (0.6 ms).
-    for (const { arrived, got } of out.slice(SETTLE_MESSAGES)) expect(got - arrived).toBeCloseTo(0.6, 9);
+    // Message 1 already lands on the performance.now() timeline, within its own handler delay of the true arrival;
+    // every later one within the smallest delay seen (0.6 ms).
+    for (const { arrived, got } of out) expect(got - arrived).toBeCloseTo(0.6, 9);
   });
 
-  test('a slow first message on a correct browser does not become an offset', () => {
+  test('Firefox on Windows: stamps 125 ms early, whole milliseconds', () => {
     const m = new StampMapper();
-    const out = run(m, 0, [40, 0.3, 0.5, 0.2, 0.4, 0.3, 0.2, 0.4, 0.3, 0.2]);
+    const out = [0, 1, 2, 3].map((i) => {
+      const arrived = 2000 + 30 * i;
+      return { arrived, got: m.map(Math.round(arrived - 125), arrived + 0.4 + (i % 2)) };
+    });
+    for (const { arrived, got } of out) expect(Math.abs(got - arrived)).toBeLessThan(1.5);
+  });
+
+  test('a slow first message on a correct browser gives a temporary offset that heals', () => {
+    const m = new StampMapper();
+    const out = run(m, 0, [40, 0.3, 0.5, 0.2, 0.4, 0.3]);
+    for (let i = 1; i < out.length; i++) expect(out[i].got).toBeGreaterThanOrEqual(out[i - 1].got);
     expect(m.offset).toBe(0);
-    for (const { arrived, got } of out) expect(got).toBe(arrived);
+    for (const { arrived, got } of out.slice(3)) expect(got).toBe(arrived);
   });
 
   test('mapped times never step back while the minimum settles', () => {
@@ -52,7 +63,7 @@ describe('StampMapper', () => {
   test('a missing stamp means now; reset forgets the offset', () => {
     const m = new StampMapper();
     expect(m.map(0, 500)).toBe(500);
-    run(m, 30, Array(SETTLE_MESSAGES).fill(0));
+    run(m, 30, [0]);
     expect(m.offset).toBe(30);
     m.reset();
     expect(m.offset).toBe(0);
