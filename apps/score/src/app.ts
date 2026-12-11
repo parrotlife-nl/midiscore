@@ -46,7 +46,8 @@ import {
 } from '@miditools/notation';
 import { ICON, drawRoll, h, select, type LiveNote } from '@miditools/ui';
 import * as C from './editor/commands';
-import { Player } from './player';
+import { AudioClock } from './audioclock';
+import { Player, soundingAt } from './player';
 import { autosave, loadAutosave, makeProject, parseProject } from './project';
 
 type Transport = 'idle' | 'countin' | 'armed' | 'recording' | 'playing';
@@ -111,6 +112,7 @@ export class App {
     if (this.input.isDemo) this.monitor(t, b);
   });
   synth: Synth | null = null;
+  audio: AudioClock | null = null;
   player: Player | null = null;
   engraver: Engraver | null = null;
   engraverError = '';
@@ -134,8 +136,7 @@ export class App {
   scheduler = new Scheduler();
   /** Count-in and the metronome while recording without clock. */
   metro = new Metronome(this.scheduler, (t, accent) => {
-    const synth = this.synth;
-    if (synth) synth.click(synth.ctx.currentTime + Math.max(0, t - performance.now()) / 1000, accent);
+    if (this.synth && this.audio) this.synth.click(this.audio.toAudio(t), accent);
   });
   recordOnStart = true;
   startBar = 0;
@@ -148,6 +149,7 @@ export class App {
   userOrdered = false;
   private saveTimer: number | null = null;
   private liveBusy = false;
+  private cursorFrame: number | null = null;
 
   // layout
   el = {
@@ -214,8 +216,14 @@ export class App {
   // ------------------------------------------------------------------ audio
   private ensureAudio(): Synth {
     if (!this.synth) {
-      this.synth = new Synth();
-      this.player = new Player(this.synth);
+      const synth = (this.synth = new Synth());
+      const audio = (this.audio = new AudioClock(synth.ctx));
+      this.player = new Player(this.scheduler, {
+        note: (pitch, vel, t, durMs, low) => synth.note(pitch, vel, audio.toAudio(t), durMs / 1000, low),
+        drum: (pitch, vel, t) => synth.drum(pitch, vel, audio.toAudio(t)),
+        click: (t, accent) => synth.click(audio.toAudio(t), accent),
+        stopAll: () => synth.stopAll(),
+      });
     }
     void this.synth.resume();
     return this.synth;
@@ -448,31 +456,40 @@ export class App {
     this.transport = 'playing';
     let lastIds = new Set<string>();
     let lastScroll = 0;
-    this.player!.metronome = this.metronome;
-    this.player!.play(perfData, {
+    const player = this.player!;
+    player.metronome = this.metronome;
+    player.play(perfData, {
       fromTick: from,
       loop,
       output: this.hub.output(this.outputId),
-      onTick: (tick, ids) => {
-        this.posText(tick, perfData.barStarts);
-        for (const id of lastIds) if (!ids.has(id)) this.el.score.querySelector(`[data-id="${id}"]`)?.classList.remove('playing');
-        for (const id of ids) if (!lastIds.has(id)) {
-          const el = this.el.score.querySelector(`[data-id="${id}"]`);
-          el?.classList.add('playing');
-          if (el && performance.now() - lastScroll > 400) {
-            lastScroll = performance.now();
-            (el as Element).scrollIntoView({ block: 'nearest', inline: 'nearest' });
-          }
-        }
-        lastIds = ids;
-      },
       onEnd: () => this.stopPlayback(),
     });
+    // The cursor follows what is heard, read from the player each frame; it only matters while the page is visible.
+    const frame = () => {
+      if (!player.playing) return;
+      const tick = player.currentTick();
+      const ids = soundingAt(perfData, tick);
+      this.posText(tick, perfData.barStarts);
+      for (const id of lastIds) if (!ids.has(id)) this.el.score.querySelector(`[data-id="${id}"]`)?.classList.remove('playing');
+      for (const id of ids) if (!lastIds.has(id)) {
+        const el = this.el.score.querySelector(`[data-id="${id}"]`);
+        el?.classList.add('playing');
+        if (el && performance.now() - lastScroll > 400) {
+          lastScroll = performance.now();
+          (el as Element).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+      lastIds = ids;
+      this.cursorFrame = requestAnimationFrame(frame);
+    };
+    this.cursorFrame = requestAnimationFrame(frame);
     this.renderTransport();
   }
 
   stopPlayback() {
     this.player?.stop();
+    if (this.cursorFrame !== null) cancelAnimationFrame(this.cursorFrame);
+    this.cursorFrame = null;
     this.el.score.querySelectorAll('.playing').forEach((e) => e.classList.remove('playing'));
     if (this.transport === 'playing') this.transport = 'idle';
     this.renderTransport();
