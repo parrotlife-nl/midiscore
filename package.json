@@ -1,8 +1,8 @@
 {
-  "name": "midiscore",
+  "name": "miditools",
   "version": "0.2.0",
   "private": true,
-  "description": "Turn MIDI from sequencers, drum machines and keyboards into editable sheet music, in the browser.",
+  "description": "Browser MIDI tools: Score, Analyzer, Practice, Timing, Librarian, Toolbox and Profiles.",
   "license": "MIT",
   "type": "module",
   "scripts": {

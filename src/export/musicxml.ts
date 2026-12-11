@@ -64,7 +64,7 @@ export function exportMusicXml(score: ScoreModel): string {
   o.push(`<work><work-title>${esc(score.meta.title || 'Untitled')}</work-title></work>`);
   o.push('<identification>');
   if (score.meta.composer) o.push(`<creator type="composer">${esc(score.meta.composer)}</creator>`);
-  o.push('<encoding><software>Midiscore</software></encoding></identification>');
+  o.push('<encoding><software>Miditools Score</software></encoding></identification>');
   o.push('<part-list>');
   for (const p of score.parts) {
     o.push(`<score-part id="${p.id}"><part-name>${esc(p.name)}</part-name><part-abbreviation>${esc(p.abbr)}</part-abbreviation>`);
