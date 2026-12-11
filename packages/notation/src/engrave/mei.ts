@@ -43,17 +43,22 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
   out.push('<music><body><mdiv><score>');
   // MEI key.mode takes the same names as MusicXML <mode>.
   out.push(`<scoreDef meter.count="${m0?.meter.count ?? 4}" meter.unit="${m0?.meter.unit ?? 4}" key.sig="${keySig(key0.fifths)}" key.mode="${vocabularyMode(key0.mode)!.musicxml}">`);
+  // Every staff of every part gets its own MEI staff number, in reading order.
+  const staves = parts.flatMap((p) => p.staves.map((st) => ({ p, st, clef: st.clefs[0]?.clef ?? (p.drum ? 'perc' : 'treble') })));
+  const label = (p: (typeof parts)[number]) => `<label>${esc(p.name)}</label><labelAbbr>${esc(p.abbr)}</labelAbbr>`;
   out.push(`<staffGrp${parts.length > 1 ? ' symbol="bracket"' : ''} bar.thru="false">`);
-  const clefOf = parts.map((p) => p.staves[0]?.clefs[0]?.clef ?? (p.drum ? 'perc' : 'treble'));
-  parts.forEach((p, i) => {
-    out.push(`<staffDef n="${i + 1}" lines="5" ${CLEF_ATTR[clefOf[i]]}><label>${esc(p.name)}</label><labelAbbr>${esc(p.abbr)}</labelAbbr></staffDef>`);
-  });
+  let n = 0;
+  for (const p of parts) {
+    const defs = p.staves.map(() => `<staffDef n="${++n}" lines="5" ${CLEF_ATTR[staves[n - 1].clef]}>${p.staves.length === 1 ? label(p) : ''}</staffDef>`);
+    // A grand staff: one braced group, barlines through both staves, the part's name on the group.
+    out.push(p.staves.length === 1 ? defs[0] : `<staffGrp symbol="brace" bar.thru="true">${label(p)}${defs.join('')}</staffGrp>`);
+  }
   out.push('</staffGrp></scoreDef><section>');
 
   // index of all events in reading order per staff, for ties
-  const flat = parts.map((p) => {
+  const flat = staves.map(({ st }) => {
     const list: { e: Event; mi: number }[] = [];
-    p.staves[0].measures.slice(0, nMeasures).forEach((m, mi) => m.voices[0]?.events.forEach((e) => list.push({ e, mi })));
+    st.measures.slice(0, nMeasures).forEach((m, mi) => m.voices[0]?.events.forEach((e) => list.push({ e, mi })));
     return list;
   });
 
@@ -71,10 +76,8 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
     const control: string[] = [];
     const unitTicks = 1920 / info.meter.unit;
     const tstamp = (ticks: number) => +(1 + ticks / unitTicks).toFixed(4);
-    parts.forEach((p, si) => {
-      const st = p.staves[0];
+    staves.forEach(({ p, st, clef }, si) => {
       const sm = st.measures[mi];
-      const clef = clefOf[si];
       out.push(`<staff n="${si + 1}"><layer n="1">`);
       writeEvents(out, sm?.voices[0]?.events ?? [], p.drum, clef);
       out.push('</layer></staff>');
