@@ -5,6 +5,7 @@ Shared test cases for every Miditools tool (Core spec §5.5). One folder per gro
 - `<case>.mid`: the input, a Standard MIDI File.
 - `<case>.take.mid` (optional): a performance of the input, for Practice.
 - `<case>.expected.mid` (optional): the result of an operation on the input, for Toolbox.
+- `<case>.input2.mid`, `<case>.input3.mid`… (optional): further inputs of an operation that takes several files (join, merge), for Toolbox.
 - `<case>.expected.json`: the expected values, shape in [`expected.schema.json`](expected.schema.json). Simulated-port cases use the same file.
 
 `expected.json` holds `case` (the file name), `description`, `source` and an `expect` object. Each value under `expect` is a literal (compared exactly), `{ "value": n, "tolerance": t }` or `{ "min": a, "max": b }`. Tools add the keys they need; keys shared with the MIDAS fixtures keep MIDAS's names (`tempo_bpm`, `meter`, `bars`, `key`, `notes_total`, `swing_pct`, `chords`). `swing_pct` is the long note's share of a swung pair, measured from the straight grid, so straight is 50.

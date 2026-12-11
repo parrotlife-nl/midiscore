@@ -1,7 +1,7 @@
 /** Note operations: transpose, velocity, stuck notes, overlaps and duplicates (proposal §7, Notes). */
 import { byVoice, duplicates, isDrumTrack, overlapping, pairNotes, ppqOf, trackEnd } from '../notes';
 import type { Operation } from '../types';
-import { Editor, inScope, noteInScope, num, perFile, plural, result, str } from './util';
+import { Editor, inScope, noteInScope, num, perFile, plural, result, rng, str } from './util';
 
 export const transpose: Operation = {
   id: 'transpose',
@@ -48,18 +48,6 @@ export const transpose: Operation = {
     return result([{ name, file: ed.done() }], moved + dropped, moved ? `${plural(moved, 'note')} moved ${dir}` : 'No notes to move', warnings);
   }),
 };
-
-/** Small seeded generator, so a "random" step gives the same result every time the history is recomputed. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0 || 1;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export const velocity: Operation = {
   id: 'velocity',

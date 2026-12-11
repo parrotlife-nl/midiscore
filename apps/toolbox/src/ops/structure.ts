@@ -1,20 +1,10 @@
 /** Structure operations: split, convert type and merge (proposal §7, Structure). */
 import { channelsOf, isChannelEvent, ppqOf, trackEnd, trackName } from '../notes';
 import type { MidiFileModel, NamedFile, Operation, TEvent, Track } from '../types';
-import { clone, num, perFile, plural, result, safeName } from './util';
+import { clone, num, perFile, plural, result, safeName, uniqueNames } from './util';
 
 const TIMING = new Set(['setTempo', 'timeSignature']);
 const holdsTiming = (t: Track) => t.events.some((e) => TIMING.has(e.ev.type));
-
-/** Output names stay unique within one result: a repeated name gets -2, -3… */
-function uniqueNames(files: NamedFile[]): NamedFile[] {
-  const seen = new Map<string, number>();
-  return files.map((f) => {
-    const n = (seen.get(f.name) ?? 0) + 1;
-    seen.set(f.name, n);
-    return n === 1 ? f : { ...f, name: `${f.name}-${n}` };
-  });
-}
 
 export const splitPerChannel: Operation = {
   id: 'splitPerChannel',

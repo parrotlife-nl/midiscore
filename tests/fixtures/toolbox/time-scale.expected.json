@@ -1,0 +1,16 @@
+{
+  "case": "time-scale",
+  "description": "Half time: every tick doubles, tempo values stay.",
+  "source": "generated",
+  "expect": {
+    "op": "timeScale",
+    "options": {
+      "factor": "2"
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

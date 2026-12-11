@@ -1,0 +1,17 @@
+{
+  "case": "rename-tracks",
+  "description": "Rename by track number: track 2 gets a new name, the unnamed track 3 gets one.",
+  "source": "generated",
+  "expect": {
+    "op": "renameTracks",
+    "options": {
+      "mode": "list",
+      "names": "2=Bass; 3=Keys"
+    },
+    "notes_total": 2,
+    "notes_out": 2,
+    "changed": {
+      "min": 1
+    }
+  }
+}

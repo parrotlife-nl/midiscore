@@ -1,0 +1,18 @@
+{
+  "case": "extract-range",
+  "description": "Extract bar 2 with notes cut at the edges: a note sounding into bar 2 starts at 0, one running past it ends at the bar line.",
+  "source": "generated",
+  "expect": {
+    "op": "extractRange",
+    "options": {
+      "from": 2,
+      "to": 2,
+      "edges": "cut"
+    },
+    "notes_total": 5,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "case": "set-meter",
+  "description": "Set 3/4 from bar 2: the 4/4 of bar 1 stays, notes keep their ticks.",
+  "source": "generated",
+  "expect": {
+    "op": "setMeter",
+    "options": {
+      "num": 3,
+      "den": "4",
+      "bar": 2
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}
