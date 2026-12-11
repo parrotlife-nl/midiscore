@@ -1,18 +1,18 @@
-# Midilibrarian — Proposal
+# Librarian — Proposal
 
 Dec 11, 2026 · @Joris · Draft
 
-*A browser tool that backs up, browses and restores the sounds, kits and patterns stored in your hardware, over SysEx or through the device's own backup files. The Librarian tool of Miditools, built on the same core as Score and Analyzer.*
+*A browser tool that backs up, browses and restores the sounds, kits and patterns stored in your hardware, over SysEx or through the device's own backup files. The Librarian tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 
 ## 1. Summary
 
 Musicians spend hours on sounds and patterns that live only inside a box. When the box breaks, resets or gets sold, that work is gone. Every maker solves this differently: some publish their SysEx, some write backup files to an SD card or a USB drive, some only allow their own app, and some offer nothing.
 
-Midilibrarian puts all of this behind one screen: **connect, back up everything, browse, restore**. It handles three ways in, *SysEx over MIDI*, *backup files on an SD card or USB drive*, and *receive-only* devices that accept sounds but can't send them. It knows each device from a **device definition** in a shared library. It always keeps the raw bytes, so a backup is complete even when Midilibrarian can't yet read what's inside.
+The Librarian puts all of this behind one screen: **connect, back up everything, browse, restore**. It handles three ways in, *SysEx over MIDI*, *backup files on an SD card or USB drive*, and *receive-only* devices that accept sounds but can't send them. It knows each device from its **device profile** (*Profiles — Proposal*). It always keeps the raw bytes, so a backup is complete even when The Librarian can't yet read what's inside.
 
 It supports devices at two levels. **Keep** means back up and restore the raw data, with slot numbers and names where possible. **Read** means the data is decoded too, so users can see parameters and compare two versions. For file-based devices, Keep needs no knowledge of the format at all, so any groovebox that backs up to a card can be supported from day one.
 
-**Positioning.** SysEx librarians for synths already exist and are maintained (§2). Midilibrarian's reason to exist is the combination they don't offer: **grooveboxes, drum machines and file-based backups next to SysEx, in the browser, with backups kept locally**, as part of Miditools. Documented synths are included because they are cheap to add, not because they are the main differentiator.
+**Positioning.** SysEx librarians for synths already exist and are maintained (§2). The Librarian's reason to exist is the combination they don't offer: **grooveboxes, drum machines and file-based backups next to SysEx, in the browser, with backups kept locally**, as part of Miditools. Documented synths are included because they are cheap to add, not because they are the main differentiator.
 
 ## 2. Existing tools
 
@@ -37,7 +37,7 @@ It supports devices at two levels. **Keep** means back up and restore the raw da
 - Never lose data: raw bytes always kept; an automatic backup before every restore.
 - Browse a backup without the device connected: names, types, slots, and parameters where decoded.
 - Compare two backups, or a backup against the device: what changed, which slots differ.
-- Many brands, not one: new devices are added as definitions, and users can contribute their own.
+- Many brands, not one: new devices are added as device profiles, and users can contribute their own (through Profiles).
 - Run entirely in the browser: no backend, no account, no cloud copy.
 
 **Non-goals**
@@ -51,28 +51,21 @@ It supports devices at two levels. **Keep** means back up and restore the raw da
 
 Musicians with a handful of synths and drum machines who want a safety net before a firmware update, a factory reset, a sale or a gig. Also users who want to move patterns between two units, share a bank with a friend, or load sound packs they downloaded. Typical use: a few minutes per device, a few times a year, plus quick restores of single slots.
 
-## 5. Miditools: where the Librarian sits
+## 5. Uses from core
 
-A new app in the Miditools repository (`parrotlife-nl/miditools`), at `miditools.parrotlife.nl/librarian`.
-
-```
-packages/core/      capture (Web MIDI, several inputs), storage, design tokens  ← reused
-packages/devices/   device definitions (JSON) + decoder modules + SysEx helpers  ← new, shared
-apps/librarian/     device screen, backup library, compare, restore
-```
-
-- **`packages/devices`** is the "one library of device definitions" from the overview. The Analyzer can later use it too, for example for channel and CC names per device.
-- From `core` it adds a **SysEx transport**: request/response with timeouts, message reassembly, pacing between messages, and progress reporting.
-- Same design system, dark studio variant.
+- **`core`:** MIDI with the SysEx transport (request/response with timeouts, message reassembly, pacing, progress; part of `core`'s MIDI layer so the desktop app can swap it), simulated SysEx device, files (folder access, ZIP), storage and the shared shelf.
+- **`ui`:** device picker, designed states, progress and verify views.
+- **Profiles:** the `identity`, `storage` and `sequencer` sections of each device profile (§8); writing and testing those happens in the Profiles tool.
+- **Own (`apps/librarian`):** the device screen, backup library, compare, restore, safety logic, and the Read decoders (code, MIT) that turn raw data into parameters and patterns into MIDI.
 
 ## 6. How devices store and give up their data
 
 | Route | How it works | Browser support | Examples |
 | --- | --- | --- | --- |
-| **SysEx, documented** | Midilibrarian sends a dump request and the device answers with its data; restore sends it back. Format published by the maker. | Web MIDI with SysEx permission (Chrome, Edge, Firefox) | Korg minilogue xd, Roland TB-3 sounds, Access Virus TI, Jomox MBase 11 |
+| **SysEx, documented** | The Librarian sends a dump request and the device answers with its data; restore sends it back. Format published by the maker. | Web MIDI with SysEx permission (Chrome, Edge, Firefox) | Korg minilogue xd, Roland TB-3 sounds, Access Virus TI, Jomox MBase 11 |
 | **SysEx, reverse-engineered** | Same as above, but the format comes from community work rather than the maker. | Same | Elektron Digitakt, Digitone, Syntakt and Analog Rytm; Arturia MicroFreak; Behringer TD-3; Teenage Engineering EP-133 |
-| **Backup files** | The device writes backup files to an SD card, or shows up as a USB drive in a backup mode. Midilibrarian reads and writes those files. | Folder access in Chrome and Edge; drag-and-drop and ZIP download elsewhere | Synthstrom Deluge, Roland TR-8S, TR-8 and TB-3 patterns, Akai MPC |
-| **Receive only** | The device accepts sounds but can't send them (no MIDI out). Midilibrarian keeps the library on the computer and sends from there. | Web MIDI with SysEx | Korg volca fm (DX7 voices) |
+| **Backup files** | The device writes backup files to an SD card, or shows up as a USB drive in a backup mode. The Librarian reads and writes those files. | Folder access in Chrome and Edge; drag-and-drop and ZIP download elsewhere | Synthstrom Deluge, Roland TR-8S, TR-8 and TB-3 patterns, Akai MPC |
+| **Receive only** | The device accepts sounds but can't send them (no MIDI out). The Librarian keeps the library on the computer and sends from there. | Web MIDI with SysEx | Korg volca fm (DX7 voices) |
 | **Not reachable** | Nothing stored, or only through the maker's app with an undocumented format. | — | Moog DFAM, Make Noise 0-coast, Behringer Neutron settings, Ableton Push 2 |
 
 ## 7. Research: device waves
@@ -82,10 +75,10 @@ apps/librarian/     device screen, backup library, compare, restore
 Sources: **Joris's own gear**, **Reverb's 2025 best-seller lists** (synths, plus drum machines, samplers and controllers), and **widely used devices** beyond those lists. Each device is placed by how its data can be obtained:
 
 - **Wave 1:** the format is documented by the maker, available from an MIT-compatible source (Edisyn under Apache-2.0, MIT-licensed community code), or not needed (Keep for file-based devices: copying the card or drive folder needs no format knowledge).
-- **Wave 2:** the format is known only from reverse-engineering, mostly in GPL/AGPL code, or Read needs a format that still has to be studied. Starting wave 2 triggers the licence decision (§14).
+- **Wave 2:** the format is known only from reverse-engineering, mostly in GPL/AGPL code, or Read needs a format that still has to be studied. Licence rules for wave 2: §14.
 - **Wave 3:** only reachable through the maker's app. Enters when that changes.
 
-Anything marked *verify* is confirmed against hardware or the published MIDI implementation before its definition ships. Wave 1 is large, so it is built in two steps: **1a** own gear (checked in the spike, §15) and **1b** the rest, added definition by definition.
+Anything marked *verify* is confirmed against hardware or the published MIDI implementation before its profile ships. Wave 1 is large, so it is built in two steps: **1a** own gear (checked in the spike, §15) and **1b** the rest, added definition by definition.
 
 ### 7.2 Wave 1: documented, MIT-compatible, or file-based Keep
 
@@ -125,7 +118,7 @@ Anything marked *verify* is confirmed against hardware or the published MIDI imp
 | Squarp Pyramid and Hapax, Sequentix Cirklon | (widely used) | SD | Keep; Read where sequences are stored as MIDI files *verify* |
 | Roland MC-101 / MC-707 | (widely used) | SD | Keep |
 
-For these devices a definition is mostly a folder layout: which folders hold which items, so a backup can show "projects", "patterns" and "samples" instead of raw files, and compare can say which project changed.
+For these devices a device profile is mostly a folder layout: which folders hold which items, so a backup can show "projects", "patterns" and "samples" instead of raw files, and compare can say which project changed.
 
 ### 7.3 Wave 2: reverse-engineered or still to study
 
@@ -156,9 +149,9 @@ Arturia MiniFreak (Synth 3), KeyStep Pro (DM 13), BeatStep Pro (DM 11), Minibrut
 - **Popularity and openness don't line up.** The most popular devices (Elektron, Arturia) are the least documented. Wave 1 favours devices that can be supported properly and cleanly; wave 2 takes on the popular ones with community formats.
 - **Keep for files is nearly free.** Copying a card folder needs no format knowledge, so every file-based groovebox gets Keep in wave 1; Read follows per format.
 
-## 8. Device definitions
+## 8. Device profiles: what the Librarian needs
 
-A device is a JSON file in `packages/devices/`, plus a small decoder module only when needed.
+The Librarian reads the `identity`, `storage` and `sequencer` sections of a device profile (*Profiles — Proposal* §4.1). It needs:
 
 - **Identity:** manufacturer, model, SysEx manufacturer and model IDs, Identity Reply pattern for auto-detection, firmware notes.
 - **Route(s):** SysEx, files, receive only; a device can have several (TB-3: files for patterns, SysEx for sounds).
@@ -168,10 +161,9 @@ A device is a JSON file in `packages/devices/`, plus a small decoder module only
 - **Names:** where the name sits in the data (offset and encoding) so Keep-level devices still show names.
 - **Before you start:** steps the user must take on the device (boot holding STEP 2, memory protect off, SysEx receive enabled), shown as a checklist with pictures.
 - **Level:** Keep or Read; for Read, a parameter map (name, offset, range, display).
-- **Sources and licence:** where the format knowledge comes from (maker document, own captures, Edisyn file, …), so every definition can show it is clean (§14).
-- **Status:** verified against hardware, verified against documentation, or community-contributed (untested).
+- **Sources and status** (the profile's `sources` section): where the format knowledge comes from and whether it is verified against hardware, documentation, or community-contributed (untested).
 
-Users can write a definition for their own gear, test it in a definition sandbox (send request, see the raw answer, check the matcher), export it, and send it in as a pull request.
+Users write and test these sections in the Profiles tool, including its SysEx sandbox (send a request, see the raw answer, check the matcher), and contribute them from there.
 
 ## 9. Screens and workflow
 
@@ -179,14 +171,15 @@ Users can write a definition for their own gear, test it in a definition sandbox
 - **Device screen:** banks and slots as a grid with names; buttons **Back up everything**, **Back up selected**, **Restore…**; progress per item with a clear stop button; the "before you start" checklist first.
 - **Library:** all backups per device, newest first, with a note field and tags ("before firmware 3.0", "gig set"). Opens without the device connected.
 - **Item view:** name, slot, size, raw hex view; for Read devices, the parameters grouped like the device's panel.
+- **Pattern as MIDI** (Read level, for patterns): export a pattern as a standard MIDI file, or put it on the shared shelf with its device and slot, so the Toolbox, Score and the Analyzer can open it.
 - **Compare:** two backups side by side, or a backup against the device: slots changed, added, empty; for Read devices, which parameters differ.
 - **Restore:** pick items and target slots (drag a sound to another slot), see what will be overwritten, confirm. An automatic backup of the target slots runs first.
 
 ## 10. Backup file format
 
-A backup is a ZIP (`.mtlib`) with:
+A backup is a ZIP (`.mtlib`, *Core and conventions* §5.2) with:
 
-- `manifest.json`: device, definition version, firmware if known, date, note, tags, and per item its type, slot, name, size and SHA-256 hash.
+- `manifest.json`: device, profile version, firmware if known, date, note, tags, and per item its type, slot, name, size and SHA-256 hash.
 - `raw/`: the untouched bytes, `.syx` per item for SysEx, or the original files for card and drive backups.
 - `decoded/` (Read devices only): one JSON per item with parameters; always derivable from `raw/`, never the source of truth.
 
@@ -199,44 +192,27 @@ Restoring overwrites memory in someone's instrument, so this tool must be the mo
 - **Backup before restore**, always, automatically, of everything the restore will touch.
 - **Verify after write** where the device allows reading back: request the slot again and compare hashes.
 - **Dry run:** the restore screen lists every slot that will change before anything is sent.
-- **Pacing and retries:** conservative delays by default (from the definition), one retry, then a clear stop with what was and wasn't written.
-- **Unknown firmware:** a warning when the device reports a firmware the definition hasn't been checked against; restore still allowed after confirmation.
-- **Community definitions** are marked untested and restore asks for an extra confirmation.
+- **Pacing and retries:** conservative delays by default (from the profile), one retry, then a clear stop with what was and wasn't written.
+- **Unknown firmware:** a warning when the device reports a firmware the profile hasn't been checked against; restore still allowed after confirmation.
+- **Community profiles** are marked untested and restore asks for an extra confirmation.
 
 ## 12. UI and design principles
 
-Same rules as `DESIGN.md`, dark studio variant: musician language ("sounds", "patterns", "slots", not "items" or "payloads"), one accent colour (amber) reserved for anything that writes to a device, designed states for every failure: no SysEx permission, device not answering, wrong boot mode, card not formatted by the device, dump stopped halfway, Safari.
+Per *Core and conventions* §7 (dark studio variant), plus: musician language ("sounds", "patterns", "slots", not "items" or "payloads"); the amber accent for anything that writes to a device; Librarian states for every failure: no SysEx permission, device not answering, wrong boot mode, card not formatted by the device, dump stopped halfway.
 
 ## 13. Technology
 
-- TypeScript, Vite; licence check in CI; static site on Cloudflare, no server code (as Score and Analyzer).
-- Web MIDI with `sysex: true`. Chrome, Edge and Firefox ask the user for permission; the connect screen explains the prompt first.
-- Files: File System Access API (open a card or drive folder, write back) in Chrome and Edge; drag-and-drop folder upload and ZIP download as fallback.
-- Storage: backups in IndexedDB (origin-private), with export and import of `.mtlib` files; a reminder to export, since browser storage can be cleared.
-- ZIP: JSZip under MIT (as Score).
+Per *Core and conventions* §3–§8. Librarian specifics: Web MIDI with `sysex: true` (the connect screen explains the permission prompt first); File System Access for card and drive folders in Chrome and Edge, with drag-and-drop and ZIP download as fallback; backups in `core`'s storage with export and import of `.mtlib` files and an export reminder.
 
 ## 14. Licence
 
-**Now (waves 1a–1c)**
+Per *Core and conventions* §6:
 
-- **Code stays MIT**, like the rest of Miditools.
-- **Device definitions (JSON) under CC0** from day one, separate from the code, so they stay reusable by anyone, including other projects of the author (e.g. MIDAS) and other librarians.
+- **Code is MIT**, including the Read decoders.
+- **Device data** (storage recipes, parameter maps) lives in `profiles/` under CC BY-SA 4.0 with the rest of the profile data.
 - **Allowed sources:** maker documentation, own captures, Apache-2.0 code from Edisyn (ported with attribution and its licence notice in `THIRD_PARTY_NOTICES.md`), and MIT/BSD-licensed community code.
-- **GPL/AGPL code (Elektroid, KnobKraft) is not copied.** Facts about a format (offsets, message layouts, checksums) are not protected by copyright, but copying structure, tables or comments would be; each definition records its sources (§8). *Not legal advice.*
-
-**Decision point: the start of wave 2**
-
-Wave 2's best sources are GPL (Elektroid) and AGPL (KnobKraft). The options then:
-
-| Option | Gains | Costs |
-| --- | --- | --- |
-| Stay MIT, implement from own captures | No change | Slower; each Elektron format re-derived |
-| Ask KnobKraft's author for MIT terms (he offers MidiKraft under a commercial MIT licence on request) | KnobKraft knowledge and code under MIT | Depends on his answer; possibly a fee |
-| License `apps/librarian` only as GPL-3.0 | Elektroid code usable; rest of Miditools stays MIT | Mixed-licence repository |
-| **Relicense the whole repository as GPL-3.0** | Elektroid code usable everywhere | Others (permissive or commercial projects, including MIDAS if not GPL) can't reuse Miditools code; Mac App Store excluded (GitHub Releases fine); outside contributors need a contributor agreement if a commercial licence is ever wanted |
-| **Relicense the whole repository as AGPL-3.0** | Elektroid *and* KnobKraft code usable; the network clause costs nothing for a public static site | Same as GPL-3.0 |
-
-Relicensing is possible because the author is the only copyright holder; released MIT versions stay MIT. All current dependencies are compatible (Verovio LGPL-3.0, JSZip MIT/GPL, MIT libraries). **MIT → GPL is a one-way door that can be taken later at no cost; going back is closed once GPL code is in.** So the decision waits until GPL code is actually wanted.
+- **GPL/AGPL code (Elektroid, KnobKraft) is not copied**, and the repository is not relicensed. Facts about a format (offsets, message layouts, checksums) are not protected by copyright, but copying structure, tables or comments would be; each profile records its sources. *Not legal advice.*
+- **Wave 2** therefore works from own captures and community facts, or asks KnobKraft's author for MIT terms (he offers MidiKraft under a commercial MIT licence on request).
 
 ## 15. Risks
 
@@ -244,29 +220,30 @@ Relicensing is possible because the author is the only copyright holder; release
 | --- | --- | --- |
 | Large SysEx dumps dropped or truncated in the browser | Incomplete backup | Spike: full dumps from Virus TI and minilogue xd in Chrome, Edge and Firefox; length and checksum check per item; retry per item |
 | Wrong data written to a device | Lost sounds | Backup before restore, dry run, verify after write, conservative pacing (§11) |
-| Undocumented formats change with firmware | Broken Read decoding | Keep raw bytes always; definitions carry tested firmware versions; Read falls back to Keep |
+| Undocumented formats change with firmware | Broken Read decoding | Keep raw bytes always; profiles carry tested firmware versions; Read falls back to Keep |
 | Users confuse boot modes and card formats | "It doesn't work" | Per-device checklists with pictures; detect the expected folder layout and explain what's missing |
-| GPL code influence | Licence problem | No code copied from GPL/AGPL projects before the §14 decision; sources recorded per definition |
+| GPL code influence | Licence problem | No code copied from GPL/AGPL projects (§14); sources recorded per profile |
 | Overlap with KnobKraft and Patch Base for synths | Effort spent where good tools exist | Lead with grooveboxes and the file route; synths only where documented and cheap |
-| Wave 1 too large | Never finishes | Split into 1a (own gear) and 1b/1c (definitions added one by one after the app works) |
+| Wave 1 too large | Never finishes | Split into 1a (own gear) and 1b/1c (profiles added one by one after the app works) |
 | Browser storage cleared | Backups gone | Export reminder after each backup; one-click "export all" |
 | Scope creep into editing | Never finishes | Read is view-only in this release; editing is a later, separate step |
 
-**Before building: a short spike, with throwaway code.** Full SysEx dump and restore of one slot on the minilogue xd and the Virus TI in Chrome, Edge and Firefox; read and write the TR-8S backup folder and a Deluge card through the File System Access API; open the TR-8 and TB-3 in USB backup mode and read their backup files (`.PRM` on the TR-8); confirm the TB-3 sound SysEx against Roland's document; MBase 11 preset dump.
+**Additions to the shared spike** (*Core and conventions* §10): Full SysEx dump and restore of one slot on the minilogue xd and the Virus TI in Chrome, Edge and Firefox; read and write the TR-8S backup folder and a Deluge card through the File System Access API; open the TR-8 and TB-3 in USB backup mode and read their backup files (`.PRM` on the TR-8); confirm the TB-3 sound SysEx against Roland's document; MBase 11 preset dump.
 
 ## 16. Testing and acceptance
 
 - **Fixtures:** captured dumps and backup folders from the author's devices (with expected names, slots and hashes in `<case>.expected.json`), plus public DX7 banks. Decoders are tested round trip: raw → decoded → raw must give identical bytes.
-- **Device simulator:** a fake device in the test suite that answers dump requests from a fixture, so the SysEx path is tested without hardware, including dropped messages and slow responses.
+- **Simulated SysEx device** (*Core and conventions* §4.1) that answers dump requests from a fixture, so the SysEx path is tested without hardware, including dropped messages and slow responses.
 - **Real-gear test after the build**, device by device: full backup, restore one slot to another slot, verify, compare, restore everything, power cycle, check.
 - **Usability test:** two or three musicians back up a device, change a sound, compare, and restore the old one, without help. Target: under five minutes per device.
 
 ## 17. Later
 
-- **Desktop app (Tauri, native MIDI):** no browser limits on SysEx size and timing, direct card and drive access on every system. Same interfaces, no rewrite.
+- **Desktop app** (*Core and conventions* §12): no browser limits on SysEx size and timing, direct card and drive access on every system.
+- **MIDI as pattern:** import a MIDI file into a device's pattern format and restore it, per device, the reverse of Read's pattern export.
 - **Editing** for Read devices (start with DX7 voices and minilogue xd programs).
 - **Waves 2 and 3** (§7.3, §7.4), starting with the Elektron family, the TD-3 and Read for the TR-8S and SP-404MKII.
-- **Plugin twins (export):** open a backup in the software version of the same instrument, so hardware sounds work in a DAW project without the box. DX7 banks in Dexed; Virus TI singles in the open-source Virus emulators that read the same SysEx. Cheap: one export format per device, defined in the device definition.
+- **Plugin twins (export):** open a backup in the software version of the same instrument, so hardware sounds work in a DAW project without the box. DX7 banks in Dexed; Virus TI singles in the open-source Virus emulators that read the same SysEx. Cheap: one export format per device, defined in the device profile.
 - **Total recall in the DAW (desktop only):** a VST/CLAP plugin built on the Tauri app that stores each hardware synth's patch inside the DAW project and sends it back when the project opens. Known commercial alternatives: Patch Base, Sound Quest. Only after the desktop app exists.
 - **Moving between devices:** e.g. TB-3 patterns to TD-3, DX7 banks between volca fm and reface DX.
 
@@ -275,7 +252,7 @@ Relicensing is possible because the author is the only copyright holder; release
 - NLDR: which device is this, and does it store anything?
 - TR-8S: can single patterns and kits be read from the backup file, or only the full backup?
 - Order within wave 1b/1c, and of wave 2.
-- Licence route at the start of wave 2 (§14); whether to email KnobKraft's author early.
+- Whether to email KnobKraft's author early about MIT terms for wave 2.
 - Whether Read for the Virus TI is worth the effort, given its parameter count.
 - Which plugin twins to support first, beyond Dexed and the Virus emulators.
 
