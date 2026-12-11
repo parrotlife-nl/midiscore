@@ -1,0 +1,55 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "xd",
+    "manufacturer": "KORG",
+    "model": "minilogue xd",
+    "sysex_manufacturer_id": [66]
+  },
+  "voices": {
+    "synth": { "name": "Synth" }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "polyphony": 4,
+    "note_range": [0, 127],
+    "registers": { "low": [24, 47], "mid": [48, 71], "high": [60, 83] },
+    "clock_sync": true,
+    "velocity_response": "program",
+    "cc_types": {
+      "EG int": { "type": "offset", "centre": 64 },
+      "VCO 1 wave": { "type": "choice", "positions": { "sqr": [0, 42], "tri": [43, 85], "saw": [86, 127] } },
+      "Mod FX on/off": { "type": "switch" },
+      "Delay on/off": { "type": "switch" },
+      "Reverb on/off": { "type": "switch" }
+    }
+  },
+  "storage": {
+    "routes": [
+      { "type": "sysex", "items": ["program"], "level": "read", "notes": ["Current-program and program dumps, including sequence data.", "TODO: recipes from the KORG minilogue xd MIDI Implementation."] }
+    ]
+  },
+  "timing": {
+    "follow_clock": "GLOBAL EDIT: Clock Source Auto (USB) when clock comes over USB, Auto (MIDI) for the 5-pin MIDI IN. Notes do not need clock; tempo-synced LFO, delay and portamento do.",
+    "ports": "GLOBAL EDIT: MIDI Rx CC On; MIDI Route USB+MIDI; En Rx Transport Off unless the internal sequencer should start with the clock.",
+    "hints": ["Auto Power Off is on from the factory (4 hours without panel or key activity); turn it off for long sessions."]
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "engine, timing", "source": "MIDAS device profile minilogue_xd.json, from the KORG minilogue xd MIDI Implementation rev 1.01 and Owner's Manual", "status": "documentation" },
+    { "about": "engine.cc_types VCO 1 wave positions", "source": "MIDAS, checked by ear on the unit", "status": "hardware" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "Polyphony 4 is the POLY voice-mode maximum: DUO plays 2, UNISON is mono, CHORD plays a chord per note. Voice mode is per program, so the setup's polyphony override follows the program.",
+    "Velocity response depends on the program's Amp Velocity and EG Velocity (may be 0); no accent circuit.",
+    "Most knobs are 10-bit inside; CC 63 carries the LSB.",
+    "TODO: SysEx model id (family) and Identity Reply from the MIDI Implementation.",
+    "TODO: cc_types for the remaining switches (VCO octaves, VCO 2 wave, EG and LFO target, LFO wave and mode, sync, ring, effect sub-types, multi type) from the MIDI Implementation.",
+    "TODO: sequencer limits (16 steps per program per the Owner's Manual, to confirm)."
+  ]
+}
