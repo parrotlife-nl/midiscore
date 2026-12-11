@@ -26,9 +26,9 @@ const all = walk(ROOT).filter((f) => !NOT_CASES.has(f));
 const rawLogs = all.filter((f) => f.startsWith('raw/'));
 const files = all.filter((f) => !f.startsWith('raw/'));
 const has = new Set(files);
-const isPerformance = (f: string) => f.endsWith('.take.mid') || f.endsWith('.expected.mid');
+const isPerformance = (f: string) => /\.(take|expected|input\d+)\.mid$/.test(f);
 const inputs = files.filter((f) => f.endsWith('.mid') && !isPerformance(f));
-const base = (f: string) => f.replace(/(\.take|\.expected)?\.mid$|\.expected\.json$/, '');
+const base = (f: string) => f.replace(/(\.take|\.expected|\.input\d+)?\.mid$|\.expected\.json$/, '');
 
 type Schema = Record<string, unknown>;
 const schema = JSON.parse(readFileSync(join(ROOT, 'expected.schema.json'), 'utf8')) as Schema;
