@@ -154,13 +154,7 @@ export class App {
 
   /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
   private async autoConnect() {
-    if (this.inputs.status !== 'idle' || !navigator.permissions) return;
-    try {
-      const p = await navigator.permissions.query({ name: 'midi' as PermissionName });
-      if (p.state === 'granted') await this.inputs.request();
-    } catch {
-      /* permission query not supported */
-    }
+    await this.inputs.requestIfGranted();
     this.renderBar();
   }
 
