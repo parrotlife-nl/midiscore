@@ -68,10 +68,17 @@ jobs:
         run: |
           alias_url=$(printf '%s\n' "$OUTPUT" | grep -oE 'https://pr-[0-9]+-[a-z0-9.-]+\.workers\.dev' | head -1)
           version_url=$(printf '%s\n' "$OUTPUT" | grep -oE 'https://[a-f0-9]{8}-[a-z0-9.-]+\.workers\.dev' | head -1)
-          if [ -z "$alias_url" ]; then echo "::error::No preview URL in wrangler output"; exit 1; fi
-          echo "::notice::Preview: $alias_url"
+          version_id=$(printf '%s\n' "$OUTPUT" | grep -oE 'Worker Version ID: [0-9a-f-]+' | head -1)
           marker='<!-- miditools-preview -->'
-          body=$(printf '%s\n**Preview:** %s\n\nThis commit (%s): %s\n' "$marker" "$alias_url" "${SHA:0:7}" "${version_url:-n/a}")
+          if [ -n "$alias_url" ]; then
+            echo "::notice::Preview: $alias_url"
+            body=$(printf '%s\n**Preview:** %s\n\nThis commit (%s): %s\n' "$marker" "$alias_url" "${SHA:0:7}" "${version_url:-n/a}")
+          else
+            # Version URLs are switched on by preview_urls in wrangler.jsonc, which takes
+            # effect only at the next production deploy.
+            echo "::warning::Uploaded, but Cloudflare returned no preview URL (Version URLs off for this Worker)."
+            body=$(printf '%s\n**Preview:** none yet. The version was uploaded (%s) for commit %s, but Version URLs are off for the Worker; they turn on with the next production deploy.\n' "$marker" "${version_id:-unknown id}" "${SHA:0:7}")
+          fi
           # One comment per pull request, updated on every push.
           id=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
           if [ -n "$id" ]; then
