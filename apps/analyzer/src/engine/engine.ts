@@ -733,7 +733,9 @@ export class AnalysisEngine {
       snap.grid = { originMs: now - virtualBeat * beatMs, beatMs, beatsPerBar: bpb, source: map.source as 'clock' | 'estimate' };
       snap.meter = { ...this.meter, grouping: this.meter.grouping ? [...this.meter.grouping] : null };
       snap.windowBars = { from: from + 1, to: to + 1 };
-      snap.position = { bar: curBar + 1, beat: Math.floor(hBeat - map.barStart(curBar)) + 1 };
+      // Clamp into the bar: at a bar line, float error can leave hBeat a hair before the bar map.bar() chose.
+      const inBar = Math.min(bpb - 1, Math.max(0, Math.floor(hBeat - map.barStart(curBar) + 1e-6)));
+      snap.position = { bar: curBar + 1, beat: inBar + 1 };
     }
     if (map.source === 'estimate' && this.estimate) {
       snap.tempo = { bpm: 60000 / this.estimate.beatMs, source: 'estimate', confidence: this.estimate.confidence, history: downsample(this.estimateHistory.filter((p) => p.t >= map.time(map.barStart(from)))) };

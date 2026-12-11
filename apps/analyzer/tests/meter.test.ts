@@ -206,6 +206,27 @@ describe('meter hysteresis', () => {
       expect(run.final.position).toEqual({ bar: 33, beat: 1 });
     });
   });
+  describe('a meter change mid-session: 8 bars of 4/4, then 7/8 (2+2+3) from quarter 32', () => {
+    const four = (q0: number) => [...note(q0, 36, 110, 10), ...note(q0 + 1, 38, 100, 10), ...note(q0 + 2, 36, 110, 10), ...note(q0 + 3, 38, 100, 10)];
+    // Hits on eighths 1, 3 and 5 of 7, as a04 writes 2+2+3.
+    const seven = (q0: number) => [...note(q0, 36, 110, 10), ...note(q0 + 1, 38, 100, 10), ...note(q0 + 2, 38, 100, 10)];
+    const notes = [...Array.from({ length: 8 }, (_, i) => four(i * 4)).flat(), ...Array.from({ length: 24 }, (_, i) => seven(32 + i * 3.5)).flat()];
+    const events = [...clock(32 + 24 * 3.5), ...notes].sort((a, b) => a.t - b.t);
+
+    test('7/8 takes over once; bars count on in phase, with 14 steps and the 2+2+3 beats', () => {
+      expect(readouts(events)).toEqual(['4/4', '7/8']);
+      // Quarter 102 is the 21st 7/8 downbeat: bar 8 + 21 = 29.
+      const run = stream(events, { window: '4' }, [102.1 * Q]);
+      const [after] = run.marks;
+      expect(name(after)).toBe('7/8');
+      expect(after.meter!.grouping).toEqual([2, 2, 3]);
+      expect(after.position).toEqual({ bar: 29, beat: 1 });
+      expect(after.groove.steps).toBe(14);
+      expect(after.groove.beats).toEqual([0, 4, 8]);
+      // 116 quarters: 8 bars of 4/4 and 24 of 7/8; the clock ends exactly on the downbeat of bar 33.
+      expect(run.final.position).toEqual({ bar: 33, beat: 1 });
+    });
+  });
 });
 
 describe('detectMeter', () => {
