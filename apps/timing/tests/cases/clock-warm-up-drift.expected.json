@@ -1,0 +1,13 @@
+{
+  "case": "clock-warm-up-drift",
+  "test": "clock-stability",
+  "expected": {
+    "dropped": 0,
+    "extra": 0,
+    "tempoAccuracy.ppm": { "value": 30, "tolerance": 2 },
+    "tempoWindowCount": 12,
+    "tempoWindowDeltaBpm": { "value": -0.0066, "tolerance": 0.001 },
+    "phaseJitter.p99": { "value": 0.65, "tolerance": 0.1 },
+    "verdict": "tight"
+  }
+}

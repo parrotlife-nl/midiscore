@@ -1,0 +1,15 @@
+{
+  "case": "perfect-clock",
+  "test": "clock-stability",
+  "expected": {
+    "pulses": { "value": 5758, "tolerance": 2 },
+    "dropped": 0,
+    "extra": 0,
+    "phaseJitter.p99": { "value": 0, "tolerance": 0.001 },
+    "intervalJitter.p99": { "value": 0, "tolerance": 0.001 },
+    "bpm": { "value": 120, "tolerance": 0.001 },
+    "tempoAccuracy.ppm": { "value": 0, "tolerance": 0.5 },
+    "tempoAccuracy.withinReference": true,
+    "verdict": "tight"
+  }
+}
