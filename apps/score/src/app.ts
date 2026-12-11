@@ -19,6 +19,7 @@ import {
   type RawEvent,
   type RawRecording,
 } from '@miditools/core';
+import { InputSelection } from './input';
 import {
   FALLBACK_DRUM,
   abbreviate,
@@ -104,6 +105,10 @@ interface Recording {
 
 export class App {
   hub = new MidiHub();
+  input = new InputSelection(this.hub, (t, b) => {
+    this.onMidi(t, b);
+    if (this.input.isDemo) this.monitor(t, b);
+  });
   synth: Synth | null = null;
   player: Player | null = null;
   engraver: Engraver | null = null;
@@ -159,10 +164,10 @@ export class App {
       if (f) void this.openFile(f);
       file.value = '';
     });
-    this.hub.onChange = () => this.renderAll();
-    this.hub.onUnplugged = (name) => this.flash(`${name} was unplugged. Plug it back in or pick another input.`, true);
-    this.hub.listen((t, b) => this.onMidi(t, b));
-    this.hub.demo.onNote = (t, b) => this.monitor(t, b);
+    this.hub.onStatusChange(() => this.renderAll());
+    this.hub.onStateChange(() => this.renderAll());
+    this.input.onChange = () => this.renderAll();
+    this.input.onUnplugged = (name) => this.flash(`${name} was unplugged. Plug it back in or pick another input.`, true);
     document.addEventListener('keydown', (e) => this.onKey(e));
     this.setupDrop();
     this.el.score.addEventListener('click', (e) => this.onScoreClick(e as MouseEvent));
@@ -314,7 +319,7 @@ export class App {
   record() {
     if (this.transport === 'recording' || this.transport === 'countin') return this.stopRecording();
     if (this.transport === 'playing') this.stopPlayback();
-    if (!this.hub.currentId) {
+    if (!this.input.currentId) {
       // Never fall back to the demo silently: ask for MIDI access, or say what is missing.
       if (this.hub.status === 'idle' || this.hub.status === 'denied') void this.requestMidi();
       else this.flash('Pick a MIDI input first (the input list at the top).', true);
@@ -329,11 +334,11 @@ export class App {
       else this.beginRecording(performance.now(), true, undefined, true);
       return;
     }
-    if (this.hub.isDemo && !this.hub.demo.running) {
+    if (this.input.isDemo && !this.input.demo.running) {
       this.transport = 'armed';
       this.renderTransport();
-      this.hub.demo.bpm = this.settings.bpm;
-      this.hub.demo.start();
+      this.input.demo.bpm = this.settings.bpm;
+      this.input.demo.start();
       return;
     }
     if (this.clockPresent()) {
@@ -401,7 +406,7 @@ export class App {
     const stop = performance.now();
     this.transport = 'idle';
     this.rec = null;
-    if (this.hub.isDemo && this.hub.demo.running) this.hub.demo.stop();
+    if (this.input.isDemo && this.input.demo.running) this.input.demo.stop();
     const hasNotes = rec.events.some((e) => (e.bytes[0] & 0xf0) === 0x90 && e.bytes[2] > 0);
     if (!hasNotes) {
       this.flash('Nothing was recorded: no notes arrived. Check the input and the MIDI channel of your device.', true);
@@ -479,7 +484,7 @@ export class App {
     else if (this.transport === 'playing') this.stopPlayback();
     else if (this.transport === 'armed') {
       this.transport = 'idle';
-      if (this.hub.demo.running) this.hub.demo.stop();
+      if (this.input.demo.running) this.input.demo.stop();
       this.flash('');
       this.renderAll();
     }
@@ -747,7 +752,7 @@ export class App {
     if (!confirm('Clear the recording and the score and go back to the start screen? Download the project first (Export) if you want to keep it.')) return;
     if (this.transport === 'recording' || this.transport === 'countin') this.stopRecording();
     if (this.transport === 'playing') this.stopPlayback();
-    if (this.hub.demo.running) this.hub.demo.stop();
+    if (this.input.demo.running) this.input.demo.stop();
     this.transport = 'idle';
     this.rec = null;
     this.resetForTake();
@@ -996,13 +1001,12 @@ export class App {
   // ------------------------------------------------------------------ messages
   /** Ask the browser for MIDI access (from a click or key press, so Firefox can show its add-on prompt). */
   async requestMidi() {
-    if (this.hub.status === 'denied') this.hub.status = 'idle';
     this.flash('Asking for MIDI access… Firefox first shows a prompt to add a “site permission add-on”: accept it.');
     const st = await this.hub.request();
     if (st === 'ready') {
-      const real = this.hub.inputs().filter((i) => !i.demo);
+      const real = this.input.hardware();
       if (real.length === 1) {
-        this.hub.select(real[0].id);
+        this.input.select(real[0].id);
         this.flash(`MIDI access allowed. Input: ${real[0].name}.`);
       } else if (real.length) this.flash(`MIDI access allowed. ${real.length} inputs found: pick yours in the input list at the top.`);
       else this.flash('MIDI access allowed, but no MIDI device was found. Plug one in: it appears in the input list.', true);
@@ -1064,20 +1068,20 @@ export class App {
       : [];
     const inputSel = select(
       [['', st === 'ready' ? 'Choose input…' : 'MIDI input…'], ...access, ...inputs.map((i) => [i.id, i.name] as [string, string])],
-      this.hub.currentId,
+      this.input.currentId,
       (v) => {
         if (v === ALLOW) {
-          inputSel.value = this.hub.currentId;
+          inputSel.value = this.input.currentId;
           void this.requestMidi();
           return;
         }
-        this.hub.select(v);
+        this.input.select(v);
         this.clockMon.times = [];
       },
       { 'aria-label': 'MIDI input', title: 'MIDI input' },
     );
     const outSel = select(
-      [['', 'Built-in sounds'], ...this.hub.outputs().map((o) => [o.id, `→ ${o.name ?? o.id}`] as [string, string])],
+      [['', 'Built-in sounds'], ...this.hub.outputs().map((o) => [o.id, `→ ${o.name}`] as [string, string])],
       this.outputId,
       (v) => (this.outputId = v),
       { 'aria-label': 'Playback output', title: 'Playback: built-in sounds or a MIDI output port' },
@@ -1545,7 +1549,7 @@ export class App {
     }
     const sheet = (...c: (Node | string | false | null)[]) => root.append(h('div', { class: 'sheet' }, ...c));
     if (this.transport === 'armed') {
-      sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.hub.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1.'));
+      sheet(h('p', { class: 'big' }, 'Waiting for Start…'), h('p', {}, this.input.isDemo ? 'Starting the demo sequencer.' : 'Start your sequencer: recording begins at bar 1.'));
       return;
     }
     if (!this.score) return this.renderSetup(sheet);
@@ -1581,7 +1585,7 @@ export class App {
       );
       return;
     }
-    const inputs = this.hub.inputs().filter((i) => !i.demo);
+    const inputs = this.input.hardware();
     const steps = h('div', { class: 'steps' });
     const step = (n: string, ...c: (Node | string | false)[]) => steps.append(h('span', { class: 'n' }, n), h('div', {}, ...c));
     if (st === 'idle' || st === 'requesting') {
@@ -1603,7 +1607,7 @@ export class App {
       steps,
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn', onclick: () => {
-          this.hub.select('demo');
+          this.input.select(this.input.demo.id);
           this.record();
         } }, 'Try the demo sequencer'),
         h('button', { class: 'btn', onclick: () => this.el.file.click() }, 'Open a MIDI file…'),
@@ -1615,7 +1619,7 @@ export class App {
   renderStatus() {
     const s = this.el.status;
     s.innerHTML = '';
-    const dev = this.hub.currentId ? this.hub.inputs().find((i) => i.id === this.hub.currentId)?.name ?? 'disconnected' : 'no input';
+    const dev = this.input.currentId ? this.hub.input(this.input.currentId)?.name ?? 'disconnected' : 'no input';
     s.append(
       h('span', {}, `Input: ${dev}`),
       ...(this.score ? [h('span', { class: 'num' }, `${this.score.measures.length} bars · ${this.score.parts.length} staves`)] : []),

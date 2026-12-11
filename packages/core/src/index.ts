@@ -1,6 +1,8 @@
 // Public API of @miditools/core: the runtime every tool shares (Core spec §3). Import only from here.
-export * from './capture/midi';
-export * from './capture/demo';
+// MIDI ports, scheduled output and simulated ports (foundation F3).
+export * from './midi/index';
+export * from './scheduler/index';
+export * from './simulated/index';
 export * from './model/raw';
 export * from './model/fraction';
 export * from './model/music';
