@@ -8,7 +8,7 @@ import { analyzeFollow, expectedPositions } from '../analysis/follow';
 import { nearestIndex } from '../analysis/follow';
 import type { FollowRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS,  timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 const TEMPO_STEP_BPM = 5;
@@ -27,7 +27,7 @@ export const clockFollowRunner: Runner = (ctx) =>
     const off = input?.addListener((m) => {
       if (isNoteOn(m.data)) notes.push(m.timeStamp);
     });
-    const scheduler = output ? runScheduler(clock) : null;
+    const scheduler = output ? ctx.scheduler : null;
     const midiClock = scheduler && output ? scheduler.midiClock(output, { bpm }) : null;
     // The reference: every pulse's scheduled time, as handed to the port.
     const pulses: number[] = [];

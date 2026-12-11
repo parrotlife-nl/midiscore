@@ -7,7 +7,7 @@ import { floorFor } from '../analysis';
 import { analyzePings, matchPings, type Ping, type ReturnedNote } from '../analysis/roundtrip';
 import type { Length, PingRaw } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
+import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS,  timedRun } from './common';
 
 /** Wait this long after the last ping for late returns. */
 const GRACE_MS = 1000;
@@ -53,7 +53,7 @@ export const roundTripRunner: Runner = (ctx) =>
         returns.push({ t: m.timeStamp, note: m.data[1]!, velocity: m.data[2]! });
       }
     });
-    const scheduler = output ? runScheduler(clock) : null;
+    const scheduler = output ? ctx.scheduler : null;
     if (scheduler && output) {
       for (const p of pings) {
         scheduler.send(output, [PING_STATUS, p.note, p.velocity], p.sent);

@@ -3,9 +3,10 @@
  * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
  * ports, settings, storage and files to them and draws the states.
  */
-import { download, measureTimestampResolution, MidiHub, performanceClock, safeName, type MidiInputPort, type MidiOutputPort, type MidiStatus, type TimerClock } from '@miditools/core';
+import { download, measureTimestampResolution, MidiHub, performanceClock, safeName, type MidiInputPort, type MidiOutputPort, type MidiStatus, type Scheduler, type TimerClock } from '@miditools/core';
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
+import { createScheduler } from './runners/common';
 import type { Progress, RunHandle } from './runners/api';
 import { AcceleratedClock } from './sim/accelerated';
 import { createSimulatedRig, type SimulatedRig } from './sim/rig';
@@ -77,6 +78,11 @@ export class App {
   sel: { input?: string; output?: string; inputB?: string } = {};
 
   private simClock: TimerClock;
+  /**
+   * One scheduler per timeline (Core spec §4.2): real ports run on performance.now(), simulated ones on the
+   * simulated clock. Made on first use and kept for the page; runs stop it, and the next run starts it again.
+   */
+  private schedulers = new Map<TimerClock, Scheduler>();
   private rig: SimulatedRig;
   /** Hardware ports (once MIDI access is granted) and the simulated rig, in one list. */
   private hub = new MidiHub();
@@ -528,7 +534,7 @@ export class App {
     }
     if (!this.storageOff) {
       try {
-        info.records = await store.recordBytes(this.setups.map((s) => s.id));
+        info.records = await store.recordBytes();
       } catch {
         info.records = undefined;
       }
@@ -807,6 +813,12 @@ export class App {
     return h('div', { class: `state ${cls}`, role: 'status' }, h('p', { class: 'state-title' }, m.title), h('ul', {}, ...m.checks.map((c) => h('li', {}, c))));
   }
 
+  private schedulerFor(clock: TimerClock): Scheduler {
+    let s = this.schedulers.get(clock);
+    if (!s) this.schedulers.set(clock, (s = createScheduler(clock)));
+    return s;
+  }
+
   renderPanel(): void {
     if (this.running) return; // the live view updates itself
     // Compare holds its own numbers per run; the report card of an earlier run beside or below it would read as part of the comparison.
@@ -977,6 +989,7 @@ export class App {
     try {
       handle = RUNNERS[test]({
         clock,
+        scheduler: this.schedulerFor(clock),
         settings,
         input: need.input ? input : undefined,
         output: need.output ? output : undefined,

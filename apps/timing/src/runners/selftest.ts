@@ -9,7 +9,7 @@ import { inputPrecision, outputScheduling } from '../analysis/selftest';
 import type { SelfTestResult } from '../types';
 import type { Runner, RunState } from './api';
 import { ownClockSession } from './clock';
-import { decimate, fmtMs, LEAD_MS, runScheduler, timedRun } from './common';
+import { decimate, fmtMs, LEAD_MS,  timedRun } from './common';
 
 const BURST = 64;
 /** Burst messages ~3 ms apart with a random fraction, so their stamps can show any grid the input has. */
@@ -31,7 +31,7 @@ export const selfTestRunner: Runner = (ctx) =>
     const off = input?.addListener((m) => {
       if (collecting) stamps.push(m.timeStamp);
     });
-    const scheduler = output && input ? runScheduler(clock) : null;
+    const scheduler = output && input ? ctx.scheduler : null;
     if (scheduler && output) {
       const rng = seededRandom(0x5e1f);
       let t = control.t0 + LEAD_MS;

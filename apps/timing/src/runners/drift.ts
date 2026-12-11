@@ -7,7 +7,7 @@ import { floorFor } from '../analysis';
 import { analyzeDrift, pairBeats } from '../analysis/drift';
 import type { DriftRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS,  timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 
@@ -38,7 +38,7 @@ export const driftRunner: Runner = (ctx) =>
         }),
       );
     }
-    const scheduler = mode === 'timing' && output ? runScheduler(clock) : null;
+    const scheduler = mode === 'timing' && output ? ctx.scheduler : null;
     const midiClock = scheduler && output ? scheduler.midiClock(output, { bpm }) : null;
     midiClock?.start(control.t0 + LEAD_MS);
     return {
