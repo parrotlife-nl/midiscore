@@ -144,7 +144,7 @@ site/                start page
 
 | Data | Format |
 | --- | --- |
-| Notes | Standard MIDI File (read type 0, 1 and 2; write type 1, or the type as found when a file is kept lossless); MIDI Clip File later |
+| Notes | Standard MIDI File: read type 0, 1 and 2 into the lossless model, which keeps the type, every track as its own sequence and unknown chunks, and writes the file back as found. A new file is written as type 1. MIDI Clip File later |
 | Notation, key, chord symbols | MusicXML 4.0 (`.musicxml`, `.mxl`) |
 | Raw device dumps | `.syx` |
 | Event logs | MIDI file, plus midicsv-style CSV |
@@ -226,7 +226,7 @@ The spike pages (`spike/`, plain and cross-origin isolated) measure raw Web MIDI
 | Input timestamps | early by a constant offset: about 20 ms in Chromium, about 125 ms in Firefox (Windows). Corrected in `core` (§4.1). Confirmed on real gear: Chrome round trip median 1.89 ms, spread 1.55 ms |
 | Timer step | Chromium 0.1 ms plain, 0.005 ms isolated; Firefox 1 ms plain, 0.02 ms isolated |
 | Web MIDI under COOP/COEP | works in all three, SysEx included |
-| Hidden tab, worker refill | 30 s: clean in Chrome and Edge (0 missed); 30 minutes (Edge): 43,233 of 86,401 pulses sent, the page frozen for 17 minutes |
+| Hidden tab, worker refill | 30 s: clean in Chrome and Edge (0 missed), not in Firefox (533 pulses late, one 4.6 s gap); 30 minutes (Edge): 43,233 of 86,401 pulses sent, the page frozen for 17 minutes |
 | Firefox (162) | Web MIDI and SysEx work, after a site-permission add-on for each. Input jitter P99 2 ms plain, 1.1 ms isolated. Output jitter P99 2 ms plain, 1 ms isolated. No folder access |
 | Audio clock against `performance.now()` | +21 ms a minute |
 | Folder access | Chrome and Edge only (§4.7) |
