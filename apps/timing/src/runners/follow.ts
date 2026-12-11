@@ -3,12 +3,11 @@
  * (or beat). Optionally the tempo steps up 5 BPM halfway (120 → 125 by default).
  */
 import { followSpread } from '@miditools/core';
-import { floorFor } from '../analysis';
-import { analyzeFollow, expectedPositions } from '../analysis/follow';
+import { expectedPositions } from '../analysis/follow';
 import { nearestIndex } from '../analysis/follow';
 import type { FollowRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
+import { analysed, byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 const TEMPO_STEP_BPM = 5;
@@ -79,10 +78,9 @@ export const clockFollowRunner: Runner = (ctx) =>
         endClock(scheduler, midiClock, endedAt);
         offSent?.();
       },
-      finish(stoppedEarly) {
+      async finish(stoppedEarly) {
         const r = raw();
-        const a = analyzeFollow(r, { floorMs: floorFor('clock-follow', ctx.floor), stoppedEarly, deviceName: input?.name });
-        return { raw: r, ...a };
+        return { raw: r, ...(await analysed(ctx, 'clock-follow', r, { stoppedEarly, deviceName: input?.name })) };
       },
     };
   });
