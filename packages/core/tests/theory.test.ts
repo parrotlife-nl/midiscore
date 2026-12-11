@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { detectKey, spell, respell, keyName } from '../src/theory/spelling';
 import { parseChord, chordText } from '../src/theory/chords';
+import type { KeySig } from '../src/model/music';
 
-const s = (p: number, f: number, mode: 'major' | 'minor' = 'major', dir = 0) => {
+const s = (p: number, f: number, mode: KeySig['mode'] = 'major', dir = 0) => {
   const x = spell(p, { fifths: f, mode }, dir);
   return `${x.step}${x.alter > 0 ? '#' : x.alter < 0 ? 'b' : ''}${x.octave}`;
 };
@@ -49,4 +50,28 @@ describe('chord symbol parsing', () => {
     expect(chordText(c, 'standard').replace('♭', 'b').replace('♯', '#').replace('m7b5', 'm7b5')).toBe(t);
   });
   test('rejects nonsense', () => expect(parseChord('Hello')).toBeNull());
+});
+
+describe('modes and chord names from the vocabulary (§5.4)', () => {
+  test('key names use the vocabulary mode names', () => {
+    expect(keyName({ fifths: 0, mode: 'harmonic_minor' })).toBe('A harmonic minor');
+    expect(keyName({ fifths: 0, mode: 'dorian' })).toBe('D Dorian');
+    expect(keyName({ fifths: -3, mode: 'mixolydian' })).toBe('B♭ Mixolydian');
+    expect(keyName({ fifths: 7, mode: 'minor' })).toBe('A♯ minor');
+  });
+  test('spelling in other modes', () => {
+    expect(s(68, 0, 'harmonic_minor')).toBe('G#4');
+    expect(spell(71, { fifths: 0, mode: 'dorian' })).toMatchObject({ step: 'B', alter: 0 });
+    expect(keyName({ fifths: 1, mode: 'lydian' })).toBe('C Lydian');
+    expect(spell(66, { fifths: 1, mode: 'lydian' })).toMatchObject({ step: 'F', alter: 1 });
+  });
+  test('typed aliases and both styles parse', () => {
+    for (const [t, kind] of [['CM7', 'maj7'], ['Cdom7', '7'], ['Cø', 'm7b5'], ['C–7', 'm7'], ['C-6', 'm6'], ['C°7', 'dim7'], ['Cm7♭5', 'm7b5'], ['Csus', 'sus4']])
+      expect(parseChord(t)?.kind, t).toBe(kind);
+  });
+  test('chord text in both styles', () => {
+    const c = parseChord('Bbm7b5')!;
+    expect(chordText(c, 'standard')).toBe('B♭m7♭5');
+    expect(chordText(c, 'jazz')).toBe('B♭ø7');
+  });
 });
