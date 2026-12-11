@@ -53,6 +53,8 @@ select:disabled, input:disabled { opacity: 0.5; }
 /* run panel */
 #panel { overflow-y: auto; padding: var(--s5); }
 #panel > * { max-width: 720px; }
+#panel.wide { grid-column: 2 / -1; }
+#report[hidden] { display: none; }
 .question { margin-bottom: var(--s4); }
 .wiring { margin: 0; }
 .wiring-svg { display: block; width: 100%; max-width: 520px; height: auto; }
@@ -129,6 +131,9 @@ table.kv-table th { color: var(--text-dim); width: 50%; }
 .menu-item:hover:not(:disabled) { background: var(--frame-2); }
 .menu-item:disabled { color: var(--text-dim); opacity: 0.6; cursor: default; }
 .menu-sep { border-top: 1px solid var(--line); margin: var(--s1) 0; }
+.menu-note { padding: 0 var(--s3) var(--s2); color: var(--text-dim); font-size: var(--fs-label); max-width: 320px; }
+.menu-note ul { margin: var(--s1) 0 0; padding-left: var(--s4); }
+.menu-note li { font-family: var(--font-num); }
 
 /* new-setup suggestion: a quiet line, not a modal */
 .hint { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin: var(--s3) 0; padding: var(--s2) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--text-dim); }

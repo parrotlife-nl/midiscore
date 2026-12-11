@@ -50,9 +50,13 @@ export class MidiHub implements MidiAccess {
     return this.status;
   }
 
-  /** Add a simulated port (or any other implementation of the port interface) to the list. */
+  /**
+   * Add a simulated port (or any other implementation of the port interface) to the list. A simulated port passes
+   * SysEx only when this hub asked for it, like the browser's ports.
+   */
   add(port: MidiPort) {
     if (this.simulated.includes(port)) return;
+    if (port.kind === 'simulated' && 'sysex' in port && typeof port.sysex === 'boolean') (port as { sysex: boolean }).sysex = this.sysex;
     this.simulated.push(port);
     this.emitPort(port);
   }

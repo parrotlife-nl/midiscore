@@ -104,6 +104,8 @@ test('round trips on two setups: compare, export .mtrun and import it back', asy
   await expect(compare.locator('.compare-line')).toContainText(/Through the hub|My setup/);
   await expect(compare.locator('table.compare-table thead')).toContainText('A · My setup');
   await expect(compare.locator('table.compare-table thead')).toContainText('B · Through the hub');
+  // Compare stands alone: no report card of an earlier run next to or below it.
+  await expect(page.locator('#report')).toBeHidden();
 
   // Export the comparison from the top bar.
   await page.locator('#export-menu summary').click();
