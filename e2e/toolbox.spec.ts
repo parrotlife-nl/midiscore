@@ -422,3 +422,33 @@ test('the shared shelf: put the result on it, open it back, see it in the storag
   await page.getByText('Saved in this browser', { exact: true }).first().click();
   await expect(page.locator('.mt-storage-row[data-ns="shelf"]')).toBeVisible();
 });
+
+test('a damaged file opens as far as possible and says what was skipped', async ({ page }) => {
+  await page.goto('/toolbox/');
+  const whole = faulty();
+  // Cut inside the second track: its length still claims the full track.
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'cut.mid', mimeType: 'audio/midi', buffer: whole.subarray(0, whole.length - 12) });
+  await expect(page.locator('#status')).toContainText('Opened cut.mid as far as possible');
+  const notice = page.getByRole('note').filter({ hasText: 'Damaged or non-standard file' });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('listitem').first()).not.toBeEmpty();
+  await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
+});
+
+test('saved recipes: a reminder to export them, gone once they are exported', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first().click();
+  await page.getByRole('button', { name: 'Save as recipe' }).click();
+  const save = page.getByRole('form', { name: 'Save as recipe' });
+  await save.getByLabel('Recipe name').fill('Just fix');
+  await save.getByRole('button', { name: 'Save recipe' }).click();
+
+  const reminder = page.locator('#files .reminder');
+  await expect(reminder).toContainText('Your Toolbox recipes are only in this browser');
+  const download = page.waitForEvent('download');
+  await reminder.getByRole('button', { name: 'Export' }).click();
+  expect((await download).suggestedFilename()).toBe('just-fix.mtrecipe');
+  await expect(reminder).toBeEmpty();
+  await expect(page.getByRole('button', { name: 'Export saved' })).toBeVisible();
+});
