@@ -12,7 +12,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 | Tool | In one line | Status |
 | --- | --- | --- |
-| **Score** | Turns MIDI into editable sheet music; PDF, MIDI and MusicXML export | Live (as Midiscore) |
+| **Score** | Turns MIDI into editable sheet music; PDF, MIDI and MusicXML export | Live |
 | **Analyzer** | Live dashboard of what is played: tempo, key, chords, timing, groove | Detailed proposal ready |
 | **Practice** | Learn to play: notes and timing, falling notes or notation, scored per take | Detailed proposal ready |
 | **Toolbox** | Inspect, fix and batch-edit MIDI files: split, merge, transpose, quantize, map to a device | Detailed proposal ready |

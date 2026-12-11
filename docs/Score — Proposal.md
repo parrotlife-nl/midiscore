@@ -1,35 +1,8 @@
 # Score — MIDI to Notation — Proposal
 
-Dec 11, 2026 · v3 (build baseline)
+Dec 11, 2026 · Build baseline
 
-*A browser tool that listens to MIDI input and turns what it hears into editable sheet music. The Score tool of Miditools (formerly Midiscore). Shared conventions: see* Miditools — Core and conventions.
-
-### Changes in v2
-
-v1 was reviewed before building. These changes make it consistent and buildable without further decisions:
-
-1. **Editing split.** User flow step 6 and the UI acceptance test need note editing, but v1 put all editing in phase 2. A core edit set (select, pitch, respell, delete, duration, tie, per-staff clef/key, undo/redo) moves to phase 1; the rest of §5.5 stays in phase 2.
-2. **Import/export sections merged.** §5.7 and §5.8 overlapped and contradicted each other (MusicXML import "phase 3" vs "import & export"). §5.7 now covers export and save, §5.8 import only.
-3. **Built-in sounds are synthesized** (Web Audio oscillators and noise), not a sample soundfont: no sample files, no licences to track, no file-count risk, works offline. A sampled soundfont is a later option (§5.6, §8).
-4. **Staccato rule tightened.** v1 would put a staccato dot on every note of a sequencer pattern with a 50% gate. Staccato is now only written for notes whose notated value is an 8th or longer, and only when the staff is not staccato throughout (§6.4).
-5. **No web fonts.** The UI uses the system UI and monospace fonts, so there is nothing to download and no font licence (§5.9). The music font is Verovio's, inside its toolkit.
-6. **Verovio is loaded as its own unmodified file** from `public/`, not bundled by Vite, to meet the LGPL condition in §8.1.
-7. **Data model fixes**: `Chord` defined; tempo in the measure list is optional per bar; `edited` explained (§7).
-8. **Firefox** shows a one-time "site permission add-on" prompt for Web MIDI; the connect screen explains it (§9).
-9. **Deploy**: GitHub Actions deploys to Cloudflare Workers static assets on push to `main` when a `CLOUDFLARE_API_TOKEN` secret is present (§8.1).
-10. **Open questions** given proposed answers so they don't block the build (§12).
-
-### Changes in v3 (Miditools harmonization)
-
-1. **Name:** Score, a tool of Miditools, at `/score` (*Core and conventions* §2).
-2. **Several inputs:** capture comes from `core`; a voice is port + channel (§1, §4, §5.1).
-3. **Packages:** score model, transcription, engraving and MusicXML live in `packages/notation`, so Practice can use them; capture, storage and sound in `core`; piano roll and channel panel in `ui` (§8).
-4. **Device profiles:** channel and drum names come from device profiles (General MIDI by default); Score adds only the notation fields per drum voice (§5.2, §6.7).
-5. **Files:** the project file is a `.mtproj` (§5.7).
-6. **Design:** `DESIGN.md` is shared by all tools; Score keeps the light paper variant (§5.9).
-7. Still phased (phase 1–3), unlike the other tools.
-8. **Grand staff** moves to the `notation` baseline, because Practice needs it (§6.9).
-9. **Shared parts from `core`:** MIDI file reader and writer, key detection, quantize and swing; §8.1 keeps only the Verovio rules; shared keys and design tokens per *Core and conventions* §7.
+*A browser tool that listens to MIDI input and turns what it hears into editable sheet music. The Score tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 
 ## 1. Summary
 
@@ -344,7 +317,7 @@ RawRecording {
 
 // Notation: shaped after MusicXML/MEI from day one (see 7.1)
 ScoreModel {
-  schemaVersion: number                 // migrations on load
+  schemaVersion: number                 // a project of another version is not loaded
   meta: {title, composer?, pageSize: "A4" | "Letter", chordStyle}
   measures: {meter, key?, tempo?, barline?, repeat?, ending?, grid?, edited?: boolean}[]   // global per bar; repeats unused until phase 3
   parts: Part[]
@@ -377,7 +350,7 @@ MusicXML import arrives in phase 3, but the architecture is built for it from th
 - **Extras:** imported content the model doesn't support yet is kept as opaque `Extra` items attached to the nearest element, written back on MusicXML export, shown with a "not editable" badge, and listed in the import report. Deleting the element deletes its extras. Each later phase can turn an extra into a real feature without touching the importer's structure.
 - **Adapters:** every source and target sits behind an interface. Sources produce either a RawRecording (live capture, MIDI file) or a ScoreModel (MusicXML). Transcription only ever reads a RawRecording. Engraving, playback, editing and all exports only ever read the ScoreModel, never raw input or MusicXML. Engraving sits behind its own small interface: ScoreModel + page settings in; SVG pages, a click-to-element-id mapping and a playback timemap out. Verovio is the only implementation, but nothing outside this module imports Verovio or uses MEI, so the engraver can be replaced (licence, size or quality reasons) without touching the rest of the app.
 - **Export first, import as its mirror:** MusicXML export (phase 2) is written against the full hierarchy, so the phase-3 importer is its counterpart. From phase 2 on, round-trip tests check that model → MusicXML → model is lossless for everything the model supports.
-- **Schema version + migrations:** saved projects carry a schema version, so the model can grow in phase 3 without breaking older projects.
+- **Schema version:** saved projects carry a schema version. The model grows freely in each phase; a project saved with another version is not loaded, with a clear message (no migrations, no backward compatibility).
 - **Capabilities list:** one place in the code that lists which notation features the model, editor, playback and each exporter support. The import report and the "not editable" badges read from it.
 
 ## 8. Technology
@@ -474,9 +447,7 @@ Repository, hosting, licences and free-plan safeguards for all tools: *Core and 
 
 Each has a proposed answer that the build follows until decided otherwise.
 
-- ~~Product name.~~ Decided: **Score**, a tool of Miditools.
 - Record and notate CC data too (e.g. sustain pedal as pedal marks, filter movements as text)? Proposed: store it always (the raw recording already does), notate only the sustain pedal, in phase 3.
-- ~~More than one MIDI input at the same time?~~ Decided: yes, several inputs (*Core and conventions* §4.1).
 - Maximum recording length? Proposed: 30 minutes; recording stops with a message after that. The capture requirement (§5.1) is tested at 15 minutes.
 - Should a project hold several takes that can be compared? Proposed: no; one take per project. Saving a project file per take covers it for now.
 

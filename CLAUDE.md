@@ -63,6 +63,7 @@ The Boss can help at the very beginning (setup) and at the very end (testing on 
 - Platform: Windows 11 (PowerShell is the primary shell), Claude Code desktop; the machine is always on.
 - Keep sessions cheap: read only the spec sections your task needs; search before reading; read large files in ranges.
 - Code comments say why, not history.
+- **No backward compatibility**, in code or docs. Change every caller in the same pull request instead of keeping shims, aliases, deprecated paths or fallbacks; no migrations of old saved data or files (another schema version is refused with a clear message). Docs describe the current design only: no change logs, "formerly", or "was X".
 
 ## Commands
 

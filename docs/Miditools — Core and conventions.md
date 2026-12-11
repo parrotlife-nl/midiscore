@@ -23,7 +23,7 @@ The seven tool proposals were written independently. This spec settles everythin
 | Toolbox | `/toolbox`, `apps/toolbox` | Inspect, fix and batch-edit MIDI files |
 | Profiles | `/profiles`, `apps/profiles` | What Miditools knows about each device; the shared device data |
 
-- Repository: `parrotlife-nl/miditools` (today's `midiscore`, renamed). Site: `miditools.parrotlife.nl`, start page at `/`, `midiscore.parrotlife.nl` redirects to `/score`.
+- Repository: `parrotlife-nl/miditools`. Site: `miditools.parrotlife.nl`, start page at `/`, `midiscore.parrotlife.nl` redirects to `/score`.
 
 ## 3. Repository and packages
 
@@ -122,7 +122,7 @@ site/                start page
 ### 4.7 Files, storage and the shelf
 
 - **Files:** one interface for open, save, folder access (File System Access where available), ZIP (JSZip, MIT), and midicsv-style CSV read and write; native dialogs in the desktop app later.
-- **Storage:** one IndexedDB database, one namespace per tool, a schema version per record type, one-time migrations (no runtime translation of old formats). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
+- **Storage:** one IndexedDB database, one namespace per tool, a schema version per record type; records and files of another version are not loaded, with a notice (no migrations, no backward compatibility). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
 - **Shared shelf:** a list of MIDI files that any tool can put on and any tool can open, with name, source tool, date and (for Librarian files) device and slot. Producers in the first releases: Analyzer, Score, Practice, Toolbox, Librarian.
 
 ## 5. Data and interchange formats
@@ -209,7 +209,7 @@ Once, before the first tool built on the new `core`: timestamp precision in Chro
 
 ## 11. Build order
 
-1. **Foundation:** rename the repository; extract `core`, `notation` and `ui` from today's Midiscore code; add what isn't there yet: the scheduler, simulated ports, the precision self-test, statistics and verdict tables, the profile API and `profiles/` with General MIDI and the author's devices, and the grand staff in `notation`; run the shared spike.
+1. **Foundation:** rename the repository; extract `core`, `notation` and `ui` from the existing Score code; add what isn't there yet: the scheduler, simulated ports, the precision self-test, statistics and verdict tables, the profile API and `profiles/` with General MIDI and the author's devices, and the grand staff in `notation`; run the shared spike.
 2. **Tools in any order**, possibly in parallel, each against this spec.
 
 ## 12. Desktop app (later)
