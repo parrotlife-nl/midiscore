@@ -1,0 +1,41 @@
+{
+  "case": "a13-sparse",
+  "description": "a lone bassline on root and fifth: key and chords should stay uncertain",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 96,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 4,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 8
+      }
+    },
+    "notes_total": 8,
+    "key": null,
+    "key_intent": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "chords": [],
+    "uncertain": [
+      "key",
+      "chords"
+    ],
+    "pitch_classes": [
+      "A"
+    ],
+    "ghosts": {
+      "tb3:bass": 0
+    },
+    "accents": {
+      "tb3:bass": 4
+    }
+  }
+}

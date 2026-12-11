@@ -67,6 +67,7 @@ const NAMES: Readonly<Record<MeasurementId, string>> = {
   'clock-jitter': 'clock jitter (P99)',
   'clock-jitter-live': 'clock jitter (P99)',
   'tempo-accuracy': 'tempo accuracy',
+  'tempo-accuracy-live': 'tempo accuracy',
   'follow-spread': 'follow spread (P99 − P1)',
   'latency-median': 'median round trip',
   'latency-spread': 'latency spread (P99 − median)',
