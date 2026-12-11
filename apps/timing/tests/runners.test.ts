@@ -177,17 +177,36 @@ describe('sim', () => {
     expect(clock.now() - t0).toBeGreaterThanOrEqual(499);
   });
 
-  test('one scheduler serves run after run, as on the page (Core spec §4.2)', async () => {
+  test('one scheduler serves run after run, and each run leaves it clean (Core spec §4.2)', async () => {
     const clock = new VirtualClock();
     const scheduler = createScheduler(clock);
+    // Count the onSent listeners the runs leave behind on the page-lifetime scheduler.
+    let listening = 0;
+    const onSent = scheduler.onSent.bind(scheduler);
+    scheduler.onSent = (fn) => {
+      listening++;
+      const off = onSent(fn);
+      return () => {
+        listening--;
+        off();
+      };
+    };
+    const f = createFollower({ clock, offset: 3 });
+    const follow = { scheduler, settings: { length: 'quick' as const, bpm: 120 }, input: f.input, output: f.output, floor: FINE_FLOOR };
     const l = createLoopback({ clock, delay: 2 });
-    const ctx = { scheduler, settings: { length: 'quick' as const }, input: l.input, output: l.output, floor: FINE_FLOOR };
+    const roundTrip = { scheduler, settings: { length: 'quick' as const }, input: l.input, output: l.output, floor: FINE_FLOOR };
+    const first = (await runVirtual(clock, RUNNERS['clock-follow'], follow)).outcome.result as FollowResult;
+    expect(listening).toBe(0);
     for (let i = 0; i < 2; i++) {
-      const { outcome } = await runVirtual(clock, RUNNERS['round-trip'], ctx);
-      const r = outcome.result as RoundTripResult;
+      const r = (await runVirtual(clock, RUNNERS['round-trip'], roundTrip)).outcome.result as RoundTripResult;
       expect(r.lost).toBe(0);
       expect(r.median).toBeCloseTo(2, 1);
+      expect(listening).toBe(0);
     }
+    const again = (await runVirtual(clock, RUNNERS['clock-follow'], follow)).outcome.result as FollowResult;
+    expect(listening).toBe(0);
+    expect(again.notes).toBe(first.notes);
+    expect(again.offset).toBeCloseTo(first.offset, 1);
   });
 
   test('rig: a round trip on an AcceleratedClock, as the UI runs it', async () => {

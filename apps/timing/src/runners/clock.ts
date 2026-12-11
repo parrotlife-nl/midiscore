@@ -7,7 +7,7 @@ import { analyzeClock, classifyPulses } from '../analysis/clock';
 import { floorFor } from '../analysis';
 import type { ClockRaw, Length } from '../types';
 import type { Progress, RunContext, Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, LEAD_MS,  timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, LEAD_MS, timedRun } from './common';
 
 /** No pulse this long after the start: show 'no-clock' (or 'loopback-not-connected' for own clock). */
 const NO_CLOCK_MS = 2000;

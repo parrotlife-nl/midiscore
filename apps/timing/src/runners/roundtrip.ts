@@ -7,7 +7,7 @@ import { floorFor } from '../analysis';
 import { analyzePings, matchPings, type Ping, type ReturnedNote } from '../analysis/roundtrip';
 import type { Length, PingRaw } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS,  timedRun } from './common';
+import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
 
 /** Wait this long after the last ping for late returns. */
 const GRACE_MS = 1000;

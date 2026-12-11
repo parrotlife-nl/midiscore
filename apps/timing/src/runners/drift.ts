@@ -7,7 +7,7 @@ import { floorFor } from '../analysis';
 import { analyzeDrift, pairBeats } from '../analysis/drift';
 import type { DriftRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS,  timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 
