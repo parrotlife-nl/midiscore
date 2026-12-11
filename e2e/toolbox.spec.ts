@@ -228,6 +228,36 @@ test('scope picker limits an operation to the selected notes', async ({ page }) 
   await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Transpose');
 });
 
+test('channel scope transposes only the chosen channel', async ({ page }) => {
+  const on = (deltaTime: number, channel: number, noteNumber: number): MidiEvent => ({ deltaTime, type: 'noteOn', channel, noteNumber, velocity: 90 });
+  const off = (deltaTime: number, channel: number, noteNumber: number): MidiEvent => ({ deltaTime, type: 'noteOff', channel, noteNumber, velocity: 0 });
+  const track: MidiEvent[] = [
+    { deltaTime: 0, meta: true, type: 'trackName', text: 'Two channels' },
+    on(0, 0, 60), on(0, 1, 48), off(480, 0, 60), off(0, 1, 48),
+    on(0, 0, 62), on(0, 1, 50), off(480, 0, 62), off(0, 1, 50),
+    { deltaTime: 0, meta: true, type: 'endOfTrack' },
+  ];
+  const buf = Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 480 }, tracks: [track] }));
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'two.mid', mimeType: 'audio/midi', buffer: buf });
+  await expect(page.locator('#status')).toContainText('Opened two.mid');
+
+  await page.getByRole('button', { name: 'Transpose', exact: true }).click();
+  const form = page.getByRole('region', { name: 'Transpose options' });
+  await form.getByRole('spinbutton').first().fill('12');
+  await page.getByLabel('Apply to').selectOption('channels');
+  await form.getByRole('checkbox', { name: 'Channel 2' }).check();
+  await expect(page.getByRole('status', { name: 'Preview' })).toContainText(/^2 notes/);
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText('Transpose');
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()]);
+  const out = parseMidi(readFileSync((await dl.path())!));
+  const byChannel = (ch: number) => out.tracks.flat().flatMap((e) => (e.type === 'noteOn' && e.velocity > 0 && e.channel === ch ? [e.noteNumber] : []));
+  expect(byChannel(0)).toEqual([60, 62]); // left alone
+  expect(byChannel(1)).toEqual([60, 62]); // 48, 50 up an octave
+});
+
 for (const [w, hgt] of [[768, 1024], [1024, 768]]) {
   test(`narrow layout ${w}×${hgt}: roll and operations both reachable, nothing covered`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: hgt });

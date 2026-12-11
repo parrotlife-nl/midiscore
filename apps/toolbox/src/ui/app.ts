@@ -2,7 +2,7 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download } from '@miditools/core';
+import { download, Scheduler } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
@@ -69,7 +69,9 @@ export class App {
   recipes = new RecipeUI(this);
   scope = new ScopePicker(() => this.renderSide());
   events = new EventList((edits, label) => this.edit(edits, label, []));
-  player = new Player();
+  /** The page's one scheduler (Core spec §4.2). */
+  scheduler = new Scheduler();
+  player = new Player(this.scheduler);
   /** Piano roll or event list in the centre. */
   tab: 'roll' | 'events' = 'roll';
   /** Which panel shows on narrow screens, where the three columns become tabs. */

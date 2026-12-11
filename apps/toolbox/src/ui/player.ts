@@ -1,11 +1,13 @@
 /**
- * Playback with the built-in sound (proposal §12): schedules notes a little ahead on core's Synth, follows the
- * tempo map, loops a range and switches between two versions (A/B) at the same position. The position runs on
- * the page clock, so the playhead moves even before the browser lets audio start.
+ * Playback with the built-in sound (proposal §12) on the page's one scheduler (Core spec §4.2): each press of play is
+ * an EventSource the scheduler pulls, and each note is a callback that schedules the Synth at the audio time of its
+ * performance.now() time. Follows the tempo map, loops a range and switches between two versions (A/B) at the same
+ * position. The position runs on the page clock, so the playhead moves even before the browser lets audio start.
  */
-import { Synth } from '@miditools/core';
+import { Synth, type EventSource, type ScheduledEvent, type ScheduleHandle, type Scheduler } from '@miditools/core';
 import { pairNotes, tempoMap, ticksToSeconds, type TempoPoint } from '../notes';
 import type { MidiFileModel } from '../types';
+import { AudioClock } from './audioclock';
 
 interface Sched {
   sec: number;
@@ -19,29 +21,128 @@ interface Version {
   file: MidiFileModel;
   notes: Sched[];
   tempos: TempoPoint[];
+  /** End of the last note, s. */
+  end: number;
 }
 
-const LOOKAHEAD = 0.15;
+/** Time between pressing play and the first note, so the first notes are handed over on time. */
+const LEAD_MS = 60;
+/** A note this late (a busy page, a restart mid-note) is skipped rather than played out of time. */
+const MAX_LATE_MS = 50;
+/** Playback runs on this long after the last note ends, s. */
+const TAIL_SEC = 0.3;
+
+/** From perf time `at` on, file time `sec` plays; every loop pass starts a new one. */
+interface Segment {
+  at: number;
+  sec: number;
+}
+
+/** One press of play (or a restart at a new position, version or loop), pulled by the scheduler. */
+class Run implements EventSource {
+  private segs: Segment[] = [];
+  private idx = 0;
+  private finished = false;
+
+  constructor(
+    readonly v: Version,
+    readonly loop: [number, number] | null,
+    at: number,
+    sec: number,
+    private play: (n: Sched, t: number, dur: number, late: boolean) => void,
+    private onFinish: (t: number) => void,
+  ) {
+    this.begin(at, sec);
+  }
+
+  get done() {
+    return this.finished;
+  }
+
+  private begin(at: number, sec: number) {
+    this.segs.push({ at, sec });
+    this.idx = lowerBound(this.v.notes, sec);
+  }
+
+  private timeOf(sec: number): number {
+    const seg = this.segs[this.segs.length - 1];
+    return seg.at + (sec - seg.sec) * 1000;
+  }
+
+  /** File time heard at perf time `now`, s. */
+  secAt(now: number): number {
+    let i = this.segs.length - 1;
+    while (i > 0 && this.segs[i].at > now) i--;
+    if (i > 0) this.segs.splice(0, i); // earlier passes are over
+    const seg = this.segs[0];
+    return seg.sec + Math.max(0, now - seg.at) / 1000;
+  }
+
+  pull(before: number): ScheduledEvent[] {
+    const out: ScheduledEvent[] = [];
+    const notes = this.v.notes;
+    const stopSec = this.loop ? this.loop[1] : Infinity;
+    while (!this.finished) {
+      while (this.idx < notes.length && notes[this.idx].sec < stopSec) {
+        const n = notes[this.idx];
+        const t = this.timeOf(n.sec);
+        if (t >= before) return out;
+        const dur = Math.min(n.dur, stopSec - n.sec);
+        out.push({ t, call: (at, late) => this.play(n, at, dur, late) });
+        this.idx++;
+      }
+      const endT = this.timeOf(this.loop ? this.loop[1] : this.v.end + TAIL_SEC);
+      if (endT >= before) break;
+      // An empty loop range would start pass after pass at the same time.
+      if (this.loop && this.loop[1] > this.loop[0]) this.begin(endT, this.loop[0]);
+      else {
+        this.finished = true;
+        out.push({ t: endT, call: (t) => this.onFinish(t) });
+      }
+    }
+    return out;
+  }
+}
 
 export class Player {
-  private synth: Synth | null = null;
+  private sound: { synth: Synth; clock: AudioClock } | null = null;
+  private soundFailed = false;
   private versions: Record<'a' | 'b', Version | null> = { a: null, b: null };
   which: 'a' | 'b' = 'b';
-  playing = false;
-  loop: [number, number] | null = null;
-  private posSec = 0; // position at `t0`
-  private t0 = 0;
-  private next = 0;
-  private timer = 0;
-  /** Called on every tick of playback with the position in ticks. */
+  private loopTicks: [number, number] | null = null;
+  /** Position while stopped, s. */
+  private posSec = 0;
+  private run: Run | null = null;
+  private handle: ScheduleHandle | null = null;
+  private endTimer: (() => void) | null = null;
+  private frame = 0;
+  /** Called on every animation frame of playback with the position in ticks. */
   onTick: (tick: number) => void = () => {};
   onStop: () => void = () => {};
 
+  constructor(readonly scheduler: Scheduler) {}
+
+  get playing() {
+    return this.run !== null;
+  }
+
+  /** Loop range in ticks; changing it during playback carries on from the same position. */
+  get loop() {
+    return this.loopTicks;
+  }
+
+  set loop(range: [number, number] | null) {
+    const keep = this.playing ? this.pos() : null;
+    this.loopTicks = range;
+    if (keep !== null) this.restart(keep);
+  }
+
   /** A: the original, B: the edited file. */
   setVersions(a: MidiFileModel, b: MidiFileModel) {
+    const before = this.cur;
     const keep = this.playing ? this.tick() : null;
     this.versions = { a: this.prep(a, this.versions.a), b: this.prep(b, this.versions.b) };
-    if (keep !== null) this.seekTick(keep);
+    if (keep !== null && this.cur !== before) this.seekTick(keep);
   }
 
   private prep(file: MidiFileModel, old: Version | null): Version {
@@ -53,20 +154,16 @@ export class Player {
         return { sec, dur: ticksToSeconds(file, n.end, tempos) - sec, pitch: n.pitch, vel: n.vel, drum: n.ch === 9 };
       })
       .sort((x, y) => x.sec - y.sec);
-    return { file, notes, tempos };
+    return { file, notes, tempos, end: notes.reduce((m, n) => Math.max(m, n.sec + n.dur), 0) };
   }
 
   private get cur(): Version | null {
     return this.versions[this.which];
   }
 
-  private now() {
-    return performance.now() / 1000;
-  }
-
   /** Position in seconds. */
   pos(): number {
-    return this.playing ? this.posSec + (this.now() - this.t0) : this.posSec;
+    return this.run ? this.run.secAt(this.scheduler.now()) : this.posSec;
   }
 
   tick(): number {
@@ -77,44 +174,34 @@ export class Player {
   seekTick(tick: number) {
     const v = this.cur;
     if (!v) return;
-    this.seekSec(ticksToSeconds(v.file, tick, v.tempos));
-  }
-
-  private seekSec(sec: number) {
-    this.synth?.stopAll();
-    this.posSec = Math.max(0, sec);
-    this.t0 = this.now();
-    const v = this.cur;
-    this.next = v ? lowerBound(v.notes, this.posSec) : 0;
+    const sec = Math.max(0, ticksToSeconds(v.file, tick, v.tempos));
+    if (this.playing) this.restart(sec);
+    else this.posSec = sec;
   }
 
   play() {
-    if (this.playing || !this.cur) return;
-    try {
-      this.synth ??= new Synth();
-      void this.synth.resume();
-    } catch {
-      this.synth = null; // no audio here: the playhead still runs
-    }
     const v = this.cur;
-    const end = this.endSec();
-    if (this.loop) {
-      const [a, b] = this.loopSec();
-      if (this.posSec < a || this.posSec >= b) this.posSec = a;
-    } else if (this.posSec >= end) this.posSec = 0;
-    this.playing = true;
-    this.t0 = this.now();
-    this.next = lowerBound(v.notes, this.posSec);
-    this.timer = window.setInterval(() => this.pump(), 25);
-    this.pump();
+    if (this.playing || !v) return;
+    this.ensureSound();
+    let sec = this.posSec;
+    const loop = this.loopSec(v);
+    if (loop) {
+      if (sec < loop[0] || sec >= loop[1]) sec = loop[0];
+    } else if (sec >= v.end) sec = 0;
+    this.start(sec);
+    const frame = () => {
+      if (!this.playing) return;
+      this.onTick(this.tick());
+      this.frame = requestAnimationFrame(frame);
+    };
+    this.frame = requestAnimationFrame(frame);
   }
 
   stop() {
-    if (!this.playing) return;
+    if (!this.run) return;
     this.posSec = this.pos();
-    this.playing = false;
-    clearInterval(this.timer);
-    this.synth?.stopAll();
+    this.halt();
+    cancelAnimationFrame(this.frame);
     this.onStop();
   }
 
@@ -131,45 +218,65 @@ export class Player {
     this.seekTick(t);
   }
 
-  private endSec() {
-    const v = this.cur!;
-    const last = v.notes.reduce((m, n) => Math.max(m, n.sec + n.dur), 0);
-    return last;
-  }
-
-  private loopSec(): [number, number] {
-    const v = this.cur!;
-    return [ticksToSeconds(v.file, this.loop![0], v.tempos), ticksToSeconds(v.file, this.loop![1], v.tempos)];
-  }
-
-  private pump() {
-    const v = this.cur;
-    if (!this.playing || !v) return;
-    let pos = this.pos();
-    if (this.loop) {
-      const [a, b] = this.loopSec();
-      if (pos >= b) {
-        this.seekSec(a);
-        pos = a;
+  private ensureSound() {
+    if (!this.sound && !this.soundFailed) {
+      try {
+        const synth = new Synth();
+        this.sound = { synth, clock: new AudioClock(synth.ctx) };
+      } catch {
+        this.soundFailed = true; // no audio here: the playhead still runs
       }
-    } else if (pos >= this.endSec() + 0.3) {
-      this.onTick(this.tick());
-      this.stop();
-      this.posSec = 0;
-      return;
     }
-    const s = this.synth;
-    const horizon = pos + LOOKAHEAD;
-    const stopAt = this.loop ? this.loopSec()[1] : Infinity;
-    while (this.next < v.notes.length && v.notes[this.next].sec < horizon && v.notes[this.next].sec < stopAt) {
-      const n = v.notes[this.next++];
-      if (!s || n.sec < pos - 0.05) continue;
-      const when = s.ctx.currentTime + Math.max(0, n.sec - pos);
-      const dur = this.loop ? Math.min(n.dur, stopAt - n.sec) : n.dur;
-      if (n.drum) s.drum(n.pitch, n.vel, when);
-      else s.note(n.pitch, n.vel, when, dur, n.pitch < 48);
-    }
-    this.onTick(this.tick());
+    void this.sound?.synth.resume();
+  }
+
+  private start(sec: number) {
+    const v = this.cur!;
+    const loop = this.loopSec(v);
+    // A loop set past the position starts over at its beginning; one ahead of it is played up to.
+    if (loop && sec >= loop[1]) sec = loop[0];
+    const run: Run = new Run(v, loop, this.scheduler.now() + LEAD_MS, sec, (n, t, dur, late) => this.voice(n, t, dur, late), (t) => {
+      // The scheduler runs this up to its look-ahead early; playback ends at the end itself.
+      this.endTimer = this.scheduler.clock.at(t, () => {
+        if (this.run !== run) return;
+        this.onTick(this.tick());
+        this.stop();
+        this.posSec = 0;
+      });
+    });
+    this.run = run;
+    this.handle = this.scheduler.add(run);
+  }
+
+  private restart(sec: number) {
+    this.halt();
+    this.start(sec);
+  }
+
+  /**
+   * Ends this playback's events only (the scheduler is the page's). The synth is handed notes at most the look-ahead
+   * early, and stopAll() also stops voices whose start time has not come yet, so nothing scheduled is heard after this.
+   */
+  private halt() {
+    this.handle?.cancel();
+    this.handle = null;
+    this.endTimer?.();
+    this.endTimer = null;
+    this.run = null;
+    this.sound?.synth.stopAll();
+  }
+
+  private voice(n: Sched, t: number, dur: number, late: boolean) {
+    const s = this.sound;
+    if (!s || (late && this.scheduler.now() - t > MAX_LATE_MS)) return;
+    const when = s.clock.toAudio(t);
+    if (n.drum) s.synth.drum(n.pitch, n.vel, when);
+    else s.synth.note(n.pitch, n.vel, when, dur, n.pitch < 48);
+  }
+
+  private loopSec(v: Version): [number, number] | null {
+    const l = this.loopTicks;
+    return l ? [ticksToSeconds(v.file, l[0], v.tempos), ticksToSeconds(v.file, l[1], v.tempos)] : null;
   }
 }
 
