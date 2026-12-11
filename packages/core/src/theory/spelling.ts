@@ -1,15 +1,12 @@
-/** Key detection (Krumhansl–Schmuckler) and pitch spelling (proposal §6.8). */
+/** Key detection (Krumhansl–Schmuckler) and pitch spelling (proposal §6.8); modes come from the vocabulary (§5.4). */
 import type { KeySig, Spelling } from '../model/music';
+import { vocabulary, vocabularyMode, type ModeId } from '../profiles/vocabulary';
 
 const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
 const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
 export const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const NATURAL_PC = [0, 2, 4, 5, 7, 9, 11];
-/** Major key names by fifths, from -7 to 7. */
-const MAJOR_TONICS = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
-const MINOR_TONICS = ['Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#', 'G#', 'D#', 'A#'];
-
 /** Major-key fifths for a tonic pitch class (F# preferred over Gb, Db over C#). */
 const MAJOR_FIFTHS_BY_PC = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];
 /** Minor-key fifths for a tonic pitch class (Eb minor over D# minor, C# minor, F# minor). */
@@ -47,27 +44,71 @@ export function detectKey(hist: number[]): KeyCandidate[] {
   return out.slice(0, 2);
 }
 
-export function keyName(k: KeySig): string {
-  const name = (k.mode === 'major' ? MAJOR_TONICS : MINOR_TONICS)[k.fifths + 7] ?? 'C';
-  return `${name.replace('#', '♯').replace('b', '♭')} ${k.mode}`;
+function modeIntervals(mode: ModeId): number[] {
+  const m = vocabularyMode(mode);
+  if (!m) throw new Error(`Unknown mode ${mode}`);
+  return m.intervals;
 }
 
+const signatureDegrees = new Map<ModeId, number>();
+/**
+ * The degree of the major scale a mode's tonic sits on, so the key signature's major tonic finds the mode's tonic:
+ * the rotation of the major scale sharing the most notes with the mode (minor: the 6th degree; harmonic minor too).
+ */
+function signatureDegree(mode: ModeId): number {
+  const known = signatureDegrees.get(mode);
+  if (known !== undefined) return known;
+  const major = vocabulary().modes.major.intervals;
+  const own = new Set(modeIntervals(mode));
+  let best = 0;
+  let bestShared = -1;
+  major.forEach((start, i) => {
+    const shared = major.filter((x) => own.has((x - start + 12) % 12)).length;
+    if (shared > bestShared) [best, bestShared] = [i, shared];
+  });
+  signatureDegrees.set(mode, best);
+  return best;
+}
+
+/** Tonic letter (0 = C) and pitch class of a key: the signature's major tonic moved to the mode's degree. */
 function tonicOf(k: KeySig): { letter: number; pc: number } {
-  const name = (k.mode === 'major' ? MAJOR_TONICS : MINOR_TONICS)[k.fifths + 7] ?? 'C';
-  const letter = STEPS.indexOf(name[0]);
-  const alter = name.length > 1 ? (name[1] === '#' ? 1 : -1) : 0;
-  return { letter, pc: (NATURAL_PC[letter] + alter + 12) % 12 };
+  const majorLetter = (((k.fifths * 4) % 7) + 7) % 7;
+  const majorPc = (((k.fifths * 7) % 12) + 12) % 12;
+  const r = signatureDegree(k.mode);
+  return { letter: (majorLetter + r) % 7, pc: (majorPc + vocabulary().modes.major.intervals[r]) % 12 };
 }
 
-// Scale degree (0–6) per semitone above the tonic: [default, going up, going down].
-const MAJOR_DEG: [number, number, number][] = [
-  [0, 0, 0], [1, 0, 1], [1, 1, 1], [2, 1, 2], [2, 2, 2], [3, 3, 3],
-  [3, 3, 4], [4, 4, 4], [5, 4, 5], [5, 5, 5], [6, 5, 6], [6, 6, 6],
-];
-const MINOR_DEG: [number, number, number][] = [
-  [0, 0, 0], [1, 0, 1], [1, 1, 1], [2, 2, 2], [2, 2, 2], [3, 3, 3],
-  [3, 3, 4], [4, 4, 4], [5, 5, 5], [5, 5, 5], [6, 6, 6], [6, 6, 6],
-];
+/** Pitch name with ♯ and ♭ (F♯, B♭). */
+export const spellingText = (s: Spelling) => s.step + (s.alter > 0 ? '♯'.repeat(s.alter) : '♭'.repeat(-s.alter));
+
+/** "A minor", "D Dorian": tonic and the vocabulary's mode name. */
+export function keyName(k: KeySig): string {
+  const t = tonicOf(k);
+  return `${spellingText(spellWithLetter(60 + t.pc, t.letter))} ${vocabularyMode(k.mode)!.name}`;
+}
+
+/**
+ * Letter (scale degree 0–6) of a semitone above the tonic that lies outside the mode: its degree in the major or
+ * minor scale (♭3 and ♮3 on the third, likewise the sixth and seventh), ♭2 and ♯4 for the two in neither.
+ */
+const CHROMATIC_DEGREE = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+
+function degreeOf(rel: number, key: KeySig, dir: number): number {
+  const scale = modeIntervals(key.mode);
+  // Scale degrees are letters only in seven-note modes.
+  const heptatonic = scale.length === 7;
+  if (heptatonic && scale.includes(rel)) return scale.indexOf(rel);
+  if (dir > 0 && heptatonic) {
+    // Going up: the scale note below, raised.
+    let below = rel;
+    while (!scale.includes(below)) below = (below + 11) % 12;
+    return scale.indexOf(below);
+  }
+  if (dir < 0 && rel === 6) return 4;
+  // Sharp-side keys with a major third name the semitone above the tonic as a raised tonic (C♯ in D, D♭ in F).
+  if (dir === 0 && rel === 1 && scale.includes(4) && key.fifths >= 0) return 0;
+  return CHROMATIC_DEGREE[rel];
+}
 
 /**
  * Spell a MIDI pitch in a key: scale notes use the key's letters; chromatic notes follow the key and the
@@ -75,13 +116,8 @@ const MINOR_DEG: [number, number, number][] = [
  */
 export function spell(pitch: number, key: KeySig, dir = 0): Spelling {
   const t = tonicOf(key);
-  const pc = ((pitch % 12) + 12) % 12;
-  const rel = (pc - t.pc + 12) % 12;
-  const table = key.mode === 'major' ? MAJOR_DEG : MINOR_DEG;
-  let [def, up, down] = table[rel];
-  if (key.mode === 'major' && rel === 1) def = key.fifths >= 0 ? 0 : 1;
-  const deg = dir > 0 ? up : dir < 0 ? down : def;
-  return spellWithLetter(pitch, (t.letter + deg) % 7);
+  const rel = (((pitch - t.pc) % 12) + 12) % 12;
+  return spellWithLetter(pitch, (t.letter + degreeOf(rel, key, dir)) % 7);
 }
 
 export function spellWithLetter(pitch: number, letter: number): Spelling {

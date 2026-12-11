@@ -3,15 +3,13 @@
  * an output is given, otherwise whatever arrives on the input). Part 2, only when the burst came back: Timing's own
  * clock through the loopback for 30 s, which gives the output scheduling jitter and the own-clock result.
  */
-import { clockJitter } from '@miditools/core';
+import { clockJitter, seededRandom } from '@miditools/core';
 import { analyzeClock, classifyPulses } from '../analysis/clock';
 import { inputPrecision, outputScheduling } from '../analysis/selftest';
-import { seededRandom } from '../sim/random';
-import { Scheduler } from '../sim/scheduler';
 import type { SelfTestResult } from '../types';
 import type { Runner, RunState } from './api';
 import { ownClockSession } from './clock';
-import { decimate, fmtMs, LEAD_MS, timedRun } from './common';
+import { decimate, fmtMs, LEAD_MS, runScheduler, timedRun } from './common';
 
 const BURST = 64;
 /** Burst messages ~3 ms apart with a random fraction, so their stamps can show any grid the input has. */
@@ -33,7 +31,7 @@ export const selfTestRunner: Runner = (ctx) =>
     const off = input?.addListener((m) => {
       if (collecting) stamps.push(m.timeStamp);
     });
-    const scheduler = output && input ? new Scheduler({ clock }) : null;
+    const scheduler = output && input ? runScheduler(clock) : null;
     if (scheduler && output) {
       const rng = seededRandom(0x5e1f);
       let t = control.t0 + LEAD_MS;
@@ -47,12 +45,12 @@ export const selfTestRunner: Runner = (ctx) =>
     const cancelPhase = clock.at(burstEnd, () => {
       collecting = false;
       off?.();
-      scheduler?.dispose();
+      // Clears the output of anything of the burst still queued.
+      scheduler?.stop();
       if (!output || !input || stamps.length < MIN_BACK) {
         control.end();
         return;
       }
-      output.clear();
       session = ownClockSession(ctx, clock.now() + LEAD_MS);
     });
     return {
@@ -80,7 +78,7 @@ export const selfTestRunner: Runner = (ctx) =>
       cleanup() {
         cancelPhase();
         off?.();
-        scheduler?.dispose();
+        scheduler?.stop();
         (session as ReturnType<typeof ownClockSession> | null)?.stop();
       },
       finish(stoppedEarly) {

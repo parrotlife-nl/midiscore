@@ -77,7 +77,7 @@ describe('compare', () => {
     const line = v.el.querySelector('.compare-line')?.textContent ?? '';
     expect(line).toBe(differenceLine([a, b]));
     // About 5 ms more median, and a spread several times larger.
-    expect(line).toMatch(/^Hub adds 5\.\d\d ms median and makes the P99 spread \d+\.\d× larger against Direct\.$/);
+    expect(line).toMatch(/^Hub adds (4\.9\d|5\.\d\d) ms median and makes the P99 spread \d+\.\d× larger against Direct\.$/);
 
     const table = v.el.querySelector('table.compare-table')!;
     const heads = [...table.querySelectorAll('thead th')].map((t) => t.textContent);

@@ -1,50 +1,31 @@
 /** Chord symbols (proposal §6.11). */
 import type { ChordStyle, ChordSymbol, KeySig, Spelling } from '../model/music';
-import { keyAlters, spell } from './spelling';
+import { vocabulary, type ChordSuffix } from '../profiles/vocabulary';
+import { keyAlters, spell, spellingText } from './spelling';
 
-export const TEMPLATES: { kind: string; pcs: number[] }[] = [
-  { kind: 'maj', pcs: [0, 4, 7] },
-  { kind: 'min', pcs: [0, 3, 7] },
-  { kind: 'dim', pcs: [0, 3, 6] },
-  { kind: 'aug', pcs: [0, 4, 8] },
-  { kind: 'sus2', pcs: [0, 2, 7] },
-  { kind: 'sus4', pcs: [0, 5, 7] },
-  { kind: '6', pcs: [0, 4, 7, 9] },
-  { kind: 'm6', pcs: [0, 3, 7, 9] },
-  { kind: '7', pcs: [0, 4, 7, 10] },
-  { kind: 'maj7', pcs: [0, 4, 7, 11] },
-  { kind: 'm7', pcs: [0, 3, 7, 10] },
-  { kind: 'm7b5', pcs: [0, 3, 6, 10] },
-  { kind: 'dim7', pcs: [0, 3, 6, 9] },
-  { kind: 'add9', pcs: [0, 2, 4, 7] },
-  { kind: '9', pcs: [0, 2, 4, 7, 10] },
-];
-
-const LABEL: Record<ChordStyle, Record<string, string>> = {
-  standard: { maj: '', min: 'm', dim: 'dim', aug: 'aug', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: 'm6', '7': '7', maj7: 'maj7', m7: 'm7', m7b5: 'm7♭5', dim7: 'dim7', add9: 'add9', '9': '9' },
-  jazz: { maj: '', min: '–', dim: '°', aug: '+', sus2: 'sus2', sus4: 'sus4', '6': '6', m6: '–6', '7': '7', maj7: '△7', m7: '–7', m7b5: 'ø7', dim7: '°7', add9: 'add9', '9': '9' },
-};
-
-export const spellingText = (s: Spelling) => s.step + (s.alter > 0 ? '♯'.repeat(s.alter) : '♭'.repeat(-s.alter));
+/** Chord kinds of the vocabulary with their pitch classes above the root, in the vocabulary's order. */
+export const TEMPLATES: { kind: string; pcs: number[] }[] = Object.entries(vocabulary().chords).map(([kind, c]) => ({
+  kind,
+  pcs: [...new Set(c.intervals.map((i) => i % 12))].sort((x, y) => x - y),
+}));
 
 export function chordText(c: ChordSymbol, style: ChordStyle): string {
-  const base = spellingText(c.root) + (LABEL[style][c.kind] ?? c.kind);
+  const base = spellingText(c.root) + (vocabulary().chords[c.kind]?.[style] ?? c.kind);
   return c.bass ? `${base}/${spellingText(c.bass)}` : base;
 }
 
-/** Parse a typed chord symbol ("Am7", "F/C", "Bbmaj7", "C–7"). Returns null when not understood. */
+/** Parse a typed chord symbol ("Am7", "F/C", "Bbmaj7", "C–7") with any suffix the vocabulary knows. Returns null when not understood. */
 export function parseChord(text: string): ChordSymbol | null {
   const t = text.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
   const m = /^([A-Ga-g])([#b]?)(.*?)(?:\/([A-Ga-g])([#b]?))?$/.exec(t);
   if (!m) return null;
   const root: Spelling = { step: m[1].toUpperCase(), alter: m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0, octave: 3 };
+  // Typed minus signs (- and −) stand for the jazz minor dash.
   const suffix = m[3].replace('−', '–').replace('-', '–');
-  let kind: string | undefined;
-  for (const style of ['standard', 'jazz'] as const) {
-    for (const [k, label] of Object.entries(LABEL[style])) if (label === suffix) kind = kind ?? k;
-  }
-  const aliases: Record<string, string> = { M: 'maj', maj: 'maj', min: 'min', mi: 'min', M7: 'maj7', ma7: 'maj7', m7b5: 'm7b5', ø: 'm7b5', o: 'dim', o7: 'dim7', '+': 'aug', sus: 'sus4', dom7: '7' };
-  kind = kind ?? aliases[suffix];
+  const chords = Object.entries(vocabulary().chords);
+  const labels = (c: ChordSuffix) => [c.standard, c.jazz, c.ascii, ...(c.aliases ?? [])];
+  // A typed suffix may carry a ♭ (m7♭5), already turned into b above.
+  const kind = chords.find(([, c]) => labels(c).some((l) => l.replace(/♭/g, 'b') === suffix))?.[0];
   if (!kind) return null;
   const bass = m[4] ? { step: m[4].toUpperCase(), alter: m[5] === '#' ? 1 : m[5] === 'b' ? -1 : 0, octave: 2 } : undefined;
   return { root, kind, bass };
