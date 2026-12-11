@@ -3,7 +3,7 @@
  * MIDI comes in through `Inputs`, goes to the worker in batches, and comes back as snapshots (≤10×/s) that drive the
  * cards; the roll keeps its own note list from the raw events and redraws on animation frames.
  */
-import { measureTimestampResolution } from '@miditools/core';
+import { clearNamespace, measureTimestampResolution } from '@miditools/core';
 import { h, ICON } from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
 import { DEMO, Inputs } from '../midi/inputs';
@@ -13,18 +13,13 @@ import { Dashboard } from './dashboard';
 import { Library } from './library';
 import { defaultLayout } from './layout';
 import { Settings } from './settings';
-import { persistDashboard } from './store';
+import { sameLink, type Link } from './link';
+import { markerLabel, Markers, NOTE_MAX, type Marker } from './markers';
+import { persistDashboard, type DashboardSaver } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
 import { hasNotes, idleText, noNotesNotice } from './states';
 
 type Transport = 'idle' | 'recording' | 'playing';
-
-interface Marker {
-  bar: number;
-  beat: number;
-  t: number;
-  snapshot: Snapshot;
-}
 
 interface OpenFile {
   name: string;
@@ -59,11 +54,18 @@ export class App {
   options: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null };
   floorMs = 0.1;
   dashboard = new Dashboard();
+  private saver: DashboardSaver | null = null;
   library = new Library(this.dashboard);
   settings = new Settings(() => this.storageCleared());
   /** Why the stored dashboard was not loaded (another storage version, unreadable, no storage). */
   private layoutNotice: string | null = null;
-  markers: Marker[] = [];
+  markers = new Markers();
+  /** The marker whose stored analysis the dashboard and roll show; null = live (or the stopped session's result). */
+  viewing: Marker | null = null;
+  /** The marker the note field below the Marker button is for. */
+  private noteFor: number | null = null;
+  /** What a hovered or focused card points at in the roll. */
+  private link: Link | null = null;
   file: OpenFile | null = null;
   /** What the shown session is: a live take, a file (opened or replayed), or nothing yet. */
   source: 'live' | 'file' | null = null;
@@ -111,6 +113,7 @@ export class App {
     chips: h('span', { class: 'chips' }),
     windows: [] as HTMLButtonElement[],
     marker: h('button', { class: 'btn', title: 'Drop a marker at the current bar (M)', 'aria-label': 'Drop marker' }),
+    note: h('input', { type: 'text', class: 'marker-note', maxlength: String(NOTE_MAX), hidden: true }) as HTMLInputElement,
     floor: h('span', { class: 'floor dim', title: 'Precision floor: the smallest time step this browser’s timestamps can show. Timing verdicts finer than this read “can’t tell”.' }),
   };
 
@@ -182,6 +185,7 @@ export class App {
       mark,
     );
     if (!document.documentElement.dataset.dashboardSaved) mark(false);
+    this.saver = saver;
     window.addEventListener('pagehide', () => saver.flushNow());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') saver.flushNow();
@@ -194,10 +198,16 @@ export class App {
    * The Analyzer's stored data was deleted: show the default layout and no saved layouts, as the next load would.
    * Without this the next change would write the old saved layouts back. Restore does not save, so storage stays empty.
    */
-  private storageCleared() {
+  private async storageCleared() {
     this.dashboard.restore({ layout: defaultLayout(), saved: [] });
     this.layoutNotice = null;
     this.renderBar();
+    if (!this.saver) return;
+    // A queued dashboard write may have started after the delete and would bring the old layouts back: drop what is
+    // still queued, let the write in flight finish, then delete once more so storage ends up empty.
+    await this.saver.discard();
+    await clearNamespace('analyzer');
+    this.settings.saved();
   }
 
   /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
@@ -214,6 +224,16 @@ export class App {
     b.play.addEventListener('click', () => this.play());
     b.stop.addEventListener('click', () => this.stop());
     b.marker.addEventListener('click', () => this.dropMarker());
+    // The note field is optional and never takes focus by itself, so Space and R keep working while it waits.
+    b.note.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.saveNote();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeNote();
+      }
+    });
     b.clockPick.addEventListener('change', () => this.setOptions({ clockPort: b.clockPick.value || null }));
     b.inputs.append(b.inputsSummary, b.inputsList);
     b.inputs.addEventListener('toggle', () => {
@@ -239,6 +259,7 @@ export class App {
       h('span', { class: 'sep' }),
       openBtn,
       b.marker,
+      b.note,
       h('span', { class: 'spacer' }),
       b.floor,
       this.settings.wrap(),
@@ -329,7 +350,7 @@ export class App {
     b.clockPick.hidden = clockPorts.length < 2;
 
     b.windows.forEach((btn, i) => btn.setAttribute('aria-pressed', String(WINDOWS[i][0] === this.options.window)));
-    const markerText = `Marker${this.markers.length ? ` · ${this.markers.length}` : ''}`;
+    const markerText = `Marker${this.markers.list.length ? ` · ${this.markers.list.length}` : ''}`;
     if (b.marker.textContent !== markerText) b.marker.textContent = markerText;
     b.marker.disabled = !s.position;
     b.floor.textContent = `Floor ${this.floorMs < 0.095 ? this.floorMs.toFixed(3) : this.floorMs.toFixed(2)} ms`;
@@ -396,6 +417,20 @@ export class App {
             action('Try the demo sequencer', () => void this.tryDemo()),
             ' ',
             action('Open a MIDI file…', () => this.el.file.click()),
+          ),
+      });
+    const v = this.viewing;
+    if (v)
+      parts.push({
+        key: `marker:${v.id}`,
+        node: () =>
+          h(
+            'p',
+            { class: 'marker-view' },
+            h('strong', {}, `${markerLabel(v)}. `),
+            v.note ? `“${v.note}”. ` : '',
+            'The dashboard shows the analysis as it was at this marker. ',
+            action('Back to live', () => this.closeMarker()),
           ),
       });
     if (this.layoutNotice)
@@ -465,13 +500,22 @@ export class App {
         this.renderSnapshot();
         this.rollDirty = true;
       },
-      live: this.transport !== 'idle',
+      live: this.transport !== 'idle' && !this.viewing,
       idle: idleText(this.source === 'file' ? this.file : null),
+      setLink: (link) => {
+        if (sameLink(link, this.link)) return;
+        this.link = link;
+        this.rollDirty = true;
+      },
+      markers: this.markers.list,
+      viewing: this.viewing?.id ?? null,
+      openMarker: (id) => this.openMarker(id),
     };
   }
 
   private renderSnapshot() {
-    this.dashboard.update(this.snap, this.cardEnv());
+    this.dashboard.update(this.viewing?.snapshot ?? this.snap, this.cardEnv());
+    this.dashboard.el.classList.toggle('past', !!this.viewing);
   }
 
   portName(port: string): string {
@@ -554,7 +598,10 @@ export class App {
     this.notes = [];
     this.open.clear();
     this.voices = [];
-    this.markers = [];
+    this.markers.clear();
+    this.viewing = null;
+    this.link = null;
+    this.closeNote();
     this.highlight.clear();
     this.snap = emptySnapshot(performance.now(), this.options.window);
     this.rollDirty = true;
@@ -658,11 +705,57 @@ export class App {
   }
 
   dropMarker() {
-    const pos = this.snap.position;
-    if (!pos) return;
-    this.markers.push({ bar: pos.bar, beat: pos.beat, t: this.snap.t, snapshot: this.snap });
-    this.flash(`Marker ${this.markers.length} at bar ${pos.bar}.`);
+    const m = this.markers.drop(this.snap);
+    if (!m) return;
+    // A note typed for the previous marker but not yet saved is kept, not blanked by the new one.
+    if (this.noteFor !== null && this.bar.note.value.trim()) this.markers.setNote(this.noteFor, this.bar.note.value);
+    this.noteFor = m.id;
+    const note = this.bar.note;
+    note.value = '';
+    note.placeholder = `Note for marker ${m.id} (Enter saves)`;
+    note.setAttribute('aria-label', `Note for ${markerLabel(m)}: Enter saves, Escape skips`);
+    note.hidden = false;
+    this.flash(`${markerLabel(m)}. Type a note in the field next to the Marker button if you like.`);
+    this.renderSnapshot();
     this.renderBar();
+  }
+
+  private saveNote() {
+    const m = this.noteFor === null ? undefined : this.markers.setNote(this.noteFor, this.bar.note.value);
+    this.closeNote();
+    if (m?.note) this.flash(`${markerLabel(m)}: “${m.note}”.`);
+    this.renderSnapshot();
+    this.renderNotice();
+  }
+
+  private closeNote() {
+    const note = this.bar.note;
+    const had = document.activeElement === note;
+    this.noteFor = null;
+    note.value = '';
+    note.hidden = true;
+    if (had) this.bar.marker.focus();
+  }
+
+  /** Show the dashboard as it was at a marker, and the roll at its bar. */
+  openMarker(id: number) {
+    const m = this.markers.get(id);
+    if (!m) return;
+    this.viewing = m;
+    this.link = null;
+    this.renderSnapshot();
+    this.renderNotice();
+    this.rollDirty = true;
+    this.flash(`${markerLabel(m)}: showing the analysis as it was.`);
+  }
+
+  closeMarker() {
+    if (!this.viewing) return;
+    this.viewing = null;
+    this.renderSnapshot();
+    this.renderNotice();
+    this.rollDirty = true;
+    this.flash(this.transport === 'idle' ? 'Back to the session result.' : 'Back to live.');
   }
 
   private onKey(e: KeyboardEvent) {
@@ -681,7 +774,8 @@ export class App {
     } else if (e.key === 'm' || e.key === 'M') {
       e.preventDefault();
       this.dropMarker();
-    } else if (e.key === 'Escape' && this.transport !== 'idle') this.stop();
+    } else if (e.key === 'Escape' && this.viewing) this.closeMarker();
+    else if (e.key === 'Escape' && this.transport !== 'idle') this.stop();
   }
 
   // ------------------------------------------------------------------ roll
@@ -720,15 +814,17 @@ export class App {
 
   private drawRoll() {
     this.rollDirty = false;
-    const s = this.snap;
+    // At a marker the roll stands at the marker's moment, with the grid and chords of its stored analysis.
+    const s = this.viewing?.snapshot ?? this.snap;
     drawAnalyzerRoll(this.el.roll, {
       notes: this.notes.length > ROLL_NOTES ? this.notes.slice(-ROLL_NOTES) : this.notes,
       lanes: this.voices.map((v) => ({ voice: v.voice, name: this.voiceName(v.voice), drums: v.drums })),
-      now: this.transport === 'idle' ? this.frozenNow : performance.now(),
+      now: this.viewing ? this.viewing.t : this.transport === 'idle' ? this.frozenNow : performance.now(),
       grid: s.grid,
       chords: s.chords.recent,
       scale: s.key.best?.scale ?? null,
       highlight: this.highlight,
+      link: this.link,
     });
   }
 

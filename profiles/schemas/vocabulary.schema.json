@@ -113,7 +113,8 @@
             "additionalProperties": false,
             "properties": {
               "name": { "type": "string" },
-              "gm_note": { "type": "integer", "minimum": 35, "maximum": 81 }
+              "gm_note": { "type": "integer", "minimum": 35, "maximum": 81 },
+              "fallback": { "type": "array", "items": { "$ref": "#/$defs/id" }, "description": "Voices that may stand in when a device lacks this one, nearest first; the first the device has wins. One hop only, never followed further, and always in the same family (a cabasa left unmapped beats a cabasa played as a tom)." }
             }
           }
         },

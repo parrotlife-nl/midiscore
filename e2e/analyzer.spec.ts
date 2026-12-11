@@ -66,7 +66,6 @@ test.describe('dashboard', () => {
   test('remove a card and add it back from the library', async ({ page }) => {
     await page.goto('/analyzer/');
     const library = page.getByRole('complementary', { name: 'Card library' });
-    await expect(library.getByText('Every card is on the dashboard')).toBeVisible();
     await page.getByRole('button', { name: 'Remove Which notes?' }).click();
     await expect(card(page, 'notes')).toHaveCount(0);
     await expect(page.locator('#dash-live')).toHaveText(/Which notes\? removed/);
@@ -125,10 +124,10 @@ test.describe('dashboard', () => {
     await expect(stored.getByRole('heading', { name: 'Saved in this browser' })).toBeVisible();
     const row = stored.locator('.mt-storage-row[data-ns="analyzer"]');
     await expect(row).toContainText('Analyzer');
-    await row.getByRole('button', { name: 'Delete…' }).click();
-    await stored.getByRole('button', { name: 'Delete', exact: true }).click();
+    await row.getByRole('button', { name: /^Delete your .*…$/ }).click();
+    await stored.getByRole('button', { name: /^Delete your .* now$/ }).click();
     await expect(card(page, 'notes')).toBeVisible();
-    await expect(row.getByRole('button', { name: 'Delete…' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /^Delete your .*…$/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('region', { name: 'Settings' })).toBeHidden();
     await expect(open).toBeFocused();
@@ -139,8 +138,8 @@ test.describe('dashboard', () => {
   test('pick the Harmony layout, save it under a name and open it again', async ({ page }) => {
     await page.goto('/analyzer/');
     await page.getByRole('button', { name: 'Harmony' }).click();
-    await expect(page.locator('#dashboard .card')).toHaveCount(3);
-    for (const id of ['key', 'chord', 'notes']) await expect(card(page, id)).toBeVisible();
+    await expect(page.locator('#dashboard .card')).toHaveCount(4);
+    for (const id of ['key', 'chord', 'notes', 'progression']) await expect(card(page, id)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add Tempo' })).toBeVisible();
     await page.getByLabel('Layout name').fill('Keys only');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -148,7 +147,7 @@ test.describe('dashboard', () => {
     await expect(page.locator('#dashboard .card')).toHaveCount(7);
     await page.getByLabel('Saved layouts').selectOption('Keys only');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
-    await expect(page.locator('#dashboard .card')).toHaveCount(3);
+    await expect(page.locator('#dashboard .card')).toHaveCount(4);
   });
 
   test('drag a header to move and the corner to resize', async ({ page }) => {
@@ -170,5 +169,80 @@ test.describe('dashboard', () => {
     await page.mouse.move(grip!.x + 8 - 200, grip!.y + 8, { steps: 10 });
     await page.mouse.up();
     expect((await place(page, 'tempo'))[2]).toBe(3);
+  });
+});
+
+/** Start the demo sequencer through the Inputs list and record it. */
+async function recordDemo(page: Page) {
+  const inputs = page.locator('summary', { hasText: 'Inputs' });
+  await inputs.click();
+  await page.getByLabel('Demo sequencer (simulated)').check();
+  // Close the list again: it lies over the notice area.
+  await inputs.click();
+  await page.getByRole('button', { name: 'Record' }).click();
+}
+
+test.describe('cards beyond the ★ layout', () => {
+  test('add the new cards from the library; they show the demo', async ({ page }) => {
+    await page.goto('/analyzer/');
+    const library = page.getByRole('complementary', { name: 'Card library' });
+    for (const title of ['Chord progression', 'Velocity', 'Describe it', 'MIDI activity']) await library.getByRole('button', { name: `Add ${title}` }).click();
+    await recordDemo(page);
+    await expect(card(page, 'activity').locator('.light.on.notes').first()).toBeVisible();
+    await expect(card(page, 'activity')).toContainText('messages per second');
+    await expect(card(page, 'velocity').locator('.vrow')).toHaveCount(4, { timeout: 15_000 }); // drums, bass, chords, lead
+    await expect(card(page, 'progression').locator('.prog-chord').first()).toBeVisible({ timeout: 15_000 });
+    await expect(card(page, 'describe').locator('p.line')).toContainText('BPM from MIDI clock', { timeout: 15_000 });
+    // Detailed lists every part, the held-back ones with their reason.
+    await card(page, 'describe').getByRole('button', { name: 'Detailed' }).click();
+    await expect(card(page, 'describe').locator('tbody tr')).toHaveCount(11);
+    await expect(card(page, 'describe').getByRole('rowheader', { name: 'Kick pattern' })).toBeVisible();
+    // Hovering a chord on the timeline lights its bar in the roll; it does not move or break the card.
+    await card(page, 'progression').locator('.prog-chord').first().hover();
+    await expect(card(page, 'progression').locator('.prog-chord').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Stop' }).click();
+  });
+
+  test('M drops a marker with a note; open it from the Markers card and go back to live', async ({ page }) => {
+    await page.goto('/analyzer/');
+    await page.getByRole('complementary', { name: 'Card library' }).getByRole('button', { name: 'Add Markers' }).click();
+    await expect(card(page, 'markers')).toContainText('Press M');
+    await recordDemo(page);
+    await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([2-9]|\d{2,}):[1-4]$/, { timeout: 15_000 });
+    await page.keyboard.press('m');
+    await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 1');
+    // The note field waits without focus: the shared keys keep working until it is clicked.
+    const note = page.getByLabel(/^Note for Marker 1 · bar \d+/);
+    await expect(note).toBeVisible();
+    await expect(note).not.toBeFocused();
+    await note.click();
+    await note.fill('drop');
+    await note.press('Enter');
+    await expect(note).toBeHidden();
+    const pin = card(page, 'markers').locator('.mk-pin');
+    await expect(pin).toHaveCount(1);
+    const label = (await pin.getAttribute('aria-label'))!;
+    expect(label).toMatch(/^Marker 1 · bar \d+, drop$/);
+    const bar = label.match(/bar (\d+)/)![1];
+    // Keyboard: focus the marker and press Enter.
+    await pin.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#notice')).toContainText(`Marker 1 · bar ${bar}.`);
+    await expect(page.locator('#dashboard')).toHaveClass(/past/);
+    await expect(pin).toHaveAttribute('aria-pressed', 'true');
+    // The tempo readout is the stored one, still there while the demo keeps playing.
+    await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
+    await page.getByRole('button', { name: 'Back to live' }).click();
+    await expect(page.locator('#dashboard')).not.toHaveClass(/past/);
+    await expect(page.locator('#notice')).not.toContainText('Marker 1');
+    await expect(page.locator('#status')).toContainText('Back to live.');
+    // A note typed but not saved is kept when the next marker is dropped.
+    await page.keyboard.press('m');
+    const note2 = page.getByLabel(/^Note for Marker 2 · bar \d+/);
+    await note2.fill('fill');
+    await page.getByRole('button', { name: 'Drop marker' }).click();
+    await expect(page.getByLabel(/^Note for Marker 3 · bar \d+/)).toHaveValue('');
+    await expect(card(page, 'markers').locator('.mk-pin[data-marker="2"]')).toHaveAttribute('aria-label', /^Marker 2 · bar \d+, fill$/);
+    await page.getByRole('button', { name: 'Stop' }).click();
   });
 });

@@ -146,6 +146,20 @@ describe('storage view and export reminders', () => {
     expect((await exportReminder('score')).changedSince).toBe(false);
   });
 
+  it('a browser that rejects the persistence request gives false, not an error', async () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis.navigator, 'storage');
+    Object.defineProperty(globalThis.navigator, 'storage', {
+      value: { persist: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) },
+      configurable: true,
+    });
+    try {
+      expect(await requestPersistence()).toBe(false);
+    } finally {
+      if (saved) Object.defineProperty(globalThis.navigator, 'storage', saved);
+      else delete (globalThis.navigator as { storage?: unknown }).storage;
+    }
+  });
+
   it('reports no estimate where the browser has none, and never rejects on persistence', async () => {
     const saved = Object.getOwnPropertyDescriptor(globalThis.navigator, 'storage');
     Object.defineProperty(globalThis.navigator, 'storage', { value: undefined, configurable: true });

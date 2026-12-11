@@ -37,6 +37,9 @@ import { smf, type N } from '../../../tests/fixtures/build';
 import { stream } from './helpers';
 
 const ids = (l: Layout) => l.cards.map((c) => c.id).sort();
+/** The ★ cards (proposal §7) and the cards that start in the library. */
+const STAR = ['chord', 'groove', 'key', 'notes', 'repeats', 'tempo', 'timing'];
+const EXTRA = ['progression', 'velocity', 'describe', 'activity', 'markers'];
 const at = (l: Layout, id: string) => {
   const p = findCard(l, id)!;
   return [p.x, p.y, p.w, p.h];
@@ -63,12 +66,12 @@ const CAT: Catalog = { a: spec('a', [2, 2], [12, 8]), b: spec('b', [2, 2], [12, 
 const lay = (...cards: [string, number, number, number, number][]): Layout => ({ version: 1, cards: cards.map(([id, x, y, w, h]) => ({ id, x, y, w, h, views: {} })) });
 
 describe('layout logic', () => {
-  test('the ★ layout holds the seven cards, valid', () => {
+  test('the ★ layout holds the seven ★ cards, valid; the others wait in the library', () => {
     const l = defaultLayout();
-    expect(ids(l)).toEqual(Object.keys(CARDS).sort());
+    expect(ids(l)).toEqual(STAR);
     expectValid(l);
     expect(at(l, 'tempo')).toEqual([0, 0, 4, 4]);
-    expect(missingCards(l)).toEqual([]);
+    expect(missingCards(l).map((c) => c.id)).toEqual(EXTRA);
   });
 
   test('clamping keeps each card inside its own min and max and inside the grid', () => {
@@ -147,12 +150,13 @@ describe('layout logic', () => {
 
   test('real cards resize between their own min and max', () => {
     for (const mod of Object.values(CARDS)) {
-      const big = resizeTo(defaultLayout(), mod.id, 99, 99);
+      const base = addCard(defaultLayout(), mod.id);
+      const big = resizeTo(base, mod.id, 99, 99);
       const p = findCard(big, mod.id)!;
       expect(p.h).toBe(mod.max.h);
       expect(p.w).toBeLessThanOrEqual(mod.max.w);
       expectValid(big);
-      const small = findCard(resizeTo(defaultLayout(), mod.id, 1, 1), mod.id)!;
+      const small = findCard(resizeTo(base, mod.id, 1, 1), mod.id)!;
       expect([small.w, small.h]).toEqual([mod.min.w, mod.min.h]);
     }
   });
@@ -175,20 +179,20 @@ describe('layout logic', () => {
 
   test('removing a card returns it to the library and closes the gap', () => {
     const l = removeCard(defaultLayout(), 'notes');
-    expect(missingCards(l).map((c) => c.id)).toEqual(['notes']);
+    expect(missingCards(l).map((c) => c.id)).toEqual(['notes', ...EXTRA]);
     expect(at(l, 'groove')[1]).toBe(9); // timing stays above groove's columns 4-6
     expectValid(l);
     const back = addCard(l, 'notes');
-    expect(ids(back)).toEqual(Object.keys(CARDS).sort());
+    expect(ids(back)).toEqual(STAR);
     expectValid(back);
   });
 
   test('starting layouts hold the cards they promise and keep chosen views', () => {
     const cards: Record<string, string[]> = {
-      groove: ['groove', 'repeats', 'tempo', 'timing'],
-      harmony: ['chord', 'key', 'notes'],
+      groove: ['groove', 'repeats', 'tempo', 'timing', 'velocity'],
+      harmony: ['chord', 'key', 'notes', 'progression'],
       live: ['chord', 'key', 'tempo'],
-      reset: Object.keys(CARDS).sort(),
+      reset: STAR,
     };
     for (const s of STARTING) {
       const l = startingLayout(s.id);
@@ -215,7 +219,7 @@ describe('layout logic', () => {
       version: LAYOUT_VERSION,
       cards: [
         { id: 'tempo', x: 0, y: 0, w: 40, h: 1, views: { spark: 'jitter' } },
-        { id: 'velocity', x: 0, y: 0, w: 4, h: 4 },
+        { id: 'bogus', x: 0, y: 0, w: 4, h: 4 },
         { id: 'tempo', x: 5, y: 5, w: 4, h: 4 },
         { id: 'key', x: 0, y: 0, w: 4, h: 4, views: { mode: 'bogus' } },
       ],
@@ -317,6 +321,26 @@ describe('saving', () => {
     await saver.idle();
     expect(saver.writes).toBe(2);
     expect(written.at(-1)).toBe(serialiseDashboard({ layout, saved: [] }));
+  });
+
+  test('after a delete, the queued change is dropped and only the write in flight finishes', async () => {
+    const gates: ReturnType<typeof deferred<void>>[] = [];
+    const kv: KeyValue = {
+      get: async () => undefined,
+      put: async () => {
+        const g = deferred<void>();
+        gates.push(g);
+        await g.promise;
+      },
+    };
+    const saver = new DashboardSaver(kv);
+    saver.save({ layout: defaultLayout(), saved: [] });
+    saver.save({ layout: moveBy(defaultLayout(), 'tempo', 1, 0).layout, saved: [] });
+    const done = saver.discard();
+    gates[0].resolve();
+    await done;
+    expect(saver.writes).toBe(1);
+    expect(gates).toHaveLength(1);
   });
 
   test('leaving the page writes the latest change at once, and the busy flag follows the writes', async () => {
@@ -439,8 +463,7 @@ describe('dashboard and library in the DOM', () => {
     document.body.replaceChildren(dash.el, lib.el, dash.live);
     const saves: Layout[] = [];
     dash.onChange = (s) => saves.push(s.layout);
-    expect(lib.el.querySelectorAll('.lib-item')).toHaveLength(0);
-    expect(lib.el.textContent).toContain('Every card is on the dashboard');
+    expect(lib.el.querySelectorAll('.lib-item')).toHaveLength(EXTRA.length);
     dash.el.querySelector<HTMLButtonElement>('[aria-label="Remove Key"]')!.click();
     expect(dash.el.querySelector('#card-key')).toBeNull();
     const item = lib.el.querySelector<HTMLButtonElement>('[data-add="key"]')!;
@@ -461,29 +484,56 @@ describe('dashboard and library in the DOM', () => {
     expect(at(dash.layout, 'tempo')[0]).toBe(1);
     expect(saves).toHaveLength(4);
     dash.applyStarting('harmony');
-    expect(lib.el.querySelectorAll('.lib-item')).toHaveLength(4);
+    expect(lib.el.querySelectorAll('.lib-item')).toHaveLength(Object.keys(CARDS).length - 4);
     dash.saveAs('Keys');
     dash.applyStarting('reset');
     dash.openSaved('Keys');
-    expect(ids(dash.layout)).toEqual(['chord', 'key', 'notes']);
+    expect(ids(dash.layout)).toEqual(['chord', 'key', 'notes', 'progression']);
     expect(lib.el.querySelector<HTMLSelectElement>('#saved-layouts')!.value).toBe('Keys');
     dash.deleteSaved('Keys');
     expect(dash.saved).toEqual([]);
   });
 
   test('the library lists any card in the catalog that is not on the dashboard', () => {
-    const extra = { ...CARDS.key, id: 'velocity', title: 'Velocity', explain: 'How hard is each voice played?' };
-    const dash = new Dashboard(defaultLayout(), { ...CARDS, velocity: extra });
+    const extra = { ...CARDS.key, id: 'extra', title: 'Extra', explain: 'A card only this test knows.' };
+    const dash = new Dashboard(defaultLayout(), { ...CARDS, extra });
     const lib = new Library(dash);
-    expect([...lib.el.querySelectorAll('.lib-item')].map((b) => b.getAttribute('data-add'))).toEqual(['velocity']);
+    expect([...lib.el.querySelectorAll('.lib-item')].map((b) => b.getAttribute('data-add'))).toEqual([...EXTRA, 'extra']);
+    // Every card of the catalog is offered, with its one-line question.
+    for (const id of EXTRA) expect(lib.el.querySelector(`[data-add="${id}"]`)!.textContent).toContain(CARDS[id].explain);
   });
 });
 
 // ---------------------------------------------------------------- every card at its size limits (§7, §16)
 
 /** The element that carries each card's answer once there is data. */
-const MAIN: Record<string, string> = { tempo: '.big', key: '.big', chord: '.big', notes: 'svg.circle', timing: 'table.data', groove: '.strips', repeats: '.stats' };
-const env: CardEnv = { portName: (p) => p, voiceName: (v) => v, highlight: new Set(), setHighlight: () => {}, live: false, idle: 'Nothing playing yet.' };
+const MAIN: Record<string, string> = {
+  tempo: '.big',
+  key: '.big',
+  chord: '.big',
+  notes: 'svg.circle',
+  timing: 'table.data',
+  groove: '.strips',
+  repeats: '.stats',
+  progression: '.prog-track .prog-chord',
+  velocity: '.vel-rows svg.velchart',
+  describe: 'p.line',
+  activity: '.act-ports',
+  markers: '.mk-track .mk-pin',
+};
+/** With data, the session also has a marker (markers come from the app, not the snapshot). */
+const envFor = (data: boolean, snap: Snapshot): CardEnv => ({
+  portName: (p) => p,
+  voiceName: (v) => v,
+  highlight: new Set(),
+  setHighlight: () => {},
+  live: false,
+  idle: 'Nothing playing yet.',
+  setLink: () => {},
+  markers: data ? [{ id: 1, bar: 3, beat: 1, t: 0, note: 'chorus', snapshot: snap }] : [],
+  viewing: null,
+  openMarker: () => {},
+});
 
 /** 8 bars in C major with bass, chords, kick and hats: enough for every card to show its answer. */
 function populated(): Snapshot {
@@ -517,7 +567,8 @@ describe('every card at its smallest and largest size, with and without data, in
             const frame = dash.el.querySelector<HTMLElement>(`#card-${mod.id}`)!;
             expect(frame.style.gridColumn).toBe(`1 / span ${w}`);
             expect(frame.style.gridRow).toBe(`1 / span ${mod[size].h}`);
-            expect(() => dash.update(data ? full : emptySnapshot(0, 'all'), env)).not.toThrow();
+            const snap = data ? full : emptySnapshot(0, 'all');
+            expect(() => dash.update(snap, envFor(data, snap))).not.toThrow();
             const label = `${mod.id} ${size} ${JSON.stringify(views)} ${data ? 'with data' : 'empty'}`;
             if (data) expect(frame.querySelector(MAIN[mod.id]), label).not.toBeNull();
             else expect(frame.querySelector(`${MAIN[mod.id]}, .waiting, .notes-main`), label).not.toBeNull();

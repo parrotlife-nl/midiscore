@@ -2,7 +2,7 @@
  * The Toolbox page: Files (left), Inspector and piano roll (centre), Operations and History (right).
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
-import { download, Scheduler } from '@miditools/core';
+import { download, readMidiFile, Scheduler, writeMidiFile } from '@miditools/core';
 import { h } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
@@ -10,8 +10,6 @@ import { findProblems } from '../inspect/problems';
 import { deviceFindings } from '../ops/device';
 import { fileLength, meterMap, pairNotes, trackName, type Note } from '../notes';
 import { OPERATIONS, getOp, runStep } from '../ops';
-import { readMidi } from '../smf/read';
-import { writeMidi } from '../smf/write';
 import type { NamedFile, OpGroup, OpResult, Operation, Options, Step } from '../types';
 import { devices, mappingTable, OutputPicker } from './device';
 import { optionForm } from './forms';
@@ -146,7 +144,7 @@ export class App {
       const name = f.name.replace(/\.midi?$/i, '');
       try {
         const data = new Uint8Array(await f.arrayBuffer());
-        const { file, skipped } = readMidi(data);
+        const { file, skipped } = readMidiFile(data);
         const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file) };
         this.files.push(o);
         // Files opened while batching join the batch; they don't pull the page back to the file view.
@@ -285,7 +283,7 @@ export class App {
     const edited = this.cur.history.steps.some((s) => !s.off);
     const list = all ? v.outputs : v.shown ? [v.shown] : [];
     // Never the opened file's own name once edited, so a download can't replace the original next to it.
-    for (const out of list) download(writeMidi(out.file), `${out.name}${edited ? '-edited' : ''}.mid`, 'audio/midi');
+    for (const out of list) download(writeMidiFile(out.file), `${out.name}${edited ? '-edited' : ''}.mid`, 'audio/midi');
     this.flash(`Exported ${list.length === 1 ? `${list[0].name}${edited ? '-edited' : ''}.mid` : `${list.length} files`}`);
   }
 

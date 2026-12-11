@@ -72,7 +72,7 @@ describe('applyEdits', () => {
   });
 
   test('a stuck note gets a note-off when it is given a length', () => {
-    const f: MidiFileModel = { format: 0, division: { ppq: 480 }, tracks: [{ events: [named('x'), ev(0, { type: 'noteOn', channel: 0, noteNumber: 60, velocity: 80 })], end: 1920 }] };
+    const f: MidiFileModel = { format: 0, division: { ppq: 480 }, tracks: [{ events: [named('x'), ev(0, { type: 'noteOn', channel: 0, noteNumber: 60, velocity: 80 })], end: 1920 }], chunks: [] };
     const n = pairNotes(f)[0];
     expect(n.off).toBeUndefined();
     const r = one([{ t: 'resize', n: n.on, end: 480 }], f);
