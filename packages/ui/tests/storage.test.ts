@@ -19,6 +19,7 @@ beforeEach(() => {
   document.body.innerHTML = '';
 });
 afterEach(() => stubStorage(undefined));
+const names = (root: ParentNode) => [...root.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-label')]);
 
 describe('storage view', () => {
   it('formats sizes in plain units', () => {
@@ -46,6 +47,20 @@ describe('storage view', () => {
     expect(button(el, 'Keep my data')).toBeTruthy();
   });
 
+  it('names the shelf row in a sentence, like the tool rows', async () => {
+    await storePut('shelf', 'index', '{}');
+    const el = document.body.appendChild(document.createElement('div'));
+    mountStorageView(el);
+    await settle();
+    expect(names(el.querySelector('[data-ns="shelf"]')!)).toEqual([['Delete…', 'Delete the files on the shared shelf…']]);
+    button(el, 'Delete…')!.click();
+    await settle();
+    expect(names(el.querySelector('.mt-storage-confirm')!)).toEqual([
+      ['Delete', 'Delete the files on the shared shelf now'],
+      ['Keep', 'Keep the files on the shared shelf'],
+    ]);
+  });
+
   it('asks before deleting, names what will be lost, and deletes only that tool', async () => {
     await storePut('timing', 'run:1', '{}');
     await storePut('score', 'current', '{}');
@@ -57,7 +72,12 @@ describe('storage view', () => {
     await settle();
     expect(await storeKeys('timing')).toEqual(['run:1']);
     expect(el.querySelector('.mt-storage-confirm')!.textContent).toContain('Your Timing runs');
-    button(el, 'Cancel')!.click();
+    // Each accessible name starts with the button's visible text (WCAG 2.5.3, label in name).
+    expect(names(el.querySelector('.mt-storage-confirm')!)).toEqual([
+      ['Delete', 'Delete your Timing runs now'],
+      ['Keep', 'Keep your Timing runs'],
+    ]);
+    button(el, 'Keep')!.click();
     await settle();
     expect(el.querySelector('.mt-storage-confirm')).toBeNull();
     expect(await storeKeys('timing')).toEqual(['run:1']);
