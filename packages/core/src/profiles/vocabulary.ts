@@ -49,7 +49,7 @@ export interface Vocabulary {
   swing: { match_tolerance_pct: number; presets: SwingPreset[] };
   voices: {
     alt_suffix: string;
-    drums: Record<string, { name: string; gm_note: number }>;
+    drums: Record<string, { name: string; gm_note: number; fallback?: string[] }>;
     melodic: Record<string, { name: string }>;
   };
 }
