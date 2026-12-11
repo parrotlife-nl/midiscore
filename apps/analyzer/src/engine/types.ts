@@ -95,7 +95,7 @@ export interface KeyGuess {
   mode: ModeName;
   /** The major/minor reading (for the "major-minor only" view). */
   majorMinor: 'major' | 'minor';
-  /** Display name with ♯/♭, e.g. `D dorian`. */
+  /** Display name with ♯/♭, e.g. `D Dorian`. */
   name: string;
   confidence: number;
   /** Pitch classes of the scale, tonic first. */
