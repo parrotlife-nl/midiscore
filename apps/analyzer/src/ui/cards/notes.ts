@@ -46,7 +46,7 @@ export const notesCard: CardModule = {
         chart.replaceChildren();
         side.replaceChildren();
         if (d.total === 0) {
-          chart.append(waiting(env.live ? 'Listening… notes appear here as they play.' : 'Nothing playing yet.'));
+          chart.append(waiting(env.live ? 'Listening… notes appear here as they play.' : env.idle));
           return;
         }
         const key = d.key;
