@@ -5,6 +5,9 @@
 import data from '../../../../profiles/vocabulary/vocabulary.json';
 import { validateFile } from './schema';
 
+/** A mode id of the bundled vocabulary (major, minor, harmonic_minor, dorian, …). */
+export type ModeId = keyof typeof data.modes;
+
 export interface VocabularyMode {
   name: string;
   intervals: number[];
@@ -17,6 +20,8 @@ export interface ChordSuffix {
   ascii: string;
   standard: string;
   jazz: string;
+  /** Other suffixes accepted when a symbol is typed or read. */
+  aliases?: string[];
 }
 
 export interface SwingPreset {
@@ -29,7 +34,7 @@ export interface Vocabulary {
   app: 'miditools';
   kind: 'vocabulary';
   schemaVersion: 1;
-  modes: Record<string, VocabularyMode>;
+  modes: Record<ModeId, VocabularyMode>;
   numerals: {
     degrees: string[];
     case: { upper: string; lower: string };
@@ -55,7 +60,13 @@ export function vocabulary(): Vocabulary {
   return (cached ??= validateVocabulary(data));
 }
 
-export const vocabularyMode = (id: string): VocabularyMode | undefined => vocabulary().modes[id];
+export const vocabularyMode = (id: string): VocabularyMode | undefined => vocabulary().modes[id as ModeId];
+
+/** The mode a MusicXML <mode> names: the first vocabulary mode that exports as it (minor, not harmonic_minor). */
+export function modeFromMusicXml(value: string): ModeId | null {
+  for (const [id, m] of Object.entries(vocabulary().modes)) if (m.musicxml === value) return id as ModeId;
+  return null;
+}
 
 /** Pitch classes of a mode on a tonic pitch class (0 = C). */
 export function modePitchClasses(id: string, tonicPc: number): number[] {

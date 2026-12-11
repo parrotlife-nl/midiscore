@@ -3,14 +3,12 @@
  * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
  * ports, settings, storage and files to them and draws the states.
  */
-import { download, measureTimestampResolution, safeName } from '@miditools/core';
+import { download, measureTimestampResolution, MidiHub, performanceClock, safeName, type MidiInputPort, type MidiOutputPort, type MidiStatus, type TimerClock } from '@miditools/core';
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import type { Progress, RunHandle } from './runners/api';
-import { AcceleratedClock, performanceClock } from './sim/clock';
+import { AcceleratedClock } from './sim/accelerated';
 import { createSimulatedRig, type SimulatedRig } from './sim/rig';
-import type { MidiInputPort, MidiOutputPort, TimerClock } from './sim/types';
-import { requestPorts } from './sim/webmidi';
 import { comparisonFile, csvColumns, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
 import type { RunSummary } from './store/index';
@@ -23,7 +21,6 @@ import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/
 import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES, type PortProblem, type StateMessage } from './ui/states';
 import { wiringDiagram } from './ui/wiring';
 
-type MidiStatus = 'idle' | 'requesting' | 'unsupported' | 'denied' | 'ready';
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
 type View = 'test' | 'runs' | 'compare';
 type PortKey = 'input' | 'output' | 'inputB';
@@ -81,12 +78,8 @@ export class App {
 
   private simClock: TimerClock;
   private rig: SimulatedRig;
-  private simInputs: MidiInputPort[];
-  private simOutputs: MidiOutputPort[];
-  hwInputs: MidiInputPort[] = [];
-  hwOutputs: MidiOutputPort[] = [];
-  midiStatus: MidiStatus = 'idle';
-  private midiError?: string;
+  /** Hardware ports (once MIDI access is granted) and the simulated rig, in one list. */
+  private hub = new MidiHub();
 
   /** Load-time timestamp resolution; the setup's self-test result replaces it. */
   floor?: Floor;
@@ -123,8 +116,22 @@ export class App {
     this.simClock = new AcceleratedClock(speed);
     const rig = createSimulatedRig(this.simClock);
     this.rig = rig;
-    this.simInputs = rig.inputs;
-    this.simOutputs = rig.outputs;
+    for (const p of [...rig.inputs, ...rig.outputs]) this.hub.add(p);
+    this.hub.onStatusChange(() => this.renderTop());
+    // Plugging and unplugging updates the port lists; a running test keeps its ports and reports what it sees.
+    this.hub.onStateChange(() => {
+      if (!this.running) this.render();
+    });
+  }
+
+  get midiStatus(): MidiStatus {
+    return this.hub.status;
+  }
+  get hwInputs(): MidiInputPort[] {
+    return this.hub.inputs().filter((p) => p.kind !== 'simulated');
+  }
+  get hwOutputs(): MidiOutputPort[] {
+    return this.hub.outputs().filter((p) => p.kind !== 'simulated');
   }
 
   async init(root: HTMLElement): Promise<void> {
@@ -170,13 +177,7 @@ export class App {
     });
 
     // Ask for Web MIDI without a prompt only when permission was already given; never wait for it.
-    if (!('requestMIDIAccess' in navigator)) this.midiStatus = 'unsupported';
-    else void navigator.permissions?.query({ name: 'midi' as PermissionName }).then(
-        (p) => {
-          if (p.state === 'granted') void this.useMidi();
-        },
-        () => undefined,
-      );
+    void this.hub.requestIfGranted().then(() => this.render());
     this.renderPanel();
   }
 
@@ -233,27 +234,15 @@ export class App {
   // ---------------------------------------------------------------- ports
 
   get inputs(): MidiInputPort[] {
-    return [...this.hwInputs, ...this.simInputs];
+    return this.hub.inputs();
   }
   get outputs(): MidiOutputPort[] {
-    return [...this.hwOutputs, ...this.simOutputs];
+    return this.hub.outputs();
   }
 
   /** Request Web MIDI (shows the browser's permission prompt the first time). */
   async useMidi(): Promise<void> {
-    this.midiStatus = 'requesting';
-    this.renderTop();
-    const r = await requestPorts();
-    this.midiStatus = r.status.state;
-    this.midiError = r.status.state === 'ready' ? undefined : r.status.error;
-    this.hwInputs = r.inputs;
-    this.hwOutputs = r.outputs;
-    // Plugging and unplugging updates the port lists; a running test keeps its ports and reports what it sees.
-    r.onStateChange(() => {
-      this.hwInputs = r.inputs;
-      this.hwOutputs = r.outputs;
-      if (!this.running) this.render();
-    });
+    await this.hub.request();
     this.render();
   }
 
@@ -844,7 +833,7 @@ export class App {
     if (hint) states.push(hint);
     if (this.problem) states.push(this.stateBox(PORT_STATES[this.problem], 'warn'));
     if (this.midiStatus === 'unsupported') states.push(this.stateBox(PORT_STATES.unsupported));
-    if (this.midiStatus === 'denied') states.push(this.stateBox({ ...PORT_STATES.denied, checks: [...PORT_STATES.denied.checks, ...(this.midiError ? [this.midiError] : [])] }));
+    if (this.midiStatus === 'denied') states.push(this.stateBox({ ...PORT_STATES.denied, checks: [...PORT_STATES.denied.checks, ...(this.hub.error ? [`MIDI access was refused: ${this.hub.error}`] : [])] }));
     if (this.midiStatus === 'ready' && this.hwInputs.length === 0 && this.hwOutputs.length === 0) states.push(this.stateBox(PORT_STATES['no-devices']));
 
     const planned = plannedDuration(this.test, s);

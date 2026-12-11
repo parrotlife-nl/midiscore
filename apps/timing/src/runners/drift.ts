@@ -5,10 +5,9 @@
 import { drift as driftStats, percentile } from '@miditools/core';
 import { floorFor } from '../analysis';
 import { analyzeDrift, pairBeats } from '../analysis/drift';
-import { Scheduler } from '../sim/scheduler';
 import type { DriftRaw, Length } from '../types';
 import type { Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, isNoteOn, LEAD_MS, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, isNoteOn, LEAD_MS, runScheduler, timedRun } from './common';
 
 const NOTHING_IN_MS = 2000;
 
@@ -39,7 +38,7 @@ export const driftRunner: Runner = (ctx) =>
         }),
       );
     }
-    const scheduler = mode === 'timing' && output ? new Scheduler({ clock }) : null;
+    const scheduler = mode === 'timing' && output ? runScheduler(clock) : null;
     const midiClock = scheduler && output ? scheduler.midiClock(output, { bpm }) : null;
     midiClock?.start(control.t0 + LEAD_MS);
     return {
@@ -66,9 +65,7 @@ export const driftRunner: Runner = (ctx) =>
       },
       cleanup() {
         for (const off of offs) off();
-        output?.clear();
-        midiClock?.stop(clock.now());
-        scheduler?.dispose();
+        endClock(scheduler, midiClock, clock.now());
       },
       finish(stoppedEarly) {
         const a = analyzeDrift(raw, { bpm, floorMs: floorFor('drift', ctx.floor), stoppedEarly });

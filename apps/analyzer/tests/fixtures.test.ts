@@ -20,17 +20,6 @@ const NOT_READINGS: Record<string, string> = {
 
 /** Known gaps: case → key → why the engine does not reach it (reported as it.todo, not loosened). */
 const GAPS: Record<string, Record<string, string>> = {
-  'a03-three-four': {
-    meter: 'no meter detection: the engine assumes 4/4',
-    bars: 'bars are counted in 4/4',
-    loop_bars: 'a one-bar 3/4 loop reads as 3 bars of 4/4',
-  },
-  'a04-seven-eight': {
-    meter: 'no meter detection: the engine assumes 4/4',
-    bars: 'bars are counted in 4/4',
-    loop_bars: 'a one-bar 7/8 loop does not line up with 4/4 bars',
-    meter_grouping: 'no meter detection',
-  },
   'a21-chords-over-loop': { drum_loop_bars: 'loop length is over all voices; no separate drum loop length' },
   'a17-tight-loose': {
     'voices/tr8s:snare/offset_ms':
@@ -38,7 +27,10 @@ const GAPS: Record<string, Record<string, string>> = {
   },
   's01-drum-loop': { loop_bars: 'two bars of material: a 2-bar loop needs at least 4 bars to show' },
   's02-bassline': { loop_bars: 'two bars of material: a 2-bar loop needs at least 4 bars to show' },
-  's04-melody-68': { meter: 'no meter detection: the engine assumes 4/4', bars: 'bars are counted in 4/4' },
+  's04-melody-68': {
+    meter:
+      'reads 3/4: the 3-quarter bar is found (so `bars` passes), but the notes fall on quarters 0, 0.75, 1.25, 2 and 2.5 of each bar with the accent only on 1, so nothing marks the dotted-quarter pulse of 6/8 (quarter 1.5 is always empty while quarter 2 is played)',
+  },
 };
 
 type Expect = Record<string, unknown>;
@@ -75,7 +67,11 @@ const barsOf = (s: Snapshot) => (s.position ? s.position.bar - 1 + (s.position.b
 /** One checker per key: returns mismatch messages. */
 const CHECKS: Record<string, (want: unknown, c: Ctx) => string[]> = {
   tempo_bpm: (w, c) => (near(w, c.snap.tempo.bpm) ? [] : [`tempo ${c.snap.tempo.bpm}`]),
-  meter: (w, c) => (`${c.snap.grid?.beatsPerBar}/4` === w ? [] : [`meter ${c.snap.grid?.beatsPerBar}/4`]),
+  meter: (w, c) => {
+    const m = c.snap.meter;
+    const got = m ? `${m.count}/${m.unit}` : null;
+    return got === w && m!.count === c.snap.grid?.beatsPerBar ? [] : [`meter ${got} (${m?.confidence}), ${c.snap.grid?.beatsPerBar} beats per bar`];
+  },
   bars: (w, c) => (Math.round(barsOf(c.snap) ?? -1) === w ? [] : [`bars ${barsOf(c.snap)}`]),
   loop_bars: (w, c) => (c.snap.repeats.loopBars === w ? [] : [`loop ${c.snap.repeats.loopBars}`]),
   chord_cycle_bars: (w, c) => (c.snap.repeats.chordCycleBars === w ? [] : [`chord cycle ${c.snap.repeats.chordCycleBars}`]),
@@ -193,7 +189,7 @@ const CHECKS: Record<string, (want: unknown, c: Ctx) => string[]> = {
     return out;
   },
   sections: (w, c) => sectionChecks(w as Record<string, unknown>[], c),
-  meter_grouping: () => ['no meter detection'],
+  meter_grouping: (w, c) => (JSON.stringify(c.snap.meter?.grouping) === JSON.stringify(w) ? [] : [`grouping ${JSON.stringify(c.snap.meter?.grouping)}`]),
   drum_loop_bars: () => ['no drum loop length'],
 };
 

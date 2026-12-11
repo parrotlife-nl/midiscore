@@ -94,6 +94,7 @@ export class App {
     play: h('button', { class: 'btn tbtn', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
     stop: h('button', { class: 'btn tbtn', title: 'Stop (Space)', 'aria-label': 'Stop', html: ICON.stop }),
     pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)', title: 'Position (bar:beat)' }, '–:–'),
+    meter: h('span', { class: 'lbl num', 'aria-label': 'Meter' }, ''),
     clock: h('span', { class: 'clock', title: 'MIDI clock status' }),
     clockPick: h('select', { 'aria-label': 'Clock source', title: 'Several inputs send MIDI clock: pick the one that drives timing' }) as HTMLSelectElement,
     inputs: h('details', { class: 'inputs' }) as HTMLDetailsElement,
@@ -182,6 +183,7 @@ export class App {
     this.el.bar.append(
       h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' }, b.rec, b.play, b.stop),
       b.pos,
+      b.meter,
       h('span', { class: 'sep' }),
       h('div', { class: 'tgroup' }, b.inputs, b.chips),
       h('span', { class: 'sep' }),
@@ -208,6 +210,9 @@ export class App {
     b.play.classList.toggle('on', this.transport === 'playing');
     b.stop.disabled = !running;
     b.pos.textContent = s.position ? `${s.position.bar}:${s.position.beat}` : '–:–';
+    const m = s.meter;
+    b.meter.textContent = m ? `${m.count}/${m.unit}` : '';
+    b.meter.title = m ? `Meter from the notes${m.grouping ? `, grouped ${m.grouping.join('+')}` : ''}; confidence ${Math.round(m.confidence * 100)} %` : 'Meter';
 
     // Inputs: the list is rebuilt only when it changes, so a focused checkbox keeps focus.
     const ports = this.inputs.ports();

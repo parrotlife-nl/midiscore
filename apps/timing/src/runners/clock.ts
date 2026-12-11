@@ -5,10 +5,9 @@
 import { clockJitter, jitter } from '@miditools/core';
 import { analyzeClock, classifyPulses } from '../analysis/clock';
 import { floorFor } from '../analysis';
-import { Scheduler } from '../sim/scheduler';
 import type { ClockRaw, Length } from '../types';
 import type { Progress, RunContext, Runner, RunState } from './api';
-import { byLength, decimate, fmtMs, LEAD_MS, timedRun } from './common';
+import { byLength, decimate, endClock, fmtMs, LEAD_MS, runScheduler, timedRun } from './common';
 
 /** No pulse this long after the start: show 'no-clock' (or 'loopback-not-connected' for own clock). */
 const NO_CLOCK_MS = 2000;
@@ -90,16 +89,14 @@ export const clockStabilityRunner: Runner = (ctx) =>
 export function ownClockSession(ctx: RunContext, startAt: number) {
   const raw: ClockRaw = { kind: 'clock', pulses: [], transport: [] };
   const off = ctx.input?.addListener((m) => collect(raw, m.data, m.timeStamp));
-  const scheduler = ctx.output ? new Scheduler({ clock: ctx.clock }) : null;
+  const scheduler = ctx.output ? runScheduler(ctx.clock) : null;
   const midiClock = scheduler && ctx.output ? scheduler.midiClock(ctx.output, { bpm: ctx.settings.bpm ?? 120 }) : null;
   midiClock?.start(startAt);
   return {
     raw,
     stop() {
       off?.();
-      ctx.output?.clear();
-      midiClock?.stop(ctx.clock.now());
-      scheduler?.dispose();
+      endClock(scheduler, midiClock, ctx.clock.now());
     },
   };
 }

@@ -122,4 +122,13 @@ describe('MusicXML round trip (§7.1)', () => {
     expect(xml).toContain('<harmony');
     expect(xml).toContain('<sign>percussion</sign>');
   });
+  test('modes are written as the vocabulary\'s MusicXML mode and read back by it', () => {
+    const score = run(file(F.bassline())).score;
+    score.measures[0].key = { fifths: 0, mode: 'harmonic_minor' };
+    expect(exportMusicXml(score)).toContain('<mode>minor</mode>');
+    score.measures[0].key = { fifths: 0, mode: 'dorian' };
+    const xml = exportMusicXml(score);
+    expect(xml).toContain('<mode>dorian</mode>');
+    expect(importMusicXml(xml).measures[0].key).toEqual({ fifths: 0, mode: 'dorian' });
+  });
 });

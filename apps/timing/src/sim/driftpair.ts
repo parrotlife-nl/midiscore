@@ -5,10 +5,10 @@
  * - 'device-a': A runs on its internal clock and sends it to B, which follows;
  * - 'free-run': both run on their internal clocks, each with its own tempo error.
  * A plays on channel 1, B on channel 2; each on its own input port, and both merged on a third (a MIDI merge).
+ * Local, built on core's simulated ports: core's follower and free runner have no merged port, no mode switch
+ * between runs, and no device that is clock master to another.
  */
-import { performanceClock } from './clock';
-import { simulatedId, SimulatedInput, SimulatedOutput, type SimulatedPortOptions } from './port';
-import { sampler, seededRandom, type Distribution } from './random';
+import { performanceClock, sampler, seededRandom, simulatedId, SimulatedInput, SimulatedOutput, type Distribution, type SimulatedPortOptions } from '@miditools/core';
 
 export type DriftMode = 'timing' | 'device-a' | 'free-run';
 
@@ -78,7 +78,7 @@ export function createDriftPair(options: DriftPairOptions = {}): DriftPair {
     if (--listening === 0) gen++;
   };
   const mk = (suffix: string, label: string) =>
-    new WatchedInput({ id: `${base}-${suffix}`, name: `${name} ${label}`, clock }, onActive, onIdle);
+    new WatchedInput({ ...options, id: `${base}-${suffix}`, name: `${name} ${label}`, clock }, onActive, onIdle);
   const inputA = mk('a', 'A');
   const inputB = mk('b', 'B');
   const merged = mk('ab', 'A+B (merged)');
@@ -123,7 +123,7 @@ export function createDriftPair(options: DriftPairOptions = {}): DriftPair {
 
   let running = false;
   let pulse = 0;
-  const output = new SimulatedOutput({ id: `${base}-out`, name: `${name} (clock in)`, clock }, (data, t) => {
+  const output = new SimulatedOutput({ ...options, id: `${base}-out`, name: `${name} (clock in)`, clock }, (data, t) => {
     if (pair.mode !== 'timing') return;
     switch (data[0]) {
       case 0xfa:
