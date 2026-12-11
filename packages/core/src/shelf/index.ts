@@ -7,7 +7,7 @@
  * drop the entry before the file, so an interruption can leave an unlisted file record but never a listed entry
  * without its bytes.
  */
-import { storeDelete, storeGet, storePut } from '../storage/store';
+import { storeDelete, storeGet, storeKeys, storePut } from '../storage/store';
 import { schemaProblems } from '../profiles/schema';
 
 export const SHELF_SCHEMA_VERSION = 1;
@@ -96,10 +96,15 @@ async function readIndex(): Promise<ShelfIndex> {
 
 const writeIndex = (index: ShelfIndex) => storePut('shelf', INDEX, JSON.stringify(index));
 
-// Index updates are read-modify-write; chaining them keeps two calls in one tab from overwriting each other.
+// Index updates are read-modify-write. Chaining them keeps two calls in one tab from overwriting each other; a Web
+// Lock around each does the same across tabs, which share the database. Where the browser has no Web Locks only the
+// in-tab chain applies.
+const LOCK = 'miditools-shelf-index';
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(op: () => Promise<T>): Promise<T> {
-  const next = queue.then(op, op);
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  const locked = locks ? () => locks.request(LOCK, op) as Promise<T> : op;
+  const next = queue.then(locked, locked);
   queue = next.catch(() => undefined);
   return next;
 }
@@ -164,9 +169,21 @@ export async function shelfPut(input: ShelfPut): Promise<ShelfEntry> {
 
 /** Every entry, newest first; file bytes are not loaded. */
 export async function shelfList(): Promise<ShelfEntry[]> {
-  const { entries } = await readIndex();
+  const { entries } = await serial(sweep);
   // The index is in the order files were put on; reversing first keeps that order for equal times.
   return entries.slice().reverse().sort((a, b) => (a.added < b.added ? 1 : a.added > b.added ? -1 : 0));
+}
+
+/**
+ * Deletes file records the index does not list: a put interrupted between writing the file and the index, or a
+ * remove between dropping the entry and the file. Runs under the index lock, so a put in progress (file written,
+ * entry not yet) is never swept.
+ */
+async function sweep(): Promise<ShelfIndex> {
+  const index = await readIndex();
+  const listed = new Set(index.entries.map((e) => fileKey(e.id)));
+  for (const key of await storeKeys('shelf')) if (key.startsWith('file:') && !listed.has(key)) await storeDelete('shelf', key);
+  return index;
 }
 
 /** An entry with its file bytes; null when it is not on the shelf. */
@@ -175,9 +192,20 @@ export async function shelfOpen(id: string): Promise<{ entry: ShelfEntry; data: 
   if (!entry) return null;
   const text = await storeGet('shelf', fileKey(id));
   if (text === undefined) return null;
-  const file = JSON.parse(text) as ShelfFile;
-  if (file.schemaVersion !== SHELF_SCHEMA_VERSION) throw versionError(`file "${entry.name}"`, file.schemaVersion);
-  return { entry, data: fromBase64(file.data) };
+  const damaged = () => new ShelfError(`The shelf's copy of "${entry.name}" is damaged and cannot be opened. Remove it from the shelf and put the file on again.`);
+  let file: ShelfFile;
+  try {
+    file = JSON.parse(text) as ShelfFile;
+  } catch {
+    throw damaged();
+  }
+  if (file?.schemaVersion !== SHELF_SCHEMA_VERSION) throw versionError(`file "${entry.name}"`, file?.schemaVersion);
+  if (typeof file.data !== 'string') throw damaged();
+  try {
+    return { entry, data: fromBase64(file.data) };
+  } catch {
+    throw damaged();
+  }
 }
 
 /** Take a file off the shelf; an id that is not there is not an error. */
