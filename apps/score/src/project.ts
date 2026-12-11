@@ -16,12 +16,11 @@ export function makeProject(raw: RawRecording | null, channels: ChannelSettings[
   return { format: 'midiscore-project', schemaVersion: SCHEMA_VERSION, savedAt: new Date().toISOString(), raw, channels, settings, score };
 }
 
-/** Load and migrate a project. */
+/** Load a project. */
 export function parseProject(json: string): Project {
   const p = JSON.parse(json) as Project;
   if (p.format !== 'midiscore-project') throw new Error('This is not a Midiscore project file.');
   if (p.schemaVersion > SCHEMA_VERSION) throw new Error('This project was saved by a newer version of Midiscore.');
-  // migrations go here (schemaVersion 1 is the first)
   p.settings = { ...defaultSettings(), ...p.settings };
   return p;
 }
