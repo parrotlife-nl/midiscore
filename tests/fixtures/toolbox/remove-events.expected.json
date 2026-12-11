@@ -1,0 +1,21 @@
+{
+  "case": "remove-events",
+  "description": "Remove controllers, pitch bend and SysEx; notes, program changes, names and tempo stay.",
+  "source": "generated",
+  "expect": {
+    "op": "removeEvents",
+    "options": {
+      "mode": "remove",
+      "types": [
+        "cc",
+        "pitchBend",
+        "sysex"
+      ]
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}

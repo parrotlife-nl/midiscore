@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connect, Plugin } from 'vite';
@@ -6,17 +6,20 @@ import { defineConfig } from 'vitest/config';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
+const dirs = (p: string) =>
+  existsSync(here(p)) ? readdirSync(here(p), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
+
 /**
  * Pages live in their own folders (site/, apps/<tool>/) but are served at the URLs of Core spec §2. Source HTML
  * path → public path; the build moves the emitted HTML there and the dev server rewrites requests to the source.
+ * Found by convention, so a new tool only adds apps/<tool>/index.html and never edits this file:
+ * site/<page>.html → /<page>.html, apps/<tool>/index.html → /<tool>/, spike/[<variant>/]index.html as is.
  */
-const PAGES: Record<string, string> = {
-  'site/index.html': 'index.html',
-  'site/404.html': '404.html',
-  'apps/score/index.html': 'score/index.html',
-  'spike/index.html': 'spike/index.html',
-  'spike/isolated/index.html': 'spike/isolated/index.html',
-};
+const PAGES: Record<string, string> = Object.fromEntries([
+  ...readdirSync(here('./site')).filter((f) => f.endsWith('.html')).map((f) => [`site/${f}`, f]),
+  ...dirs('./apps').filter((t) => existsSync(here(`./apps/${t}/index.html`))).map((t) => [`apps/${t}/index.html`, `${t}/index.html`]),
+  ...['spike', ...dirs('./spike').map((v) => `spike/${v}`)].filter((d) => existsSync(here(`./${d}/index.html`))).map((d) => [`${d}/index.html`, `${d}/index.html`]),
+]);
 /** Entry (and chunk) name per page: the public folder, 'site' for the root. */
 const entryName = (url: string) => url.replace(/\/?index\.html$|\.html$/, '').replace(/\//g, '-') || 'site';
 const moved = Object.entries(PAGES).filter(([src, url]) => src !== url);
@@ -86,7 +89,7 @@ export default defineConfig({
   base: '/',
   appType: 'mpa',
   plugins: [pages, spikeIsolation],
-  resolve: { alias: [alias('core'), alias('notation'), alias('ui')] },
+  resolve: { alias: dirs('./packages').map(alias) },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,

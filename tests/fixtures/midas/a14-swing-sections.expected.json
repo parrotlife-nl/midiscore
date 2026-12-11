@@ -74,9 +74,9 @@
       "tr8s:snare": 0
     },
     "accents": {
-      "tr8s:kick": 96,
+      "tr8s:kick": 0,
       "tr8s:hihat_closed": 96,
-      "tr8s:snare": 48
+      "tr8s:snare": 0
     },
     "swing_grid": {
       "tr8s:hihat_closed": "16th"

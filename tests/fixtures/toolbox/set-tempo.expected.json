@@ -1,0 +1,16 @@
+{
+  "case": "set-tempo",
+  "description": "Replace a tempo change with one tempo; notes keep their ticks.",
+  "source": "generated",
+  "expect": {
+    "op": "setTempo",
+    "options": {
+      "bpm": 120
+    },
+    "notes_total": 3,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}
