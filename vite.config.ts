@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 import type { Connect, Plugin } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
+import { isolationHeaders } from './scripts/isolation';
 
 /** Topic worktrees live in .worktrees/ inside the repository: whole checkouts no tool may scan or watch. */
 export const WORKTREES = '**/.worktrees/**';
@@ -68,12 +69,8 @@ const pages: Plugin = {
 };
 
 // Production gets these headers from public/_headers; this mirrors them for dev and preview.
-const PLAIN_SPIKE = new Set(['/spike', '/spike/', '/spike/index.html']);
 const isolate: Connect.NextHandleFunction = (req, res, next) => {
-  if (!PLAIN_SPIKE.has((req.url ?? '').split('?')[0])) {
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-  }
+  for (const [name, value] of Object.entries(isolationHeaders(req.url ?? '/'))) res.setHeader(name, value);
   next();
 };
 

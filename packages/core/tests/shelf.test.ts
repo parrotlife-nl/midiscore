@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { onShelfChange, schemaProblems, ShelfError, shelfList, shelfOpen, shelfPut, shelfRemove, shelfRename, storeGet, storePut, type ShelfChange } from '@miditools/core';
+import { onShelfChange, schemaProblems, ShelfError, shelfList, shelfOpen, shelfPut, shelfRemove, shelfRename, storeGet, storeKeys, storePut, type ShelfChange } from '@miditools/core';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 
 /** A type 1 Standard MIDI File with `tracks` empty tracks, plus `extra` trailing bytes so files differ. */
@@ -114,5 +114,58 @@ describe('shared shelf', () => {
     await shelfPut({ name: 'c', source: 'score', data: smf() });
     expect(here).toHaveLength(4);
     other.close();
+  });
+});
+
+describe('shelf safety', () => {
+  it('a damaged file record is refused with a message, not a crash', async () => {
+    const e = await shelfPut({ name: 'Broken', source: 'score', data: smf() });
+    await storePut('shelf', `file:${e.id}`, '{not json');
+    await expect(shelfOpen(e.id)).rejects.toThrow(ShelfError);
+    await expect(shelfOpen(e.id)).rejects.toThrow(/copy of "Broken" is damaged/);
+    await storePut('shelf', `file:${e.id}`, JSON.stringify({ schemaVersion: 1, id: e.id, data: 42 }));
+    await expect(shelfOpen(e.id)).rejects.toThrow(/damaged/);
+  });
+
+  it('listing sweeps file records the index does not list', async () => {
+    const keep = await shelfPut({ name: 'Kept', source: 'toolbox', data: smf() });
+    await storePut('shelf', 'file:orphan', JSON.stringify({ schemaVersion: 1, id: 'orphan', data: '' }));
+    expect(await shelfList()).toHaveLength(1);
+    expect(await storeKeys('shelf')).toEqual(expect.arrayContaining(['index', `file:${keep.id}`]));
+    expect(await storeKeys('shelf')).not.toContain('file:orphan');
+  });
+
+  it('every index write runs under one Web Lock, so tabs take turns', async () => {
+    const held: string[] = [];
+    let inside = 0;
+    let most = 0;
+    const locks = {
+      request: async (name: string, fn: () => Promise<unknown>) => {
+        held.push(name);
+        most = Math.max(most, ++inside);
+        try {
+          return await fn();
+        } finally {
+          inside--;
+        }
+      },
+    };
+    const saved = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks');
+    Object.defineProperty(globalThis.navigator, 'locks', { value: locks, configurable: true });
+    try {
+      const [a, b] = await Promise.all([
+        shelfPut({ name: 'A', source: 'toolbox', data: smf() }),
+        shelfPut({ name: 'B', source: 'score', data: smf() }),
+      ]);
+      await shelfRename(a.id, 'A2');
+      await shelfRemove(b.id);
+      expect((await shelfList()).map((e) => e.name)).toEqual(['A2']);
+      expect(new Set(held)).toEqual(new Set(['miditools-shelf-index']));
+      expect(held.length).toBeGreaterThanOrEqual(5);
+      expect(most).toBe(1);
+    } finally {
+      if (saved) Object.defineProperty(globalThis.navigator, 'locks', saved);
+      else delete (globalThis.navigator as { locks?: unknown }).locks;
+    }
   });
 });
