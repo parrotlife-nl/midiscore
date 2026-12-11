@@ -8,7 +8,7 @@
  * every call and smoothed, because each reading jitters by a few ms with the audio callback while the two clocks
  * drift apart only by parts per million; a jump past RESYNC_MS (a resume, a device change) is taken at once.
  */
-export type AudioTimeSource = Pick<AudioContext, 'currentTime' | 'state' | 'getOutputTimestamp'>;
+export type AudioTimeSource = Pick<AudioContext, 'currentTime' | 'state'> & Partial<Pick<AudioContext, 'getOutputTimestamp'>>;
 
 /** A reading this far from the running offset replaces it instead of being averaged in, ms. */
 const RESYNC_MS = 20;
@@ -26,8 +26,9 @@ export class AudioClock {
 
   /** The context time (s) at which a sound is heard at performance.now() time `t` (ms). */
   toAudio(t: number): number {
-    const ts = this.ctx.getOutputTimestamp();
-    if (this.ctx.state !== 'running' || !ts.performanceTime || ts.contextTime === undefined) {
+    // Safari has no getOutputTimestamp(); there currentTime is the best there is, a buffer's length early.
+    const ts = typeof this.ctx.getOutputTimestamp === 'function' ? this.ctx.getOutputTimestamp() : null;
+    if (!ts || this.ctx.state !== 'running' || !ts.performanceTime || ts.contextTime === undefined) {
       // A suspended context has no output to time against (and a stale pair); start from currentTime instead.
       this.offset = null;
       return this.ctx.currentTime + (t - this.now()) / 1000;

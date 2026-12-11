@@ -237,6 +237,11 @@ describe('AudioClock', () => {
     expect(c.toAudio(6000)).toBeCloseTo(21, 9);
   });
 
+  test('without getOutputTimestamp (Safari) it schedules from currentTime', () => {
+    const c = new AudioClock({ state: 'running', currentTime: 7 }, () => 2000);
+    expect(c.toAudio(2100)).toBeCloseTo(7.1, 9);
+  });
+
   test('a suspended context schedules from currentTime', () => {
     const c = new AudioClock(ctx('suspended', 0, 0, 3), () => 1000);
     expect(c.toAudio(1050)).toBeCloseTo(3.05, 9);
