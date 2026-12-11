@@ -42,6 +42,8 @@ export type Distribution =
   | { kind: 'fixed'; value: number }
   | { kind: 'normal'; mean: number; sd: number }
   | { kind: 'uniform'; min: number; max: number }
+  /** exp of a normal(mu, sigma): never negative, with the long right tail of real latencies. */
+  | { kind: 'lognormal'; mu: number; sigma: number }
   /** The values in turn, repeating from the start when they run out. */
   | { kind: 'list'; values: number[] }
   /** One of the parts, picked by weight: a heavy tail is a narrow normal plus a rare wide one. */
@@ -57,6 +59,8 @@ export function sampler(dist: Distribution, rng: Random): () => number {
       return () => rng.normal(dist.mean, dist.sd);
     case 'uniform':
       return () => dist.min + (dist.max - dist.min) * rng.next();
+    case 'lognormal':
+      return () => Math.exp(rng.normal(dist.mu, dist.sigma));
     case 'list': {
       if (!dist.values.length) throw new RangeError('list distribution needs at least one value');
       let i = 0;

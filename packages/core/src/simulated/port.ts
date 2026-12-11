@@ -138,7 +138,8 @@ export class SimulatedInput implements MidiInputPort {
 
 /**
  * A simulated output. A message sent with a future timestamp waits, like in a driver's queue, until its time (and
- * `clear()` drops it); then the device behind the port receives it, with that time.
+ * `clear()` drops it); then the device behind the port receives it, with that time. One time-ordered queue with
+ * one timer, as in SimulatedInput: a timer per message would deliver out of order whenever timers fire late.
  */
 export class SimulatedOutput implements MidiOutputPort {
   readonly kind = 'simulated' as const;
@@ -149,7 +150,8 @@ export class SimulatedOutput implements MidiOutputPort {
   readonly name: string;
   readonly clock: TimerClock;
   sysex: boolean;
-  private pending = new Set<() => void>();
+  private queue = new TimeQueue<Uint8Array>();
+  private timer: { t: number; cancel: () => void } | null = null;
 
   constructor(
     options: SimulatedPortOptions & { id: string; name: string },
@@ -165,20 +167,41 @@ export class SimulatedOutput implements MidiOutputPort {
     refuseSysex(data, this.sysex, this.name);
     const bytes = Uint8Array.from(data);
     const now = this.clock.now();
-    if (timestamp === undefined || timestamp <= now) {
+    if (timestamp === undefined) {
+      this.flush();
       this.receive(bytes, now);
       return;
     }
-    const cancel = this.clock.at(timestamp, () => {
-      this.pending.delete(cancel);
-      this.receive(bytes, timestamp);
-    });
-    this.pending.add(cancel);
+    // A past timestamp goes out at once but keeps its time, so accelerated simulated runs stay deterministic
+    // however late the sender is; what is queued for earlier goes first.
+    this.queue.push(timestamp, bytes);
+    if (timestamp <= now) this.flush();
+    else this.arm();
   }
 
   clear() {
-    for (const cancel of this.pending) cancel();
-    this.pending.clear();
+    this.queue.clear();
+    this.arm();
     return true;
+  }
+
+  private arm() {
+    const t = this.queue.peekTime();
+    if (this.timer && this.timer.t === t) return;
+    this.timer?.cancel();
+    this.timer = null;
+    if (t === Infinity) return;
+    this.timer = { t, cancel: this.clock.at(t, () => this.flush()) };
+  }
+
+  private flush() {
+    this.timer?.cancel();
+    this.timer = null;
+    const now = this.clock.now();
+    while (this.queue.peekTime() <= now) {
+      const { t, item } = this.queue.pop()!;
+      this.receive(item, t);
+    }
+    this.arm();
   }
 }
