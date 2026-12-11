@@ -3,7 +3,7 @@
  * MIDI comes in through `Inputs`, goes to the worker in batches, and comes back as snapshots (≤10×/s) that drive the
  * cards; the roll keeps its own note list from the raw events and redraws on animation frames.
  */
-import { measureTimestampResolution } from '@miditools/core';
+import { clearNamespace, measureTimestampResolution } from '@miditools/core';
 import { h, ICON } from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
 import { DEMO, Inputs } from '../midi/inputs';
@@ -11,9 +11,11 @@ import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard } from './dashboard';
 import { Library } from './library';
+import { defaultLayout } from './layout';
+import { Settings } from './settings';
 import { sameLink, type Link } from './link';
 import { markerLabel, Markers, NOTE_MAX, type Marker } from './markers';
-import { persistDashboard } from './store';
+import { persistDashboard, type DashboardSaver } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
 import { hasNotes, idleText, noNotesNotice } from './states';
 
@@ -52,7 +54,9 @@ export class App {
   options: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null };
   floorMs = 0.1;
   dashboard = new Dashboard();
+  private saver: DashboardSaver | null = null;
   library = new Library(this.dashboard);
+  settings = new Settings(() => this.storageCleared());
   /** Why the stored dashboard was not loaded (another storage version, unreadable, no storage). */
   private layoutNotice: string | null = null;
   markers = new Markers();
@@ -166,7 +170,10 @@ export class App {
   private async restoreDashboard() {
     let warned = false;
     // `data-dashboard-saved` says whether every change is written (tests reload only once it is).
-    const mark = (busy: boolean) => (document.documentElement.dataset.dashboardSaved = busy ? 'no' : 'yes');
+    const mark = (busy: boolean) => {
+      document.documentElement.dataset.dashboardSaved = busy ? 'no' : 'yes';
+      if (!busy) this.settings.saved();
+    };
     const { notice, saver } = await persistDashboard(
       this.dashboard,
       undefined,
@@ -178,12 +185,29 @@ export class App {
       mark,
     );
     if (!document.documentElement.dataset.dashboardSaved) mark(false);
+    this.saver = saver;
     window.addEventListener('pagehide', () => saver.flushNow());
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') saver.flushNow();
     });
     this.layoutNotice = notice ?? null;
     this.renderBar();
+  }
+
+  /**
+   * The Analyzer's stored data was deleted: show the default layout and no saved layouts, as the next load would.
+   * Without this the next change would write the old saved layouts back. Restore does not save, so storage stays empty.
+   */
+  private async storageCleared() {
+    this.dashboard.restore({ layout: defaultLayout(), saved: [] });
+    this.layoutNotice = null;
+    this.renderBar();
+    if (!this.saver) return;
+    // A queued dashboard write may have started after the delete and would bring the old layouts back: drop what is
+    // still queued, let the write in flight finish, then delete once more so storage ends up empty.
+    await this.saver.discard();
+    await clearNamespace('analyzer');
+    this.settings.saved();
   }
 
   /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
@@ -238,6 +262,7 @@ export class App {
       b.note,
       h('span', { class: 'spacer' }),
       b.floor,
+      this.settings.wrap(),
     );
   }
 
