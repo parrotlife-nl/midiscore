@@ -1,5 +1,5 @@
-// The few Node APIs the tests use. @types/node is not installed because it would put Node globals in scope for src/,
-// which runs in the browser; module declarations add nothing global.
+// The few Node APIs the tests use. The root project keeps @types/node out (only e2e/ uses it) because it would put
+// Node globals in scope for src/, which runs in the browser; module declarations add nothing global.
 declare module 'node:fs' {
   export function readFileSync(path: string): Uint8Array;
   export function readFileSync(path: string, encoding: 'utf8'): string;
