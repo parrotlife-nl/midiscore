@@ -1,46 +1,79 @@
-/** Project file (JSON) and IndexedDB auto-save (proposal §5.7). */
-import { storeGet, storePut, type RawRecording } from '@miditools/core';
-import { SCHEMA_VERSION, defaultSettings, type ChannelSettings, type ScoreModel, type TranscriptionSettings } from '@miditools/notation';
+/**
+ * Score's project file `.mtproj` (Core spec §5.2, Score proposal §5.7) and its auto-save in Score's namespace of the
+ * shared storage. A file of another kind or schema version is refused with a message; nothing is upgraded.
+ */
+import { schemaProblems, storeGet, storePut, type RawRecording } from '@miditools/core';
+import { SCHEMA_VERSION, type ChannelSettings, type ScoreModel, type TranscriptionSettings } from '@miditools/notation';
+
+export const PROJECT_KIND = 'score-project';
+export const PROJECT_SCHEMA_VERSION = 1;
+export const PROJECT_EXTENSION = '.mtproj';
 
 export interface Project {
-  format: 'midiscore-project';
+  app: 'miditools';
+  kind: typeof PROJECT_KIND;
   schemaVersion: number;
-  savedAt: string;
+  created: string;
   raw: RawRecording | null;
   channels: ChannelSettings[];
   settings: TranscriptionSettings;
+  /** The part order was set by hand, so a new transcription keeps it. */
+  userOrdered: boolean;
   score: ScoreModel | null;
 }
 
-export function makeProject(raw: RawRecording | null, channels: ChannelSettings[], settings: TranscriptionSettings, score: ScoreModel | null): Project {
-  return { format: 'midiscore-project', schemaVersion: SCHEMA_VERSION, savedAt: new Date().toISOString(), raw, channels, settings, score };
+export function makeProject(
+  raw: RawRecording | null,
+  channels: ChannelSettings[],
+  settings: TranscriptionSettings,
+  userOrdered: boolean,
+  score: ScoreModel | null,
+): Project {
+  return { app: 'miditools', kind: PROJECT_KIND, schemaVersion: PROJECT_SCHEMA_VERSION, created: new Date().toISOString(), raw, channels, settings, userOrdered, score };
 }
 
-/** Load a project. */
+/** Reads a project file; throws an Error whose message says why it is refused. */
 export function parseProject(json: string): Project {
-  const p = JSON.parse(json) as Project;
-  if (p.format !== 'midiscore-project') throw new Error('This is not a Midiscore project file.');
-  if (p.schemaVersion > SCHEMA_VERSION) throw new Error('This project was saved by a newer version of Midiscore.');
-  p.settings = { ...defaultSettings(), ...p.settings };
-  return p;
+  let p: unknown;
+  try {
+    p = JSON.parse(json);
+  } catch {
+    throw new Error('This is not a Score project: the file is not JSON.');
+  }
+  const e = (p && typeof p === 'object' ? p : {}) as Partial<Project>;
+  if (e.app !== 'miditools' || typeof e.kind !== 'string') throw new Error('This is not a Miditools file.');
+  if (e.kind !== PROJECT_KIND) throw new Error(`This is a ${e.kind} file, not a Score project.`);
+  if (e.schemaVersion !== PROJECT_SCHEMA_VERSION) {
+    throw new Error(`This project uses schema version ${String(e.schemaVersion)}; this version of Score reads version ${PROJECT_SCHEMA_VERSION} only.`);
+  }
+  const problems = schemaProblems(p, 'mtproj.schema.json');
+  if (problems.length) throw new Error(`This project file is damaged: ${problems.slice(0, 3).join('; ')}`);
+  if (e.score && e.score.schemaVersion !== SCHEMA_VERSION) {
+    throw new Error(`The score in this project uses model version ${String(e.score.schemaVersion)}; this version of Score reads version ${SCHEMA_VERSION} only.`);
+  }
+  return p as Project;
 }
-
-const DB = 'midiscore';
-const STORE = 'autosave';
 
 export async function autosave(p: Project): Promise<void> {
   try {
-    await storePut(DB, STORE, 'current', JSON.stringify(p));
+    await storePut('score', 'current', JSON.stringify(p));
   } catch {
     /* storage unavailable (private mode): ignore */
   }
 }
 
-export async function loadAutosave(): Promise<Project | null> {
+/** The auto-saved project; null when there is none, storage is unavailable, or it is refused (with the reason). */
+export async function loadAutosave(): Promise<{ project: Project | null; notice?: string }> {
+  let json: string | undefined;
   try {
-    const json = await storeGet(DB, STORE, 'current');
-    return json ? parseProject(json) : null;
+    json = await storeGet('score', 'current');
   } catch {
-    return null;
+    return { project: null };
+  }
+  if (!json) return { project: null };
+  try {
+    return { project: parseProject(json) };
+  } catch (e) {
+    return { project: null, notice: `Your last session was not restored. ${(e as Error).message}` };
   }
 }
