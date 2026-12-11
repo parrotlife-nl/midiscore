@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "device-profile.schema.json",
+  "title": "Miditools resolved device profile",
+  "description": "The merged view every tool reads (Profiles proposal §4): MIDI Guide rows (controls, triggers) with the extension and overrides applied, voices resolved to notes and controls. Published at /data/profiles/<version>/<id>.json.",
+  "type": "object",
+  "required": ["app", "kind", "schemaVersion", "id", "manufacturer", "model", "identity", "controls", "triggers", "voices", "sources", "notes", "base"],
+  "additionalProperties": false,
+  "properties": {
+    "app": { "const": "miditools" },
+    "kind": { "const": "device-profile" },
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "device-extension.schema.json#/$defs/id" },
+    "manufacturer": { "type": "string", "minLength": 1 },
+    "model": { "type": "string", "minLength": 1 },
+    "identity": { "$ref": "device-extension.schema.json#/$defs/identity" },
+    "controls": { "type": "array", "items": { "$ref": "device-extension.schema.json#/$defs/control" } },
+    "triggers": { "type": "array", "items": { "$ref": "device-extension.schema.json#/$defs/trigger" } },
+    "programs": {
+      "type": "array",
+      "description": "Program names, where known (General MIDI's 128).",
+      "items": {
+        "type": "object",
+        "required": ["program", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "program": { "type": "integer", "minimum": 0, "maximum": 127, "description": "0-based Program Change value." },
+          "name": { "type": "string", "minLength": 1 },
+          "family": { "type": "string" }
+        }
+      }
+    },
+    "voices": {
+      "type": "object",
+      "propertyNames": { "$ref": "device-extension.schema.json#/$defs/voiceId" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "note", "controls"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "note": { "anyOf": [{ "$ref": "device-extension.schema.json#/$defs/note" }, { "type": "null" }], "description": "The note this voice plays; null for a melodic voice." },
+          "channel": { "type": "integer", "minimum": 1, "maximum": 16, "description": "MIDI Guide's channel for the trigger row, where it gives one (a default; the setup's device assignment decides)." },
+          "controls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "cc": { "$ref": "device-extension.schema.json#/$defs/byte" },
+                "nrpn": { "type": "array", "items": { "$ref": "device-extension.schema.json#/$defs/byte" }, "minItems": 2, "maxItems": 2 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "engine": { "$ref": "device-extension.schema.json#/$defs/engine" },
+    "sequencer": { "$ref": "device-extension.schema.json#/$defs/sequencer" },
+    "storage": { "$ref": "device-extension.schema.json#/$defs/storage" },
+    "timing": { "$ref": "device-extension.schema.json#/$defs/timing" },
+    "sources": { "type": "array", "items": { "$ref": "device-extension.schema.json#/$defs/source" } },
+    "notes": { "$ref": "device-extension.schema.json#/$defs/notes" },
+    "base": {
+      "type": "object",
+      "required": ["midi_guide", "overrides"],
+      "additionalProperties": false,
+      "properties": {
+        "midi_guide": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["repository", "commit", "path"],
+              "additionalProperties": false,
+              "properties": {
+                "repository": { "type": "string" },
+                "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+                "path": { "type": "string", "description": "manufacturer/device, without .csv" }
+              }
+            }
+          ]
+        },
+        "overrides": { "type": "array", "items": { "type": "string" }, "description": "Upstream pull requests of the overrides applied." }
+      }
+    }
+  }
+}

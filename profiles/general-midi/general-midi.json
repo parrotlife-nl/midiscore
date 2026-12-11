@@ -1,0 +1,1707 @@
+{
+  "app": "miditools",
+  "kind": "device-profile",
+  "schemaVersion": 1,
+  "id": "gm",
+  "manufacturer": "General MIDI",
+  "model": "General MIDI Level 1",
+  "identity": {
+    "id": "gm",
+    "manufacturer": "General MIDI",
+    "model": "General MIDI Level 1"
+  },
+  "controls": [
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "Bank Select MSB",
+      "cc_msb": 0,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Modulation Wheel",
+      "cc_msb": 1,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Breath Controller",
+      "cc_msb": 2,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Foot Controller",
+      "cc_msb": 4,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Portamento Time",
+      "cc_msb": 5,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "Data Entry MSB",
+      "cc_msb": 6,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Channel Volume",
+      "cc_msb": 7,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Balance",
+      "cc_msb": 8,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "centered"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Pan",
+      "cc_msb": 10,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "centered"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Expression",
+      "cc_msb": 11,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Effect Control 1",
+      "cc_msb": 12,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Effect Control 2",
+      "cc_msb": 13,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 1",
+      "cc_msb": 16,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 2",
+      "cc_msb": 17,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 3",
+      "cc_msb": 18,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 4",
+      "cc_msb": 19,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "Bank Select LSB",
+      "cc_msb": 32,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "Data Entry LSB",
+      "cc_msb": 38,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Sustain",
+      "cc_msb": 64,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Portamento On/Off",
+      "cc_msb": 65,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Sostenuto",
+      "cc_msb": 66,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Soft Pedal",
+      "cc_msb": 67,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Legato Footswitch",
+      "cc_msb": 68,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Hold 2",
+      "cc_msb": 69,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Sound Variation",
+      "cc_msb": 70,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Timbre/Harmonic Intensity",
+      "cc_msb": 71,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Release Time",
+      "cc_msb": 72,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Attack Time",
+      "cc_msb": 73,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Brightness",
+      "cc_msb": 74,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Decay Time",
+      "cc_msb": 75,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Vibrato Rate",
+      "cc_msb": 76,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Vibrato Depth",
+      "cc_msb": 77,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Vibrato Delay",
+      "cc_msb": 78,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Sound Controller 10",
+      "cc_msb": 79,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 5",
+      "cc_msb": 80,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 6",
+      "cc_msb": 81,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 7",
+      "cc_msb": 82,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "General Purpose Controller 8",
+      "cc_msb": 83,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Portamento Control",
+      "cc_msb": 84,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "High Resolution Velocity Prefix",
+      "cc_msb": 88,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Reverb Send Level",
+      "cc_msb": 91,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Tremolo Depth",
+      "cc_msb": 92,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Chorus Send Level",
+      "cc_msb": 93,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Celeste (Detune) Depth",
+      "cc_msb": 94,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Controllers",
+      "parameter_name": "Phaser Depth",
+      "cc_msb": 95,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "Data Increment",
+      "cc_msb": 96,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "Data Decrement",
+      "cc_msb": 97,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "NRPN LSB",
+      "cc_msb": 98,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "NRPN MSB",
+      "cc_msb": 99,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "RPN LSB",
+      "cc_msb": 100,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Bank and parameters",
+      "parameter_name": "RPN MSB",
+      "cc_msb": 101,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "All Sound Off",
+      "cc_msb": 120,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "Reset All Controllers",
+      "cc_msb": 121,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "Local Control",
+      "cc_msb": 122,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "All Notes Off",
+      "cc_msb": 123,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "Omni Mode Off",
+      "cc_msb": 124,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "Omni Mode On",
+      "cc_msb": 125,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "Mono Mode On",
+      "cc_msb": 126,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    },
+    {
+      "section": "Channel Mode",
+      "parameter_name": "Poly Mode On",
+      "cc_msb": 127,
+      "cc_min_value": 0,
+      "cc_max_value": 127,
+      "orientation": "0-based"
+    }
+  ],
+  "triggers": [
+    {
+      "section": "GM drum map",
+      "sound_name": "Acoustic Bass Drum",
+      "midi_channel": 10,
+      "note_number_min_value": 35,
+      "note_number_max_value": 35,
+      "note_number_default_value": 35
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Bass Drum 1",
+      "midi_channel": 10,
+      "note_number_min_value": 36,
+      "note_number_max_value": 36,
+      "note_number_default_value": 36
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Side Stick",
+      "midi_channel": 10,
+      "note_number_min_value": 37,
+      "note_number_max_value": 37,
+      "note_number_default_value": 37
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Acoustic Snare",
+      "midi_channel": 10,
+      "note_number_min_value": 38,
+      "note_number_max_value": 38,
+      "note_number_default_value": 38
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Hand Clap",
+      "midi_channel": 10,
+      "note_number_min_value": 39,
+      "note_number_max_value": 39,
+      "note_number_default_value": 39
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Electric Snare",
+      "midi_channel": 10,
+      "note_number_min_value": 40,
+      "note_number_max_value": 40,
+      "note_number_default_value": 40
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Floor Tom",
+      "midi_channel": 10,
+      "note_number_min_value": 41,
+      "note_number_max_value": 41,
+      "note_number_default_value": 41
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Closed Hi Hat",
+      "midi_channel": 10,
+      "note_number_min_value": 42,
+      "note_number_max_value": 42,
+      "note_number_default_value": 42
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "High Floor Tom",
+      "midi_channel": 10,
+      "note_number_min_value": 43,
+      "note_number_max_value": 43,
+      "note_number_default_value": 43
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Pedal Hi-Hat",
+      "midi_channel": 10,
+      "note_number_min_value": 44,
+      "note_number_max_value": 44,
+      "note_number_default_value": 44
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Tom",
+      "midi_channel": 10,
+      "note_number_min_value": 45,
+      "note_number_max_value": 45,
+      "note_number_default_value": 45
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Open Hi-Hat",
+      "midi_channel": 10,
+      "note_number_min_value": 46,
+      "note_number_max_value": 46,
+      "note_number_default_value": 46
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low-Mid Tom",
+      "midi_channel": 10,
+      "note_number_min_value": 47,
+      "note_number_max_value": 47,
+      "note_number_default_value": 47
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Hi-Mid Tom",
+      "midi_channel": 10,
+      "note_number_min_value": 48,
+      "note_number_max_value": 48,
+      "note_number_default_value": 48
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Crash Cymbal 1",
+      "midi_channel": 10,
+      "note_number_min_value": 49,
+      "note_number_max_value": 49,
+      "note_number_default_value": 49
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "High Tom",
+      "midi_channel": 10,
+      "note_number_min_value": 50,
+      "note_number_max_value": 50,
+      "note_number_default_value": 50
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Ride Cymbal 1",
+      "midi_channel": 10,
+      "note_number_min_value": 51,
+      "note_number_max_value": 51,
+      "note_number_default_value": 51
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Chinese Cymbal",
+      "midi_channel": 10,
+      "note_number_min_value": 52,
+      "note_number_max_value": 52,
+      "note_number_default_value": 52
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Ride Bell",
+      "midi_channel": 10,
+      "note_number_min_value": 53,
+      "note_number_max_value": 53,
+      "note_number_default_value": 53
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Tambourine",
+      "midi_channel": 10,
+      "note_number_min_value": 54,
+      "note_number_max_value": 54,
+      "note_number_default_value": 54
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Splash Cymbal",
+      "midi_channel": 10,
+      "note_number_min_value": 55,
+      "note_number_max_value": 55,
+      "note_number_default_value": 55
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Cowbell",
+      "midi_channel": 10,
+      "note_number_min_value": 56,
+      "note_number_max_value": 56,
+      "note_number_default_value": 56
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Crash Cymbal 2",
+      "midi_channel": 10,
+      "note_number_min_value": 57,
+      "note_number_max_value": 57,
+      "note_number_default_value": 57
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Vibraslap",
+      "midi_channel": 10,
+      "note_number_min_value": 58,
+      "note_number_max_value": 58,
+      "note_number_default_value": 58
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Ride Cymbal 2",
+      "midi_channel": 10,
+      "note_number_min_value": 59,
+      "note_number_max_value": 59,
+      "note_number_default_value": 59
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Hi Bongo",
+      "midi_channel": 10,
+      "note_number_min_value": 60,
+      "note_number_max_value": 60,
+      "note_number_default_value": 60
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Bongo",
+      "midi_channel": 10,
+      "note_number_min_value": 61,
+      "note_number_max_value": 61,
+      "note_number_default_value": 61
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Mute Hi Conga",
+      "midi_channel": 10,
+      "note_number_min_value": 62,
+      "note_number_max_value": 62,
+      "note_number_default_value": 62
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Open Hi Conga",
+      "midi_channel": 10,
+      "note_number_min_value": 63,
+      "note_number_max_value": 63,
+      "note_number_default_value": 63
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Conga",
+      "midi_channel": 10,
+      "note_number_min_value": 64,
+      "note_number_max_value": 64,
+      "note_number_default_value": 64
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "High Timbale",
+      "midi_channel": 10,
+      "note_number_min_value": 65,
+      "note_number_max_value": 65,
+      "note_number_default_value": 65
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Timbale",
+      "midi_channel": 10,
+      "note_number_min_value": 66,
+      "note_number_max_value": 66,
+      "note_number_default_value": 66
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "High Agogo",
+      "midi_channel": 10,
+      "note_number_min_value": 67,
+      "note_number_max_value": 67,
+      "note_number_default_value": 67
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Agogo",
+      "midi_channel": 10,
+      "note_number_min_value": 68,
+      "note_number_max_value": 68,
+      "note_number_default_value": 68
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Cabasa",
+      "midi_channel": 10,
+      "note_number_min_value": 69,
+      "note_number_max_value": 69,
+      "note_number_default_value": 69
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Maracas",
+      "midi_channel": 10,
+      "note_number_min_value": 70,
+      "note_number_max_value": 70,
+      "note_number_default_value": 70
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Short Whistle",
+      "midi_channel": 10,
+      "note_number_min_value": 71,
+      "note_number_max_value": 71,
+      "note_number_default_value": 71
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Long Whistle",
+      "midi_channel": 10,
+      "note_number_min_value": 72,
+      "note_number_max_value": 72,
+      "note_number_default_value": 72
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Short Guiro",
+      "midi_channel": 10,
+      "note_number_min_value": 73,
+      "note_number_max_value": 73,
+      "note_number_default_value": 73
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Long Guiro",
+      "midi_channel": 10,
+      "note_number_min_value": 74,
+      "note_number_max_value": 74,
+      "note_number_default_value": 74
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Claves",
+      "midi_channel": 10,
+      "note_number_min_value": 75,
+      "note_number_max_value": 75,
+      "note_number_default_value": 75
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Hi Wood Block",
+      "midi_channel": 10,
+      "note_number_min_value": 76,
+      "note_number_max_value": 76,
+      "note_number_default_value": 76
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Low Wood Block",
+      "midi_channel": 10,
+      "note_number_min_value": 77,
+      "note_number_max_value": 77,
+      "note_number_default_value": 77
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Mute Cuica",
+      "midi_channel": 10,
+      "note_number_min_value": 78,
+      "note_number_max_value": 78,
+      "note_number_default_value": 78
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Open Cuica",
+      "midi_channel": 10,
+      "note_number_min_value": 79,
+      "note_number_max_value": 79,
+      "note_number_default_value": 79
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Mute Triangle",
+      "midi_channel": 10,
+      "note_number_min_value": 80,
+      "note_number_max_value": 80,
+      "note_number_default_value": 80
+    },
+    {
+      "section": "GM drum map",
+      "sound_name": "Open Triangle",
+      "midi_channel": 10,
+      "note_number_min_value": 81,
+      "note_number_max_value": 81,
+      "note_number_default_value": 81
+    }
+  ],
+  "programs": [
+    {
+      "program": 0,
+      "name": "Acoustic Grand Piano",
+      "family": "Piano"
+    },
+    {
+      "program": 1,
+      "name": "Bright Acoustic Piano",
+      "family": "Piano"
+    },
+    {
+      "program": 2,
+      "name": "Electric Grand Piano",
+      "family": "Piano"
+    },
+    {
+      "program": 3,
+      "name": "Honky-tonk Piano",
+      "family": "Piano"
+    },
+    {
+      "program": 4,
+      "name": "Electric Piano 1",
+      "family": "Piano"
+    },
+    {
+      "program": 5,
+      "name": "Electric Piano 2",
+      "family": "Piano"
+    },
+    {
+      "program": 6,
+      "name": "Harpsichord",
+      "family": "Piano"
+    },
+    {
+      "program": 7,
+      "name": "Clavi",
+      "family": "Piano"
+    },
+    {
+      "program": 8,
+      "name": "Celesta",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 9,
+      "name": "Glockenspiel",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 10,
+      "name": "Music Box",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 11,
+      "name": "Vibraphone",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 12,
+      "name": "Marimba",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 13,
+      "name": "Xylophone",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 14,
+      "name": "Tubular Bells",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 15,
+      "name": "Dulcimer",
+      "family": "Chromatic Percussion"
+    },
+    {
+      "program": 16,
+      "name": "Drawbar Organ",
+      "family": "Organ"
+    },
+    {
+      "program": 17,
+      "name": "Percussive Organ",
+      "family": "Organ"
+    },
+    {
+      "program": 18,
+      "name": "Rock Organ",
+      "family": "Organ"
+    },
+    {
+      "program": 19,
+      "name": "Church Organ",
+      "family": "Organ"
+    },
+    {
+      "program": 20,
+      "name": "Reed Organ",
+      "family": "Organ"
+    },
+    {
+      "program": 21,
+      "name": "Accordion",
+      "family": "Organ"
+    },
+    {
+      "program": 22,
+      "name": "Harmonica",
+      "family": "Organ"
+    },
+    {
+      "program": 23,
+      "name": "Tango Accordion",
+      "family": "Organ"
+    },
+    {
+      "program": 24,
+      "name": "Acoustic Guitar (nylon)",
+      "family": "Guitar"
+    },
+    {
+      "program": 25,
+      "name": "Acoustic Guitar (steel)",
+      "family": "Guitar"
+    },
+    {
+      "program": 26,
+      "name": "Electric Guitar (jazz)",
+      "family": "Guitar"
+    },
+    {
+      "program": 27,
+      "name": "Electric Guitar (clean)",
+      "family": "Guitar"
+    },
+    {
+      "program": 28,
+      "name": "Electric Guitar (muted)",
+      "family": "Guitar"
+    },
+    {
+      "program": 29,
+      "name": "Overdriven Guitar",
+      "family": "Guitar"
+    },
+    {
+      "program": 30,
+      "name": "Distortion Guitar",
+      "family": "Guitar"
+    },
+    {
+      "program": 31,
+      "name": "Guitar Harmonics",
+      "family": "Guitar"
+    },
+    {
+      "program": 32,
+      "name": "Acoustic Bass",
+      "family": "Bass"
+    },
+    {
+      "program": 33,
+      "name": "Electric Bass (finger)",
+      "family": "Bass"
+    },
+    {
+      "program": 34,
+      "name": "Electric Bass (pick)",
+      "family": "Bass"
+    },
+    {
+      "program": 35,
+      "name": "Fretless Bass",
+      "family": "Bass"
+    },
+    {
+      "program": 36,
+      "name": "Slap Bass 1",
+      "family": "Bass"
+    },
+    {
+      "program": 37,
+      "name": "Slap Bass 2",
+      "family": "Bass"
+    },
+    {
+      "program": 38,
+      "name": "Synth Bass 1",
+      "family": "Bass"
+    },
+    {
+      "program": 39,
+      "name": "Synth Bass 2",
+      "family": "Bass"
+    },
+    {
+      "program": 40,
+      "name": "Violin",
+      "family": "Strings"
+    },
+    {
+      "program": 41,
+      "name": "Viola",
+      "family": "Strings"
+    },
+    {
+      "program": 42,
+      "name": "Cello",
+      "family": "Strings"
+    },
+    {
+      "program": 43,
+      "name": "Contrabass",
+      "family": "Strings"
+    },
+    {
+      "program": 44,
+      "name": "Tremolo Strings",
+      "family": "Strings"
+    },
+    {
+      "program": 45,
+      "name": "Pizzicato Strings",
+      "family": "Strings"
+    },
+    {
+      "program": 46,
+      "name": "Orchestral Harp",
+      "family": "Strings"
+    },
+    {
+      "program": 47,
+      "name": "Timpani",
+      "family": "Strings"
+    },
+    {
+      "program": 48,
+      "name": "String Ensemble 1",
+      "family": "Ensemble"
+    },
+    {
+      "program": 49,
+      "name": "String Ensemble 2",
+      "family": "Ensemble"
+    },
+    {
+      "program": 50,
+      "name": "SynthStrings 1",
+      "family": "Ensemble"
+    },
+    {
+      "program": 51,
+      "name": "SynthStrings 2",
+      "family": "Ensemble"
+    },
+    {
+      "program": 52,
+      "name": "Choir Aahs",
+      "family": "Ensemble"
+    },
+    {
+      "program": 53,
+      "name": "Voice Oohs",
+      "family": "Ensemble"
+    },
+    {
+      "program": 54,
+      "name": "Synth Voice",
+      "family": "Ensemble"
+    },
+    {
+      "program": 55,
+      "name": "Orchestra Hit",
+      "family": "Ensemble"
+    },
+    {
+      "program": 56,
+      "name": "Trumpet",
+      "family": "Brass"
+    },
+    {
+      "program": 57,
+      "name": "Trombone",
+      "family": "Brass"
+    },
+    {
+      "program": 58,
+      "name": "Tuba",
+      "family": "Brass"
+    },
+    {
+      "program": 59,
+      "name": "Muted Trumpet",
+      "family": "Brass"
+    },
+    {
+      "program": 60,
+      "name": "French Horn",
+      "family": "Brass"
+    },
+    {
+      "program": 61,
+      "name": "Brass Section",
+      "family": "Brass"
+    },
+    {
+      "program": 62,
+      "name": "SynthBrass 1",
+      "family": "Brass"
+    },
+    {
+      "program": 63,
+      "name": "SynthBrass 2",
+      "family": "Brass"
+    },
+    {
+      "program": 64,
+      "name": "Soprano Sax",
+      "family": "Reed"
+    },
+    {
+      "program": 65,
+      "name": "Alto Sax",
+      "family": "Reed"
+    },
+    {
+      "program": 66,
+      "name": "Tenor Sax",
+      "family": "Reed"
+    },
+    {
+      "program": 67,
+      "name": "Baritone Sax",
+      "family": "Reed"
+    },
+    {
+      "program": 68,
+      "name": "Oboe",
+      "family": "Reed"
+    },
+    {
+      "program": 69,
+      "name": "English Horn",
+      "family": "Reed"
+    },
+    {
+      "program": 70,
+      "name": "Bassoon",
+      "family": "Reed"
+    },
+    {
+      "program": 71,
+      "name": "Clarinet",
+      "family": "Reed"
+    },
+    {
+      "program": 72,
+      "name": "Piccolo",
+      "family": "Pipe"
+    },
+    {
+      "program": 73,
+      "name": "Flute",
+      "family": "Pipe"
+    },
+    {
+      "program": 74,
+      "name": "Recorder",
+      "family": "Pipe"
+    },
+    {
+      "program": 75,
+      "name": "Pan Flute",
+      "family": "Pipe"
+    },
+    {
+      "program": 76,
+      "name": "Blown Bottle",
+      "family": "Pipe"
+    },
+    {
+      "program": 77,
+      "name": "Shakuhachi",
+      "family": "Pipe"
+    },
+    {
+      "program": 78,
+      "name": "Whistle",
+      "family": "Pipe"
+    },
+    {
+      "program": 79,
+      "name": "Ocarina",
+      "family": "Pipe"
+    },
+    {
+      "program": 80,
+      "name": "Lead 1 (square)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 81,
+      "name": "Lead 2 (sawtooth)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 82,
+      "name": "Lead 3 (calliope)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 83,
+      "name": "Lead 4 (chiff)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 84,
+      "name": "Lead 5 (charang)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 85,
+      "name": "Lead 6 (voice)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 86,
+      "name": "Lead 7 (fifths)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 87,
+      "name": "Lead 8 (bass + lead)",
+      "family": "Synth Lead"
+    },
+    {
+      "program": 88,
+      "name": "Pad 1 (new age)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 89,
+      "name": "Pad 2 (warm)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 90,
+      "name": "Pad 3 (polysynth)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 91,
+      "name": "Pad 4 (choir)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 92,
+      "name": "Pad 5 (bowed)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 93,
+      "name": "Pad 6 (metallic)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 94,
+      "name": "Pad 7 (halo)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 95,
+      "name": "Pad 8 (sweep)",
+      "family": "Synth Pad"
+    },
+    {
+      "program": 96,
+      "name": "FX 1 (rain)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 97,
+      "name": "FX 2 (soundtrack)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 98,
+      "name": "FX 3 (crystal)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 99,
+      "name": "FX 4 (atmosphere)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 100,
+      "name": "FX 5 (brightness)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 101,
+      "name": "FX 6 (goblin)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 102,
+      "name": "FX 7 (echoes)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 103,
+      "name": "FX 8 (sci-fi)",
+      "family": "Synth Effects"
+    },
+    {
+      "program": 104,
+      "name": "Sitar",
+      "family": "Ethnic"
+    },
+    {
+      "program": 105,
+      "name": "Banjo",
+      "family": "Ethnic"
+    },
+    {
+      "program": 106,
+      "name": "Shamisen",
+      "family": "Ethnic"
+    },
+    {
+      "program": 107,
+      "name": "Koto",
+      "family": "Ethnic"
+    },
+    {
+      "program": 108,
+      "name": "Kalimba",
+      "family": "Ethnic"
+    },
+    {
+      "program": 109,
+      "name": "Bag pipe",
+      "family": "Ethnic"
+    },
+    {
+      "program": 110,
+      "name": "Fiddle",
+      "family": "Ethnic"
+    },
+    {
+      "program": 111,
+      "name": "Shanai",
+      "family": "Ethnic"
+    },
+    {
+      "program": 112,
+      "name": "Tinkle Bell",
+      "family": "Percussive"
+    },
+    {
+      "program": 113,
+      "name": "Agogo",
+      "family": "Percussive"
+    },
+    {
+      "program": 114,
+      "name": "Steel Drums",
+      "family": "Percussive"
+    },
+    {
+      "program": 115,
+      "name": "Woodblock",
+      "family": "Percussive"
+    },
+    {
+      "program": 116,
+      "name": "Taiko Drum",
+      "family": "Percussive"
+    },
+    {
+      "program": 117,
+      "name": "Melodic Tom",
+      "family": "Percussive"
+    },
+    {
+      "program": 118,
+      "name": "Synth Drum",
+      "family": "Percussive"
+    },
+    {
+      "program": 119,
+      "name": "Reverse Cymbal",
+      "family": "Percussive"
+    },
+    {
+      "program": 120,
+      "name": "Guitar Fret Noise",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 121,
+      "name": "Breath Noise",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 122,
+      "name": "Seashore",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 123,
+      "name": "Bird Tweet",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 124,
+      "name": "Telephone Ring",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 125,
+      "name": "Helicopter",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 126,
+      "name": "Applause",
+      "family": "Sound Effects"
+    },
+    {
+      "program": 127,
+      "name": "Gunshot",
+      "family": "Sound Effects"
+    }
+  ],
+  "voices": {
+    "kick": {
+      "name": "Kick",
+      "note": 36,
+      "channel": 10,
+      "controls": []
+    },
+    "rimshot": {
+      "name": "Rimshot",
+      "note": 37,
+      "channel": 10,
+      "controls": []
+    },
+    "snare": {
+      "name": "Snare",
+      "note": 38,
+      "channel": 10,
+      "controls": []
+    },
+    "clap": {
+      "name": "Clap",
+      "note": 39,
+      "channel": 10,
+      "controls": []
+    },
+    "snare_electric": {
+      "name": "Electric snare",
+      "note": 40,
+      "channel": 10,
+      "controls": []
+    },
+    "tom_floor": {
+      "name": "Floor tom",
+      "note": 41,
+      "channel": 10,
+      "controls": []
+    },
+    "hihat_closed": {
+      "name": "Closed hi-hat",
+      "note": 42,
+      "channel": 10,
+      "controls": []
+    },
+    "tom_low": {
+      "name": "Low tom",
+      "note": 43,
+      "channel": 10,
+      "controls": []
+    },
+    "hihat_pedal": {
+      "name": "Pedal hi-hat",
+      "note": 44,
+      "channel": 10,
+      "controls": []
+    },
+    "hihat_open": {
+      "name": "Open hi-hat",
+      "note": 46,
+      "channel": 10,
+      "controls": []
+    },
+    "tom_mid": {
+      "name": "Mid tom",
+      "note": 47,
+      "channel": 10,
+      "controls": []
+    },
+    "crash": {
+      "name": "Crash",
+      "note": 49,
+      "channel": 10,
+      "controls": []
+    },
+    "tom_hi": {
+      "name": "High tom",
+      "note": 50,
+      "channel": 10,
+      "controls": []
+    },
+    "ride": {
+      "name": "Ride",
+      "note": 51,
+      "channel": 10,
+      "controls": []
+    },
+    "china": {
+      "name": "China cymbal",
+      "note": 52,
+      "channel": 10,
+      "controls": []
+    },
+    "ride_bell": {
+      "name": "Ride bell",
+      "note": 53,
+      "channel": 10,
+      "controls": []
+    },
+    "tambourine": {
+      "name": "Tambourine",
+      "note": 54,
+      "channel": 10,
+      "controls": []
+    },
+    "splash": {
+      "name": "Splash",
+      "note": 55,
+      "channel": 10,
+      "controls": []
+    },
+    "cowbell": {
+      "name": "Cowbell",
+      "note": 56,
+      "channel": 10,
+      "controls": []
+    },
+    "conga_hi": {
+      "name": "High conga",
+      "note": 62,
+      "channel": 10,
+      "controls": []
+    },
+    "conga_low": {
+      "name": "Low conga",
+      "note": 64,
+      "channel": 10,
+      "controls": []
+    },
+    "maracas": {
+      "name": "Maracas",
+      "note": 70,
+      "channel": 10,
+      "controls": []
+    },
+    "clave": {
+      "name": "Clave",
+      "note": 75,
+      "channel": 10,
+      "controls": []
+    }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "polyphony": 24,
+    "multitimbral_parts": 16,
+    "note_range": [
+      0,
+      127
+    ],
+    "velocity_response": "loudness",
+    "cc_types": {
+      "Pan": {
+        "type": "offset",
+        "centre": 64
+      },
+      "Balance": {
+        "type": "offset",
+        "centre": 64
+      },
+      "Sustain": {
+        "type": "switch"
+      },
+      "Portamento On/Off": {
+        "type": "switch"
+      },
+      "Sostenuto": {
+        "type": "switch"
+      },
+      "Soft Pedal": {
+        "type": "switch"
+      },
+      "Legato Footswitch": {
+        "type": "switch"
+      },
+      "Hold 2": {
+        "type": "switch"
+      }
+    }
+  },
+  "sources": [
+    {
+      "about": "programs, drum map, polyphony and multitimbral parts",
+      "source": "General MIDI System Level 1 (MIDI Manufacturers Association)",
+      "status": "documentation"
+    },
+    {
+      "about": "controls",
+      "source": "MIDI 1.0 control change messages (MIDI Association); GM Level 1 requires 1, 7, 10, 11, 64, 121 and 123, the rest are the standard names for receivers that use them",
+      "status": "documentation"
+    }
+  ],
+  "notes": [
+    "The built-in default profile (Core spec §5.3): for any device without its own profile. Drums on channel 10.",
+    "Program numbers are 0-based Program Change values; General MIDI documents number them 1 to 128.",
+    "Polyphony 24 is the General MIDI Level 1 minimum (16 melodic plus 8 percussion); real devices often have more."
+  ],
+  "base": {
+    "midi_guide": null,
+    "overrides": []
+  }
+}

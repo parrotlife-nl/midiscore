@@ -1,0 +1,40 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "volcafm",
+    "manufacturer": "KORG",
+    "model": "volca fm",
+    "sysex_manufacturer_id": [66]
+  },
+  "voices": {
+    "synth": { "name": "FM synth", "controls": ["Algorithm", "Modulator attack", "Modulator decay", "Carrier attack", "Carrier decay", "LFO rate", "LFO pitch depth", "Transpose", "Velocity"] }
+  },
+  "engine": {
+    "device_type": "synth",
+    "pitch_mode": "melodic",
+    "polyphony": 3,
+    "cc_types": {
+      "Transpose": { "type": "offset", "centre": 64 }
+    }
+  },
+  "storage": {
+    "routes": [
+      { "type": "receive_only", "items": ["sound"], "level": "read", "notes": ["Takes standard DX7 voice SysEx: single voices and 32-voice banks. It has no MIDI out, so the library lives on the computer."] }
+    ]
+  },
+  "timing": {
+    "send_notes": "It cannot: the volca fm has MIDI in only."
+  },
+  "sources": [
+    { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "engine.polyphony", "source": "KORG volca fm specifications (3 voices)", "status": "documentation" },
+    { "about": "storage, timing", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "TODO: note range, velocity response and clock behaviour (sync in or MIDI clock) from the Owner's Manual.",
+    "TODO: sequencer limits from the Owner's Manual."
+  ]
+}

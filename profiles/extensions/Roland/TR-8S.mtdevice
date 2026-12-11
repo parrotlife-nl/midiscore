@@ -1,0 +1,80 @@
+{
+  "app": "miditools",
+  "kind": "device-extension",
+  "schemaVersion": 1,
+  "created": "2026-12-11",
+  "identity": {
+    "id": "tr8s",
+    "manufacturer": "Roland",
+    "model": "TR-8S",
+    "sysex_manufacturer_id": [65]
+  },
+  "voices": {
+    "kick": { "trigger": "Default note map/Bass drum", "controls": ["BD Tune", "BD Decay", "BD Level", "BD Ctrl"] },
+    "snare": { "trigger": "Default note map/Snare drum", "controls": ["SD Tune", "SD Decay", "SD Level", "SD Ctrl"] },
+    "tom_low": { "trigger": "Default note map/Low tom", "controls": ["LT Tune", "LT Decay", "LT Level", "LT Ctrl"] },
+    "tom_mid": { "trigger": "Default note map/Mid tom", "controls": ["MT Tune", "MT Decay", "MT Level", "MT Ctrl"] },
+    "tom_hi": { "trigger": "Default note map/High tom", "controls": ["HT Tune", "HT Decay", "HT Level", "HT Ctrl"] },
+    "rimshot": { "trigger": "Default note map/Rim shot", "controls": ["RS Tune", "RS Decay", "RS Level", "RS Ctrl"] },
+    "clap": { "trigger": "Default note map/Hand clap", "controls": ["HC Tune", "HC Decay", "HC Level", "HC Ctrl"] },
+    "hihat_closed": { "trigger": "Default note map/Closed hi-hat", "controls": ["CH Tune", "CH Decay", "CH Level", "CH Ctrl"] },
+    "hihat_open": { "trigger": "Default note map/Open hi-hat", "controls": ["OH Tune", "OH Decay", "OH Level", "OH Ctrl"] },
+    "crash": { "trigger": "Default note map/Crash cymbal", "controls": ["CC Tune", "CC Decay", "CC Level", "CC Ctrl"] },
+    "ride": { "trigger": "Default note map/Ride cymbal", "controls": ["RC Tune", "RC Decay", "RC Level", "RC Ctrl"] },
+    "kick_alt": { "name": "Bass drum (alt)", "trigger": "Alternate note map/Bass drum", "controls": ["BD Tune", "BD Decay", "BD Level", "BD Ctrl"] },
+    "snare_alt": { "name": "Snare drum (alt)", "trigger": "Alternate note map/Snare drum", "controls": ["SD Tune", "SD Decay", "SD Level", "SD Ctrl"] },
+    "tom_low_alt": { "name": "Low tom (alt)", "trigger": "Alternate note map/Low tom", "controls": ["LT Tune", "LT Decay", "LT Level", "LT Ctrl"] },
+    "tom_mid_alt": { "name": "Mid tom (alt)", "trigger": "Alternate note map/Mid tom", "controls": ["MT Tune", "MT Decay", "MT Level", "MT Ctrl"] },
+    "tom_hi_alt": { "name": "High tom (alt)", "trigger": "Alternate note map/High tom", "controls": ["HT Tune", "HT Decay", "HT Level", "HT Ctrl"] },
+    "rimshot_alt": { "name": "Rim shot (alt)", "trigger": "Alternate note map/Rim shot", "controls": ["RS Tune", "RS Decay", "RS Level", "RS Ctrl"] },
+    "clap_alt": { "name": "Hand clap (alt)", "trigger": "Alternate note map/Hand clap", "controls": ["HC Tune", "HC Decay", "HC Level", "HC Ctrl"] },
+    "hihat_closed_alt": { "name": "Closed hi-hat (alt)", "trigger": "Alternate note map/Closed hi-hat", "controls": ["CH Tune", "CH Decay", "CH Level", "CH Ctrl"] },
+    "hihat_open_alt": { "name": "Open hi-hat (alt)", "trigger": "Alternate note map/Open hi-hat", "controls": ["OH Tune", "OH Decay", "OH Level", "OH Ctrl"] },
+    "crash_alt": { "name": "Crash cymbal (alt)", "trigger": "Alternate note map/Crash cymbal", "controls": ["CC Tune", "CC Decay", "CC Level", "CC Ctrl"] },
+    "ride_alt": { "name": "Ride cymbal (alt)", "trigger": "Alternate note map/Ride cymbal", "controls": ["RC Tune", "RC Decay", "RC Level", "RC Ctrl"] }
+  },
+  "engine": {
+    "device_type": "drum_machine",
+    "pitch_mode": "fixed",
+    "polyphony": 11,
+    "clock_sync": false,
+    "velocity_response": "loudness",
+    "cc_types": {
+      "BD Tune": { "type": "offset", "centre": 64 },
+      "SD Tune": { "type": "offset", "centre": 64 },
+      "LT Tune": { "type": "offset", "centre": 64 },
+      "MT Tune": { "type": "offset", "centre": 64 },
+      "HT Tune": { "type": "offset", "centre": 64 },
+      "RS Tune": { "type": "offset", "centre": 64 },
+      "HC Tune": { "type": "offset", "centre": 64 },
+      "CH Tune": { "type": "offset", "centre": 64 },
+      "OH Tune": { "type": "offset", "centre": 64 },
+      "CC Tune": { "type": "offset", "centre": 64 },
+      "RC Tune": { "type": "offset", "centre": 64 },
+      "Master FX ON": { "type": "switch" },
+      "Auto Fill IN ON": { "type": "switch" },
+      "Auto Fill IN Manual Trig": { "type": "switch" }
+    }
+  },
+  "storage": {
+    "routes": [
+      { "type": "files", "items": ["pattern", "kit", "system"], "level": "keep", "notes": ["The device writes a full backup to ROLAND/TR-8S/BACKUP on the SD card.", "TODO: verify exported single patterns and kits."] }
+    ]
+  },
+  "timing": {
+    "follow_clock": "Optional: it plays tighter free-running than following clock (measured with MIDAS).",
+    "ports": "The pattern channel receives notes and CCs; the kit channel takes Program Change only, CCs sent there are ignored.",
+    "hints": ["Accent (CC 71) and Shuffle (CC 9) act only on the TR-8S's own sequencer, not on notes arriving over MIDI (checked on the unit)."]
+  },
+  "sources": [
+    { "about": "controls, triggers", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
+    { "about": "voices, engine (polyphony, cc_types, velocity_response)", "source": "MIDAS device profile tr8s.json, from the TR-8S MIDI Implementation Chart (eng02)", "status": "documentation" },
+    { "about": "engine.clock_sync, timing", "source": "MIDAS, checked on the unit", "status": "hardware" },
+    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+  ],
+  "notes": [
+    "Polyphony 11 = the 11 instruments; an _alt voice plays the instrument's alternate sound and shares its controls.",
+    "TODO: SysEx model id and Identity Reply (TR-8S MIDI Implementation).",
+    "TODO: sequencer limits (pattern length, step resolutions, pattern count) from the Reference Manual."
+  ]
+}
