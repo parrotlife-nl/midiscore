@@ -1,38 +1,11 @@
 /**
- * Shared contracts of the Toolbox: the lossless file model, operations, recipes and history.
+ * Shared contracts of the Toolbox: operations, recipes and history, on core's lossless file model.
  * Operations are pure (file in, file out, no browser APIs), so they run the same in the page, a worker and tests.
  */
-import type { DeviceProfile } from '@miditools/core';
-import type { MidiEvent } from 'midi-file';
+import type { DeviceProfile, MidiFileModel } from '@miditools/core';
 
-/** A MIDI event without its delta: `midi-file`'s event shape, positioned by `tick` instead. */
-export type EventData = DistributiveOmit<MidiEvent, 'deltaTime'>;
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
-/** One event at an absolute tick. Events keep file order within a track; equal ticks keep their order. */
-export interface TEvent {
-  tick: number;
-  ev: EventData;
-}
-
-/** A track: its events in file order (without the end-of-track event) and the tick of its end-of-track. */
-export interface Track {
-  events: TEvent[];
-  end: number;
-}
-
-/** Ticks per quarter, or an SMPTE division kept as found. */
-export type Division = { ppq: number } | { fps: number; ticksPerFrame: number };
-
-/**
- * A Standard MIDI File as read, losslessly: every event (unknown meta, SysEx, sequencer-specific), track order
- * and division. Reading and writing a file without operations gives the same events.
- */
-export interface MidiFileModel {
-  format: 0 | 1 | 2;
-  division: Division;
-  tracks: Track[];
-}
+/** The lossless file model is core's (`readMidiFile`/`writeMidiFile`); every operation works on it. */
+export type { Division, EventData, ExtraChunk, MidiFileModel, TEvent, Track } from '@miditools/core';
 
 /** A file with its name (without `.mid`); operations that split produce several. */
 export interface NamedFile {

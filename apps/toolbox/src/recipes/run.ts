@@ -2,10 +2,9 @@
  * Running a recipe on one file or a batch (proposal §6 Batch, §8). Pure, so the batch worker, the page and tests
  * give the same result; naming is applied across the whole batch so no two outputs share a name.
  */
+import { readMidiFile, writeMidiFile } from '@miditools/core';
 import { channelsOf, pairNotes, trackName } from '../notes';
 import { getOp, runStep } from '../ops';
-import { readMidi } from '../smf/read';
-import { writeMidi } from '../smf/write';
 import type { NamedFile, OpContext, Recipe } from '../types';
 import { DEFAULT_NAMING, outputName, variables } from './recipe';
 
@@ -105,7 +104,7 @@ export function runBatch(files: BatchInput[], recipe: Recipe, opts: BatchOptions
     let input: NamedFile;
     const warnings: string[] = [];
     try {
-      const { file, skipped } = readMidi(f.bytes);
+      const { file, skipped } = readMidiFile(f.bytes);
       input = { name, file };
       if (skipped.length) warnings.push(`Opened as far as possible: ${skipped.length} part(s) skipped.`);
     } catch (e) {
@@ -117,7 +116,7 @@ export function runBatch(files: BatchInput[], recipe: Recipe, opts: BatchOptions
       name: f.name,
       ok: !r.error,
       notesBefore: pairNotes(input.file).length,
-      outputs: r.outputs.map((o) => ({ name: `${o.name}.mid`, notes: pairNotes(o.file).length, ...(opts.dry ? {} : { bytes: writeMidi(o.file) }) })),
+      outputs: r.outputs.map((o) => ({ name: `${o.name}.mid`, notes: pairNotes(o.file).length, ...(opts.dry ? {} : { bytes: writeMidiFile(o.file) }) })),
       warnings: [...warnings, ...r.steps.flatMap((s) => s.warnings), ...(r.outputs.length || r.error ? [] : ['The result is empty: no file to write.'])],
       steps: r.steps,
       ...(r.error ? { error: r.error } : {}),
