@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 test('the start page links to Timing', async ({ page }) => {
@@ -131,6 +132,20 @@ test('round trips on two setups: compare, export .mtrun and import it back', asy
   await page.locator('#nav-runs').click();
   await expect(rows).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'Storage' })).toContainText('in 2 runs');
+
+  // A long run (25,000 pings) is analysed in the analysis worker, not on the page.
+  const doc = JSON.parse(readFileSync(path, 'utf8'));
+  const one = doc.runs[0];
+  const pings = Array.from({ length: 25_000 }, (_, i) => ({ ...one.raw.pings[i % one.raw.pings.length], sent: 1000 + i * 50 }));
+  pings.forEach((p) => (p.returned = p.returned === null ? null : p.sent + 2 + (p.returned % 1)));
+  const big = { app: 'miditools', kind: 'timing-run', schemaVersion: 1, created: doc.created, run: { ...one, id: 'long-run', raw: { ...one.raw, pings } } };
+  const workers: string[] = [];
+  page.on('worker', (w) => workers.push(w.url()));
+  await page.locator('#import-file').setInputFiles({ name: 'long.mtrun', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(big)) });
+  await expect(page.locator('#flash')).toContainText('Imported 1 run');
+  expect(workers.length).toBe(1);
+  await page.locator('#nav-runs').click();
+  await expect(rows).toHaveCount(3);
 
   // A file that is not an .mtrun is refused with a clear message.
   await page.locator('#import-file').setInputFiles({ name: 'other.mtrun', mimeType: 'application/json', buffer: Buffer.from('{"app":"miditools","kind":"timing-run","schemaVersion":9}') });

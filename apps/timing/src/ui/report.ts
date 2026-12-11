@@ -176,8 +176,11 @@ const kvTable = (rows: [string, string][], caption: string) =>
 
 const TRANSPORT_NAMES = { start: 'Start', stop: 'Stop', continue: 'Continue' } as const;
 
-/** Seconds since the first pulse, to the millisecond: "12.345 s", negative before it. */
-const seconds = (t: number) => `${(t / 1000).toFixed(3)} s`;
+/** Seconds since the first pulse, to the millisecond: "12.345 s", negative before it; never "-0.000". */
+function seconds(t: number): string {
+  const s = (t / 1000).toFixed(3);
+  return `${Number(s) === 0 ? (0).toFixed(3) : s} s`;
+}
 
 /**
  * A clock run's details beyond the numbers (Timing §6.1): the tempo per 10 s window with how far it moved,
