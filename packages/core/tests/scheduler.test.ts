@@ -36,6 +36,35 @@ describe('Scheduler', () => {
     expect(scheduler.stats.sent).toBe(1);
   });
 
+  test('stop() from an early callback keeps what comes before its time', () => {
+    const { clock, scheduler } = setup();
+    // A port like Web MIDI's: clear() drops what has not left yet.
+    let queued: { ts: number; data: number[] }[] = [];
+    const port: MidiOutputPort = {
+      id: 'wire',
+      name: 'Wire',
+      manufacturer: '',
+      kind: 'simulated',
+      direction: 'output',
+      state: 'connected',
+      send: (data, ts) => queued.push({ ts: ts ?? clock.now(), data: Array.from(data) }),
+      clear: () => (queued = queued.filter((m) => m.ts <= clock.now())),
+    };
+    for (const t of [1300, 1350, 1390, 1450]) scheduler.send(port, [0x90, 60, 100], t);
+    scheduler.pattern({ start: 1380, intervalMs: 40, events: (_i, t) => [{ t, output: port, data: [0xf8] }] });
+    scheduler.at(1400, () => scheduler.stop()); // runs up to 200 ms early
+    clock.advanceTo(3000);
+    expect(queued.map((m) => m.ts).sort((x, y) => x - y)).toEqual([1300, 1350, 1380, 1390]);
+  });
+
+  test('stop(t) ends at t: earlier events still go out, later ones never', () => {
+    const { clock, scheduler, out } = setup();
+    for (const t of [1500, 1900, 2100, 2500]) scheduler.send(out.port, [0x90, 60, 100], t);
+    scheduler.stop(2000);
+    clock.advanceTo(4000);
+    expect(out.sent.map((s) => s.ts)).toEqual([1500, 1900]);
+  });
+
   test('a source added from a callback is handed over in the same refill, on time', () => {
     const { clock, scheduler, out } = setup();
     scheduler.at(1010, () => {
