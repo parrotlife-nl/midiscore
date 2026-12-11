@@ -2,12 +2,12 @@
  * Toolbox operation fixtures (proposal §16): each case's builder matches its files, and running the case's step on
  * `<case>.mid` gives the events of `<case>.expected.mid` and the values of `<case>.expected.json`.
  */
+import { readMidiFile } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { env } from 'node:process';
 import { pairNotes } from '../src/notes';
 import { runStep } from '../src/ops';
-import { readMidi } from '../src/smf/read';
 import { stepOptions } from '../src/types';
 import { toolboxCases } from './fixtures.build';
 import { canon, roundTrip } from './helpers';
@@ -21,8 +21,8 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
   const input = c.input();
   const more = c.more?.() ?? [];
   const expected = c.expected();
-  const others = (files: Uint8Array[]) => files.map((b, k) => ({ name: `${name}-${k + 2}`, file: readMidi(b).file }));
-  const result = runStep([{ name, file: readMidi(input).file }, ...others(more)], c.step, ctx);
+  const others = (files: Uint8Array[]) => files.map((b, k) => ({ name: `${name}-${k + 2}`, file: readMidiFile(b).file }));
+  const result = runStep([{ name, file: readMidiFile(input).file }, ...others(more)], c.step, ctx);
   const doc = {
     case: name,
     description: c.description,
@@ -30,8 +30,8 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
     expect: {
       op: c.step.op,
       options: stepOptions(c.step),
-      notes_total: pairNotes(readMidi(input).file).length,
-      notes_out: pairNotes(readMidi(expected[0]).file).length,
+      notes_total: pairNotes(readMidiFile(input).file).length,
+      notes_out: pairNotes(readMidiFile(expected[0]).file).length,
       changed: { min: 1 },
       ...c.expect,
     },
@@ -51,15 +51,15 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
   });
 
   test('the operation gives the expected events', () => {
-    const disk = readMidi(read(`${name}.expected.mid`)).file;
+    const disk = readMidiFile(read(`${name}.expected.mid`)).file;
     expect(result.outputs.length).toBe(expected.length);
     expect(canon(roundTrip(result.outputs[0].file))).toEqual(canon(disk));
-    result.outputs.forEach((o, i) => expect(canon(roundTrip(o.file)), o.name).toEqual(canon(readMidi(expected[i]).file)));
+    result.outputs.forEach((o, i) => expect(canon(roundTrip(o.file)), o.name).toEqual(canon(readMidiFile(expected[i]).file)));
   });
 
   test('the operation gives the expected values', () => {
     const want = JSON.parse(readFileSync(`${DIR}/${name}.expected.json`, 'utf8')).expect as Record<string, unknown>;
-    const r = readMidi(read(`${name}.mid`)).file;
+    const r = readMidiFile(read(`${name}.mid`)).file;
     const disk = more.map((_, k) => read(`${name}.input${k + 2}.mid`));
     expect(runStep([{ name, file: r }, ...others(disk)], { op: want.op as string, ...(want.options as object) }, ctx).changed).toBeGreaterThanOrEqual((want.changed as { min: number }).min);
     expect(pairNotes(r).length).toBe(want.notes_total);

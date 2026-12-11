@@ -9,7 +9,7 @@ import { canon, ev, meter, named, note, noteSet, off, on, sampleFile, tempo } fr
 
 const run = (f: NamedFile, step: Step) => runStep([f], step);
 const only = (f: NamedFile, step: Step) => run(f, step).outputs[0].file;
-const file = (tracks: MidiFileModel['tracks'], format: 0 | 1 = 1): NamedFile => ({ name: 'test', file: { format, division: { ppq: 480 }, tracks } });
+const file = (tracks: MidiFileModel['tracks'], format: 0 | 1 = 1): NamedFile => ({ name: 'test', file: { format, division: { ppq: 480 }, tracks, chunks: [] } });
 
 describe('properties', () => {
   test.each([1, 5, 12, -7, 24])('transpose %i then back gives the original', (n) => {
@@ -238,7 +238,7 @@ describe('operations', () => {
 
   test('merge rescales ticks to the first file’s resolution', () => {
     const a = sampleFile();
-    const b: NamedFile = { name: 'b', file: { format: 0, division: { ppq: 96 }, tracks: [{ events: [tempo(0, 60), ...note(96, 48, 3, 50)], end: 192 }] } };
+    const b: NamedFile = { name: 'b', file: { format: 0, division: { ppq: 96 }, tracks: [{ events: [tempo(0, 60), ...note(96, 48, 3, 50)], end: 192 }], chunks: [] } };
     const r = runStep([a, b], { op: 'merge' });
     const last = r.outputs[0].file.tracks.at(-1)!;
     expect(last.events).toEqual(note(480, 240, 3, 50));
@@ -365,7 +365,7 @@ describe('inspector', () => {
   });
 
   test('time and bars follow tempo and meter changes', () => {
-    const f: MidiFileModel = { format: 1, division: { ppq: 480 }, tracks: [{ events: [tempo(0, 120), meter(0, 3, 4), tempo(960, 60), meter(1440, 6, 8)], end: 1440 + 1440 * 2 }] };
+    const f: MidiFileModel = { format: 1, division: { ppq: 480 }, tracks: [{ events: [tempo(0, 120), meter(0, 3, 4), tempo(960, 60), meter(1440, 6, 8)], end: 1440 + 1440 * 2 }], chunks: [] };
     expect(ticksToSeconds(f, 960)).toBeCloseTo(1);
     expect(ticksToSeconds(f, 1440)).toBeCloseTo(2);
     const m = meterMap(f);
@@ -383,7 +383,7 @@ describe('inspector', () => {
   });
 
   test('an SMPTE file is summarised with a warning', () => {
-    const f: MidiFileModel = { format: 0, division: { fps: 25, ticksPerFrame: 40 }, tracks: [{ events: note(0, 1000, 0, 60), end: 2000 }] };
+    const f: MidiFileModel = { format: 0, division: { fps: 25, ticksPerFrame: 40 }, tracks: [{ events: note(0, 1000, 0, 60), end: 2000 }], chunks: [] };
     const s = summarize(f, 'smpte');
     expect(s.ppq).toBe(480);
     expect(s.seconds).toBeCloseTo(2);

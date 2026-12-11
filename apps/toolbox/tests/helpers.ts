@@ -1,7 +1,6 @@
 /** Test helpers: build models directly, and compare files by their events. */
+import { readMidiFile, writeMidiFile } from '@miditools/core';
 import { pairNotes, trackEnd } from '../src/notes';
-import { readMidi } from '../src/smf/read';
-import { writeMidi } from '../src/smf/write';
 import type { EventData, MidiFileModel, NamedFile, TEvent } from '../src/types';
 
 const sortKeys = (v: unknown): unknown =>
@@ -20,7 +19,7 @@ export function canon(f: MidiFileModel) {
 }
 
 /** Through the writer and back: the form a file has after export. */
-export const roundTrip = (f: MidiFileModel): MidiFileModel => readMidi(writeMidi(f)).file;
+export const roundTrip = (f: MidiFileModel): MidiFileModel => readMidiFile(writeMidiFile(f)).file;
 
 /** Notes as comparable strings, ignoring track and event positions. */
 export const noteSet = (f: MidiFileModel): string[] => pairNotes(f).map((n) => `${n.ch}:${n.pitch}:${n.vel}:${n.start}:${n.end}`).sort();
@@ -53,6 +52,7 @@ export function sampleFile(): NamedFile {
         { events: sort(keys), end: 3840 },
         { events: sort(drums), end: 3840 },
       ],
+      chunks: [],
     },
   };
 }
