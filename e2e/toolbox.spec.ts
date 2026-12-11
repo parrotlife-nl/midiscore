@@ -419,8 +419,10 @@ test('the shared shelf: put the result on it, open it back, see it in the storag
   // The fix is in the file now: the problem it fixed is gone from the shelf copy.
   await expect(page.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveCount(0);
 
+  // Toolbox's storage view shows Toolbox's data only; the shelf is managed in its own panel.
   await page.getByText('Saved in this browser', { exact: true }).first().click();
-  await expect(page.locator('.mt-storage-row[data-ns="shelf"]')).toBeVisible();
+  await expect(page.locator('#files .storage')).toContainText('Nothing saved yet');
+  await expect(page.locator('.mt-storage-row')).toHaveCount(0);
 });
 
 test('a damaged file opens as far as possible and says what was skipped', async ({ page }) => {
@@ -451,4 +453,8 @@ test('saved recipes: a reminder to export them, gone once they are exported', as
   expect((await download).suggestedFilename()).toBe('just-fix.mtrecipe');
   await expect(reminder).toBeEmpty();
   await expect(page.getByRole('button', { name: 'Export saved' })).toBeVisible();
+
+  await page.getByText('Saved in this browser', { exact: true }).first().click();
+  await expect(page.locator('.mt-storage-row')).toHaveCount(1);
+  await expect(page.locator('.mt-storage-row[data-ns="toolbox"]')).toContainText('Toolbox');
 });

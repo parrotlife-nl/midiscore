@@ -135,7 +135,7 @@ export class App {
     devices.onChange = () => this.render();
     void devices.init();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openData(entry.name.replace(/\.midi?$/i, ''), data, { device: entry.device, slot: entry.slot }) });
-    const storage = mountStorageView(this.el.storage, { onDeleted: (ns) => ns === 'toolbox' && this.recipes.reload() });
+    const storage = mountStorageView(this.el.storage, { ns: 'toolbox', onDeleted: (ns) => ns === 'toolbox' && this.recipes.reload() });
     this.el.storageBox.append(h('summary', {}, 'Saved in this browser'), this.el.storage);
     this.el.storageBox.addEventListener('toggle', () => this.el.storageBox.open && void storage.refresh());
 
