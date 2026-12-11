@@ -1,0 +1,675 @@
+/**
+ * Analyzer application: inputs, transport, the engine worker, the dashboard and the piano roll.
+ * MIDI comes in through `Inputs`, goes to the worker in batches, and comes back as snapshots (≤10×/s) that drive the
+ * cards; the roll keeps its own note list from the raw events and redraws on animation frames.
+ */
+import { measureTimestampResolution } from '@miditools/core';
+import { h, ICON } from '@miditools/ui';
+import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
+import { DEMO, Inputs } from '../midi/inputs';
+import { createAnalysis, type Analysis } from './analysis';
+import type { CardEnv } from './cards/card';
+import { Dashboard, defaultLayout } from './dashboard';
+import { drawAnalyzerRoll, type RollNote } from './roll';
+
+type Transport = 'idle' | 'recording' | 'playing';
+
+interface Marker {
+  bar: number;
+  beat: number;
+  t: number;
+  snapshot: Snapshot;
+}
+
+interface OpenFile {
+  name: string;
+  /** The file as the stream a sequencer playing it would send, on its own timeline (first tick at 0 ms). */
+  events: EngineInput[];
+}
+
+const WINDOWS: [WindowSize, string, string][] = [
+  ['4', '4 bars', 'Analyse the last 4 bars'],
+  ['16', '16 bars', 'Analyse the last 16 bars'],
+  ['all', 'Session', 'Analyse the whole session'],
+];
+
+/** No message for this long while recording: "nothing coming in". */
+const SILENCE_MS = 3000;
+/** No clock pulse for this long from a port that was sending clock: "clock lost" (24 ppq at 30 BPM is 83 ms). */
+const CLOCK_LOST_MS = 600;
+/** The roll only ever draws recent notes; older ones are off screen anyway. */
+const ROLL_NOTES = 4000;
+
+function deniedHelp(error: string): string {
+  if (/site permission add-on/i.test(error))
+    return 'Firefox found no MIDI device, so it did not offer access. Connect and switch on your device, quit Firefox completely, start it again and try again. Or use Chrome or Edge.';
+  return `MIDI access was refused${error ? ` (${error})` : ''}. Chrome/Edge: click the icon left of the address and allow MIDI. Firefox: Add-ons and themes → Site permissions, remove this site, reload and try again.`;
+}
+
+export class App {
+  inputs = new Inputs();
+  analysis: Analysis = createAnalysis();
+  transport: Transport = 'idle';
+  snap: Snapshot = emptySnapshot();
+  options: EngineOptions = { window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [] };
+  floorMs = 0.1;
+  dashboard = new Dashboard(defaultLayout());
+  markers: Marker[] = [];
+  file: OpenFile | null = null;
+  /** What the shown session is: a live take, a file (opened or replayed), or nothing yet. */
+  source: 'live' | 'file' | null = null;
+  /** Every message of the current session, for the whole-session result when it stops. */
+  private session: EngineInput[] = [];
+  private pending: EngineInput[] = [];
+  private notes: RollNote[] = [];
+  private open = new Map<string, RollNote>();
+  private voices: { voice: string; port: string; channel: number; drums: boolean }[] = [];
+  private highlight = new Set<number>();
+  private lastMessage = 0;
+  private startedAt = 0;
+  private lastClock = new Map<string, number>();
+  private clockStopped = new Set<string>();
+  private playback: { events: EngineInput[]; next: number } | null = null;
+  /** Time the roll shows when nothing runs (end of the session). */
+  private frozenNow = 0;
+  private rollDirty = true;
+  private msg = { text: '', err: false };
+  private rollHeight = 220;
+
+  el = {
+    app: h('div', { id: 'app' }),
+    bar: h('header', { id: 'topbar' }),
+    notice: h('div', { id: 'notice', role: 'status', 'aria-live': 'polite' }),
+    main: h('main', { id: 'main', 'aria-label': 'Dashboard' }),
+    handle: h('div', { id: 'roll-handle', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Piano roll height', title: 'Drag (or use ↑/↓) to change the piano roll height' }),
+    rollWrap: h('section', { id: 'rollwrap', 'aria-label': 'Piano roll' }),
+    roll: h('canvas', { id: 'roll', role: 'img', 'aria-label': 'Piano roll: one lane per voice, chord names above the bars' }) as HTMLCanvasElement,
+    status: h('footer', { id: 'status' }),
+    file: h('input', { type: 'file', accept: '.mid,.midi', class: 'sr-only', id: 'file-in', tabindex: '-1', 'aria-label': 'Open a MIDI file' }) as HTMLInputElement,
+  };
+
+  private bar = {
+    rec: h('button', { class: 'btn tbtn rec', title: 'Record: listen live and keep the session (R)', 'aria-label': 'Record', html: ICON.rec }),
+    play: h('button', { class: 'btn tbtn', title: 'Play the opened MIDI file through the analysis (Space)', 'aria-label': 'Play', html: ICON.play }),
+    stop: h('button', { class: 'btn tbtn', title: 'Stop (Space)', 'aria-label': 'Stop', html: ICON.stop }),
+    pos: h('span', { class: 'pos num', 'aria-label': 'Position (bar:beat)', title: 'Position (bar:beat)' }, '–:–'),
+    clock: h('span', { class: 'clock', title: 'MIDI clock status' }),
+    clockPick: h('select', { 'aria-label': 'Clock source', title: 'Several inputs send MIDI clock: pick the one that drives timing' }) as HTMLSelectElement,
+    inputs: h('details', { class: 'inputs' }) as HTMLDetailsElement,
+    inputsSummary: h('summary', { class: 'btn', title: 'Pick one or more MIDI inputs' }),
+    inputsList: h('div', { class: 'inputs-panel', role: 'group', 'aria-label': 'MIDI inputs' }),
+    chips: h('span', { class: 'chips' }),
+    windows: [] as HTMLButtonElement[],
+    marker: h('button', { class: 'btn', title: 'Drop a marker at the current bar (M)', 'aria-label': 'Drop marker' }),
+    floor: h('span', { class: 'floor dim', title: 'Precision floor: the smallest time step this browser’s timestamps can show. Timing verdicts finer than this read “can’t tell”.' }),
+  };
+
+  init(root: HTMLElement) {
+    const { app, bar, notice, main, handle, rollWrap, roll, status, file } = this.el;
+    main.append(this.dashboard.el);
+    rollWrap.append(roll);
+    app.append(bar, notice, main, handle, rollWrap, status, file);
+    root.append(app);
+    this.buildBar();
+    this.setRollHeight(this.rollHeight);
+
+    file.addEventListener('change', () => {
+      const f = file.files?.[0];
+      if (f) void this.openFile(f);
+      file.value = '';
+    });
+    this.inputs.onMessage = (port, t, bytes) => this.onMidi(port, t, bytes);
+    this.inputs.onChange = () => this.renderBar();
+    this.inputs.onUnplugged = (name) => this.flash(`${name} was unplugged. The other inputs keep running; it rejoins when you plug it back in.`, true);
+    this.analysis.onMessage = (m) => this.onAnalysis(m);
+    document.addEventListener('keydown', (e) => this.onKey(e));
+    // A focused button or summary activates on Space keyup; Space belongs to play/stop, so cancel that (Enter still works).
+    document.addEventListener('keyup', (e) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key === ' ' && (t instanceof HTMLButtonElement || t?.tagName === 'SUMMARY')) e.preventDefault();
+    });
+    this.setupHandle();
+    window.addEventListener('resize', () => (this.rollDirty = true));
+
+    // Precision floor (Core spec §4.3): a short timestamp-resolution test, shown in the top bar.
+    try {
+      this.floorMs = measureTimestampResolution({ budgetMs: 60 }).floorMs;
+    } catch {
+      this.floorMs = 1;
+    }
+    this.setOptions({ precisionFloorMs: this.floorMs });
+
+    setInterval(() => this.pump(), 20);
+    setInterval(() => this.renderBar(), 250);
+    const frame = () => {
+      if (this.rollDirty || this.transport !== 'idle') this.drawRoll();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    this.renderSnapshot();
+    this.renderBar();
+    this.renderStatus();
+    void this.autoConnect();
+  }
+
+  /** Connect straight away when MIDI was allowed before, so no prompt appears on load. */
+  private async autoConnect() {
+    if (this.inputs.status !== 'idle' || !navigator.permissions) return;
+    try {
+      const p = await navigator.permissions.query({ name: 'midi' as PermissionName });
+      if (p.state === 'granted') await this.inputs.request();
+    } catch {
+      /* permission query not supported */
+    }
+    this.renderBar();
+  }
+
+  // ------------------------------------------------------------------ top bar
+
+  private buildBar() {
+    const b = this.bar;
+    b.rec.addEventListener('click', () => this.toggleRecord());
+    b.play.addEventListener('click', () => this.play());
+    b.stop.addEventListener('click', () => this.stop());
+    b.marker.addEventListener('click', () => this.dropMarker());
+    b.clockPick.addEventListener('change', () => this.setOptions({ clockPort: b.clockPick.value || null }));
+    b.inputs.append(b.inputsSummary, b.inputsList);
+    b.inputs.addEventListener('toggle', () => {
+      if (b.inputs.open && this.inputs.status === 'idle') void this.inputs.request().then(() => this.renderBar());
+    });
+    b.windows = WINDOWS.map(([w, label, title]) => {
+      const btn = h('button', { class: 'seg', title, 'aria-pressed': String(this.options.window === w) }, label);
+      btn.addEventListener('click', () => this.setWindow(w));
+      return btn;
+    });
+    const openBtn = h('button', { class: 'btn', title: 'Open a Standard MIDI File (.mid) to analyse it' }, 'Open file…');
+    openBtn.addEventListener('click', () => this.el.file.click());
+    this.el.bar.append(
+      h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' }, b.rec, b.play, b.stop),
+      b.pos,
+      h('span', { class: 'sep' }),
+      h('div', { class: 'tgroup' }, b.inputs, b.chips),
+      h('span', { class: 'sep' }),
+      h('div', { class: 'tgroup' }, b.clock, b.clockPick),
+      h('span', { class: 'sep' }),
+      h('div', { class: 'segs', role: 'group', 'aria-label': 'Analysis window' }, h('span', { class: 'lbl' }, 'Window'), ...b.windows),
+      h('span', { class: 'sep' }),
+      openBtn,
+      b.marker,
+      h('span', { class: 'spacer' }),
+      b.floor,
+    );
+  }
+
+  private lastInputsSig = '';
+
+  renderBar() {
+    const b = this.bar;
+    const s = this.snap;
+    const running = this.transport !== 'idle';
+    b.rec.classList.toggle('on', this.transport === 'recording');
+    b.rec.setAttribute('aria-pressed', String(this.transport === 'recording'));
+    b.play.disabled = !this.file || this.transport === 'recording';
+    b.play.classList.toggle('on', this.transport === 'playing');
+    b.stop.disabled = !running;
+    b.pos.textContent = s.position ? `${s.position.bar}:${s.position.beat}` : '–:–';
+
+    // Inputs: the list is rebuilt only when it changes, so a focused checkbox keeps focus.
+    const ports = this.inputs.ports();
+    const st = this.inputs.status;
+    const sig = JSON.stringify([st, ports.map((p) => [p.id, p.selected, p.connected])]);
+    if (sig !== this.lastInputsSig) {
+      this.lastInputsSig = sig;
+      const list = b.inputsList;
+      list.replaceChildren();
+      for (const p of ports) {
+        const id = `in-${p.id.replace(/[^\w-]/g, '_')}`;
+        const cb = h('input', { type: 'checkbox', id, checked: p.selected }) as HTMLInputElement;
+        cb.addEventListener('change', () => void this.inputs.setSelected(p.id, cb.checked).then(() => this.renderBar()));
+        list.append(h('div', { class: 'inrow' }, cb, h('label', { for: id }, p.name), p.connected ? '' : h('span', { class: 'warnword' }, 'unplugged')));
+      }
+      if (st === 'idle' || st === 'requesting')
+        list.append(h('p', { class: 'lbl' }, st === 'requesting' ? 'Waiting for MIDI permission…' : 'Opening this list asks for MIDI access to show your devices.'));
+      else if (st === 'unsupported') list.append(h('p', { class: 'lbl' }, 'This browser has no Web MIDI; only the demo sequencer is offered.'));
+      else if (st === 'denied') {
+        const retry = h('button', { class: 'btn small' }, 'Try again');
+        retry.addEventListener('click', () => void this.inputs.request().then(() => this.renderBar()));
+        list.append(h('p', { class: 'lbl warnword' }, 'MIDI access was refused.'), retry);
+      }
+    }
+    const selected = ports.filter((p) => p.selected);
+    b.inputsSummary.textContent = selected.length ? `Inputs (${selected.length})` : 'Inputs';
+    const now = performance.now();
+    const chipSig = selected.map((p) => `${p.id}|${p.connected}|${now - p.lastMessage < 300}`).join(',');
+    if (b.chips.dataset.sig !== chipSig) {
+      b.chips.dataset.sig = chipSig;
+      b.chips.replaceChildren(
+        ...selected.map((p) => {
+          const active = now - p.lastMessage < 300;
+          const state = !p.connected ? 'unplugged' : active ? 'receiving' : 'connected';
+          return h('span', { class: `chip ${p.connected ? '' : 'gone'}`, title: `${p.name}: ${state}` }, h('span', { class: `led ${active ? 'on' : ''}`, 'aria-hidden': 'true' }), this.portName(p.id), p.connected ? '' : h('span', { class: 'warnword' }, ' unplugged'));
+        }),
+      );
+    }
+
+    // Clock status and source.
+    // A file brings its own clock port; the live inputs' clock only counts for live sessions.
+    const clockPorts = this.source === 'file' ? [...s.clock.ports] : [...new Set([...s.clock.ports, ...this.lastClock.keys()])];
+    const source = this.options.clockPort ?? s.clock.port ?? clockPorts[0] ?? null;
+    const lost = this.clockLost(source);
+    let clockText = 'No clock';
+    let clockCls = 'clock';
+    if (source && lost) {
+      clockText = `Clock lost (${this.portName(source)})`;
+      clockCls += ' lost';
+    } else if (source && this.clockStopped.has(source)) clockText = `Clock stopped (${this.portName(source)})`;
+    else if (source && (s.clock.port === source || (this.source !== 'file' && this.lastClock.has(source)))) {
+      clockText = `Clock · ${this.portName(source)}`;
+      clockCls += ' ok';
+    } else if (running) clockText = 'No clock · tempo estimated';
+    b.clock.textContent = clockText;
+    b.clock.className = clockCls;
+    const pickSig = clockPorts.join('|') + '#' + (this.options.clockPort ?? '');
+    if (b.clockPick.dataset.sig !== pickSig) {
+      b.clockPick.dataset.sig = pickSig;
+      b.clockPick.replaceChildren(
+        h('option', { value: '' }, 'First port with clock'),
+        ...clockPorts.map((p) => h('option', { value: p }, this.portName(p))),
+      );
+      b.clockPick.value = this.options.clockPort ?? '';
+    }
+    b.clockPick.hidden = clockPorts.length < 2;
+
+    b.windows.forEach((btn, i) => btn.setAttribute('aria-pressed', String(WINDOWS[i][0] === this.options.window)));
+    const markerText = `Marker${this.markers.length ? ` · ${this.markers.length}` : ''}`;
+    if (b.marker.textContent !== markerText) b.marker.textContent = markerText;
+    b.marker.disabled = !s.position;
+    b.floor.textContent = `Floor ${this.floorMs < 0.095 ? this.floorMs.toFixed(3) : this.floorMs.toFixed(2)} ms`;
+    this.renderNotice();
+  }
+
+  private clockLost(source: string | null): boolean {
+    if (!source || this.transport !== 'recording' || this.clockStopped.has(source)) return false;
+    const last = this.lastClock.get(source);
+    return last !== undefined && performance.now() - last > CLOCK_LOST_MS;
+  }
+
+  // ------------------------------------------------------------------ designed states
+
+  private noticeSig = '';
+
+  private renderNotice() {
+    const st = this.inputs.status;
+    const now = performance.now();
+    const parts: { key: string; node: () => HTMLElement }[] = [];
+    const unplugged = this.inputs.unplugged();
+    const source = this.options.clockPort ?? this.snap.clock.port ?? [...this.lastClock.keys()][0] ?? null;
+    const action = (label: string, fn: () => void) => {
+      const b = h('button', { class: 'btn small' }, label);
+      b.addEventListener('click', fn);
+      return b;
+    };
+    if (st === 'unsupported')
+      parts.push({
+        key: 'unsupported',
+        node: () => h('p', {}, h('strong', {}, 'This browser has no Web MIDI. '), 'Live analysis of your gear needs Chrome, Edge or Firefox on a computer (Safari, iPhone and iPad do not offer it). The demo sequencer and MIDI files work here.'),
+      });
+    else if (st === 'denied')
+      parts.push({ key: 'denied', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'MIDI access refused. '), deniedHelp(this.inputs.error), ' ', action('Try again', () => void this.inputs.request().then(() => this.renderBar()))) });
+    for (const p of unplugged)
+      parts.push({ key: `gone:${p.id}`, node: () => h('p', {}, h('strong', { class: 'warnword' }, `${p.name} is unplugged. `), 'The other inputs keep running; it rejoins when you plug it back in.') });
+    if (this.clockLost(source))
+      parts.push({ key: 'clocklost', node: () => h('p', {}, h('strong', { class: 'warnword' }, 'Clock lost. '), `No MIDI clock from ${this.portName(source!)} for a moment. Tempo is estimated from the notes until it comes back.`) });
+    if (this.transport === 'recording' && now - Math.max(this.lastMessage, this.startedAt) > SILENCE_MS)
+      parts.push({ key: 'silent', node: () => h('p', {}, h('strong', {}, 'Nothing coming in. '), 'No MIDI from the selected inputs. Check the cable, that the device sends MIDI out, and its MIDI channel settings.') });
+    if (this.transport === 'idle' && st === 'ready' && this.inputs.devices().length === 0 && !this.source)
+      parts.push({ key: 'nodevices', node: () => h('p', {}, h('strong', {}, 'No MIDI devices found. '), 'Plug one in (it appears under Inputs), try the demo sequencer, or open a MIDI file.') });
+    if (this.transport === 'idle' && !this.source)
+      parts.push({
+        key: 'welcome',
+        node: () =>
+          h(
+            'p',
+            {},
+            h('strong', {}, 'Nothing playing yet. '),
+            'Pick an input under Inputs and press Record (',
+            h('kbd', {}, 'R'),
+            '), or open a MIDI file. ',
+            action('Try the demo sequencer', () => void this.tryDemo()),
+            ' ',
+            action('Open a MIDI file…', () => this.el.file.click()),
+          ),
+      });
+    const sig = parts.map((p) => p.key).join('|');
+    if (sig === this.noticeSig) return;
+    this.noticeSig = sig;
+    this.el.notice.replaceChildren(...parts.map((p) => p.node()));
+    this.el.notice.hidden = parts.length === 0;
+  }
+
+  private async tryDemo() {
+    await this.inputs.setSelected(DEMO, true);
+    this.record();
+  }
+
+  // ------------------------------------------------------------------ engine
+
+  private setOptions(o: Partial<EngineOptions>) {
+    this.options = { ...this.options, ...o };
+    this.analysis.send({ type: 'options', options: o });
+    this.renderBar();
+  }
+
+  private setWindow(w: WindowSize) {
+    this.setOptions({ window: w });
+    if (this.transport === 'idle') this.analyzeSession();
+  }
+
+  /** Whole-session ("instant") result of the stopped session, with the current options. */
+  private analyzeSession() {
+    if (!this.session.length) return;
+    this.analysis.send({ type: 'analyze-file', events: this.session, options: { ...this.options } });
+  }
+
+  private onAnalysis(m: FromWorker) {
+    // Live snapshots drive the view only while something runs; a stopped session shows its whole-session result.
+    if (m.type === 'snapshot' && this.transport === 'idle') return;
+    if (m.type === 'file-result' && this.transport !== 'idle') return;
+    this.snap = m.snapshot;
+    if (m.type === 'file-result') this.frozenNow = this.session.length ? this.session[this.session.length - 1].t : m.snapshot.t;
+    this.renderSnapshot();
+    this.renderBar();
+    this.rollDirty = true;
+  }
+
+  private cardEnv(): CardEnv {
+    return {
+      portName: (p) => this.portName(p),
+      voiceName: (v) => this.voiceName(v),
+      highlight: this.highlight,
+      setHighlight: (pcs) => {
+        this.highlight = new Set(pcs);
+        this.renderSnapshot();
+        this.rollDirty = true;
+      },
+      live: this.transport !== 'idle',
+    };
+  }
+
+  private renderSnapshot() {
+    this.dashboard.update(this.snap, this.cardEnv());
+  }
+
+  portName(port: string): string {
+    if (port === DEMO) return 'Demo';
+    if (port === 'file') return this.file?.name.replace(/\.midi?$/i, '') || 'File';
+    return port;
+  }
+
+  voiceName(voice: string): string {
+    const i = voice.lastIndexOf(':');
+    return i < 0 ? voice : `${this.portName(voice.slice(0, i))} · ch ${voice.slice(i + 1)}`;
+  }
+
+  // ------------------------------------------------------------------ MIDI in
+
+  private onMidi(port: string, t: number, bytes: number[]) {
+    const s = bytes[0];
+    if (s === 0xf8) {
+      this.lastClock.set(port, performance.now());
+      this.clockStopped.delete(port);
+    } else if (s === 0xfc) this.clockStopped.add(port);
+    else if (s === 0xfa || s === 0xfb) this.clockStopped.delete(port);
+    if (this.transport !== 'recording') return;
+    this.lastMessage = performance.now();
+    this.take({ port, t, bytes });
+  }
+
+  /** One message into the session: the engine batch, the session log and the roll's note list. */
+  private take(ev: EngineInput) {
+    this.pending.push(ev);
+    this.session.push(ev);
+    this.noteEvent(ev);
+  }
+
+  private noteEvent(ev: EngineInput) {
+    const [s, p, v] = ev.bytes;
+    const type = s & 0xf0;
+    if (type !== 0x90 && type !== 0x80) return;
+    const ch = (s & 0x0f) + 1;
+    const voice = `${ev.port}:${ch}`;
+    if (!this.voices.some((x) => x.voice === voice)) {
+      this.voices.push({ voice, port: ev.port, channel: ch, drums: ch === 10 });
+      this.voices.sort((a, b) => (a.port === b.port ? a.channel - b.channel : a.port < b.port ? -1 : 1));
+    }
+    const key = `${voice}/${p}`;
+    const prev = this.open.get(key);
+    if (prev) {
+      prev.end = ev.t;
+      this.open.delete(key);
+    }
+    if (type === 0x90 && v > 0) {
+      const n: RollNote = { voice, pitch: p, vel: v, start: ev.t, end: null };
+      this.notes.push(n);
+      this.open.set(key, n);
+    }
+    this.rollDirty = true;
+  }
+
+  /** Every 20 ms: replay the file's due events and send the batch to the worker. */
+  private pump() {
+    const pb = this.playback;
+    if (pb && this.transport === 'playing') {
+      const now = performance.now();
+      while (pb.next < pb.events.length && pb.events[pb.next].t <= now) this.take(pb.events[pb.next++]);
+      if (pb.next >= pb.events.length) this.finish();
+    }
+    if (this.pending.length) {
+      this.analysis.send({ type: 'input', events: this.pending });
+      this.pending = [];
+    }
+  }
+
+  // ------------------------------------------------------------------ transport
+
+  private clearSession() {
+    this.analysis.send({ type: 'reset' });
+    this.analysis.send({ type: 'options', options: { ...this.options } });
+    this.session = [];
+    this.pending = [];
+    this.notes = [];
+    this.open.clear();
+    this.voices = [];
+    this.markers = [];
+    this.highlight.clear();
+    this.snap = emptySnapshot(performance.now(), this.options.window);
+    this.rollDirty = true;
+  }
+
+  toggleRecord() {
+    if (this.transport === 'recording') this.stop();
+    else this.record();
+  }
+
+  record() {
+    if (this.transport === 'playing') this.stop();
+    if (!this.inputs.selectedIds.length) {
+      this.bar.inputs.open = true;
+      this.flash('Pick an input first: open Inputs and tick one (the demo sequencer needs no hardware).', true);
+      return;
+    }
+    this.clearSession();
+    this.source = 'live';
+    this.transport = 'recording';
+    this.startedAt = performance.now();
+    this.lastMessage = 0;
+    // The demo starts again from bar 1 (it sends Start), so the take lines up with its pattern.
+    if (this.inputs.isSelected(DEMO)) this.inputs.restartDemo();
+    this.flash('Listening. Press R or Stop to end the take.');
+    this.renderSnapshot();
+    this.renderBar();
+  }
+
+  play() {
+    if (!this.file || this.transport === 'recording') return;
+    if (this.transport === 'playing') return this.stop();
+    const evs = this.file.events;
+    if (!evs.length) return;
+    this.clearSession();
+    this.source = 'file';
+    // Shift the file's timeline onto performance.now() so the engine sees it as live MIDI at playback speed.
+    const offset = performance.now() + 100 - evs[0].t;
+    this.playback = { events: evs.map((e) => ({ port: e.port, t: e.t + offset, bytes: e.bytes })), next: 0 };
+    this.transport = 'playing';
+    this.startedAt = performance.now();
+    this.flash(`Playing ${this.file.name} through the analysis.`);
+    this.renderSnapshot();
+    this.renderBar();
+  }
+
+  /** End of the file reached. */
+  private finish() {
+    this.playback = null;
+    this.transport = 'idle';
+    this.flash(`Played ${this.file?.name ?? 'the file'} to the end. Showing the whole-session result.`);
+    this.afterStop();
+  }
+
+  stop() {
+    if (this.transport === 'idle') return;
+    const was = this.transport;
+    this.transport = 'idle';
+    this.playback = null;
+    this.pump();
+    for (const n of this.open.values()) n.end = performance.now();
+    this.open.clear();
+    this.flash(was === 'recording' ? `Stopped. ${this.session.length} messages kept; showing the whole-session result.` : 'Stopped.');
+    this.afterStop();
+  }
+
+  private afterStop() {
+    this.frozenNow = this.session.length ? this.session[this.session.length - 1].t : performance.now();
+    this.analyzeSession();
+    this.renderSnapshot();
+    this.renderBar();
+    this.rollDirty = true;
+  }
+
+  async openFile(f: File) {
+    this.stop();
+    let events: EngineInput[];
+    try {
+      events = fileToInputs(new Uint8Array(await f.arrayBuffer()), { clock: true, port: 'file', startMs: 0 });
+    } catch (err) {
+      this.flash(`Could not read ${f.name}: ${err instanceof Error ? err.message : String(err)}`, true);
+      return;
+    }
+    if (!events.length) {
+      this.flash(`${f.name} has no MIDI events to analyse.`, true);
+      return;
+    }
+    this.file = { name: f.name, events };
+    this.clearSession();
+    this.source = 'file';
+    for (const e of events) {
+      this.session.push(e);
+      this.noteEvent(e);
+    }
+    for (const n of this.open.values()) n.end = events[events.length - 1].t;
+    this.open.clear();
+    this.flash(`Opened ${f.name}. Press Play (Space) to hear it through the analysis at playback speed.`);
+    this.afterStop();
+  }
+
+  dropMarker() {
+    const pos = this.snap.position;
+    if (!pos) return;
+    this.markers.push({ bar: pos.bar, beat: pos.beat, t: this.snap.t, snapshot: this.snap });
+    this.flash(`Marker ${this.markers.length} at bar ${pos.bar}.`);
+    this.renderBar();
+  }
+
+  private onKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'SELECT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
+    if (tgt === this.el.handle && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
+    if (e.key === ' ') {
+      // Space is play/stop everywhere (Core spec §7); buttons still activate with Enter.
+      e.preventDefault();
+      if (this.transport !== 'idle') this.stop();
+      else this.play();
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      this.toggleRecord();
+    } else if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      this.dropMarker();
+    } else if (e.key === 'Escape' && this.transport !== 'idle') this.stop();
+  }
+
+  // ------------------------------------------------------------------ roll
+
+  private setRollHeight(px: number) {
+    const max = Math.max(120, window.innerHeight - 240);
+    this.rollHeight = Math.round(Math.max(80, Math.min(max, px)));
+    this.el.rollWrap.style.height = `${this.rollHeight}px`;
+    this.el.handle.setAttribute('aria-valuenow', String(this.rollHeight));
+    this.el.handle.setAttribute('aria-valuemin', '80');
+    this.el.handle.setAttribute('aria-valuemax', String(max));
+    this.rollDirty = true;
+  }
+
+  private setupHandle() {
+    const hd = this.el.handle;
+    hd.addEventListener('pointerdown', (e) => {
+      hd.setPointerCapture(e.pointerId);
+      const y0 = e.clientY;
+      const h0 = this.rollHeight;
+      const move = (ev: PointerEvent) => this.setRollHeight(h0 + (y0 - ev.clientY));
+      const up = () => {
+        hd.removeEventListener('pointermove', move);
+        hd.removeEventListener('pointerup', up);
+      };
+      hd.addEventListener('pointermove', move);
+      hd.addEventListener('pointerup', up);
+    });
+    hd.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp') this.setRollHeight(this.rollHeight + 24);
+      else if (e.key === 'ArrowDown') this.setRollHeight(this.rollHeight - 24);
+      else return;
+      e.preventDefault();
+    });
+  }
+
+  private drawRoll() {
+    this.rollDirty = false;
+    const s = this.snap;
+    drawAnalyzerRoll(this.el.roll, {
+      notes: this.notes.length > ROLL_NOTES ? this.notes.slice(-ROLL_NOTES) : this.notes,
+      lanes: this.voices.map((v) => ({ voice: v.voice, name: this.voiceName(v.voice), drums: v.drums })),
+      now: this.transport === 'idle' ? this.frozenNow : performance.now(),
+      grid: s.grid,
+      chords: s.chords.recent,
+      scale: s.key.best?.scale ?? null,
+      highlight: this.highlight,
+    });
+  }
+
+  // ------------------------------------------------------------------ status line
+
+  flash(text: string, err = false) {
+    this.msg = { text, err };
+    this.renderStatus();
+  }
+
+  private renderStatus() {
+    const s = this.el.status;
+    s.replaceChildren(
+      h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
+      h('span', { class: 'spacer' }),
+      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play/stop ', h('kbd', {}, 'R'), ' record ', h('kbd', {}, 'M'), ' marker'),
+      h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
+    );
+  }
+}
