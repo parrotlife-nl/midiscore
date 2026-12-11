@@ -311,3 +311,59 @@ test('draws a 50,000-note file quickly', async ({ page }) => {
   expect(normal).toBeLessThan(50);
   expect(fit).toBeLessThan(250);
 });
+
+/** A drum loop on channel 1 (most DAWs' default), with a General MIDI electric snare (40) and closed hi-hat (42). */
+function drumLoop(): Buffer {
+  const meta: MidiEvent[] = [
+    { deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: 500000 },
+    { deltaTime: 0, meta: true, type: 'timeSignature', numerator: 4, denominator: 4, metronome: 24, thirtyseconds: 8 },
+    { deltaTime: 0, meta: true, type: 'endOfTrack' },
+  ];
+  const hit = (noteNumber: number): MidiEvent[] => [
+    { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber, velocity: 100 },
+    { deltaTime: 240, type: 'noteOff', channel: 0, noteNumber, velocity: 0 },
+  ];
+  const drums: MidiEvent[] = [{ deltaTime: 0, meta: true, type: 'trackName', text: 'Drums' }, ...[36, 42, 40, 42, 36, 42, 40, 42].flatMap(hit), { deltaTime: 0, meta: true, type: 'endOfTrack' }];
+  return Buffer.from(writeMidi({ header: { format: 1, numTracks: 2, ticksPerBeat: 480 }, tracks: [meta, drums] }));
+}
+
+test('target device: a TR-8S problem is fixed, drums are mapped with the table, and play to a simulated output', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'loop.mid', mimeType: 'audio/midi', buffer: drumLoop() });
+  await expect(page.locator('#status')).toContainText('Opened loop.mid');
+
+  const target = page.getByLabel('Target device');
+  await expect(target.locator('option', { hasText: 'Roland TR-8S' })).toHaveCount(1);
+  await target.selectOption({ label: 'Roland TR-8S' });
+  const problems = page.getByRole('region', { name: 'Problems' });
+  await expect(problems).toContainText('Parts on channels the TR-8S doesn’t use');
+  await expect(problems).toContainText('No sequencer data for this device');
+  const steps = page.getByRole('list', { name: 'Steps' });
+
+  await page.getByRole('button', { name: 'Map to device', exact: true }).click();
+  const form = page.getByRole('region', { name: 'Map to device options' });
+  const table = form.getByRole('table', { name: 'Drum mapping' });
+  await expect(table.getByRole('row')).toHaveCount(4); // header, 36, 40, 42
+  await table.getByLabel('On the TR-8S for 40 Electric snare').selectOption({ label: '38 Snare drum' });
+  await expect(form.getByRole('textbox')).toHaveValue('40=38');
+  await expect(page.getByRole('status', { name: 'Preview' })).toContainText('2 drum notes mapped from General MIDI to the TR-8S');
+  await table.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: process.env.TOOLBOX_DEVICE_SHOT || 'test-results/toolbox-device.png' });
+
+  await problems.getByRole('button', { name: 'Fix: Parts on channels the TR-8S doesn’t use' }).click();
+  await expect(steps.getByRole('listitem')).toHaveCount(1);
+  await expect(steps).toContainText('Fit to device');
+  await expect(problems).not.toContainText('Parts on channels');
+
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(steps.getByRole('listitem')).toHaveCount(2);
+  await expect(steps).toContainText('Map to device');
+
+  await page.getByLabel('Play to').selectOption({ label: 'Simulated device (no sound)' });
+  await expect(page.getByLabel('Channel for Drums')).toHaveValue('10');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Playing edited to Simulated device (no sound)');
+  await expect(page.getByRole('status', { name: 'MIDI out' })).toHaveText(/^[1-9]\d* MIDI messages received$/);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Playback state' })).toHaveText('Stopped');
+});

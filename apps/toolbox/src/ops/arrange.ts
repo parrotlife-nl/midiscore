@@ -1,7 +1,9 @@
 /** Splitting into sections, ports and drum voices; joining, extracting and repeating (proposal §7, Structure). */
 import { barPosition, barTick, channelsOf, fileLength, isChannelEvent, isDrumTrack, isNoteOff, isNoteOn, meterMap, pairNotes, ppqOf, tempoAt, tempoMap } from '../notes';
 import type { EventData, MidiFileModel, NamedFile, Operation, TEvent, Track } from '../types';
+import { noteName } from '@miditools/core';
 import { drumLabel, gmDrumName } from './gmdrums';
+import { profileFor } from './profile';
 import { barEnd } from './retime';
 import { tempoEvent } from './timing';
 import { clone, num, perFile, plural, result, safeName, sliceFile, str, uniqueNames } from './util';
@@ -227,11 +229,14 @@ export const splitPerDrumVoice: Operation = {
   id: 'splitPerDrumVoice',
   name: 'Split per drum voice',
   group: 'structure',
-  description: 'Make one file per drum sound (for samplers), named after its General MIDI drum name, like song-Closed Hi-Hat. Only drum tracks are used.',
-  options: [],
-  defaults: {},
+  description: 'Make one file per drum sound (for samplers), named after its drum name, like song-Closed Hi-Hat: General MIDI’s, or a device’s sound names. Only drum tracks are used.',
+  options: [{ key: 'device', label: 'Names from', type: 'device', none: 'General MIDI drum names' }],
+  defaults: { device: '' },
   scoped: false,
-  apply: perFile(({ name, file }) => {
+  apply: perFile(({ name, file }, o, _s, ctx) => {
+    const p = o.device ? profileFor(ctx, String(o.device)) : null;
+    const soundName = (n: number) => (p && noteName(p, n)) || gmDrumName(n);
+    const label = (n: number) => (p ? (noteName(p, n) ? `${n} ${noteName(p, n)}` : `note ${n}`) : drumLabel(n));
     const drums = file.tracks.map(isDrumTrack);
     // Drum notes: channel 10 notes, or every note of a track named like a drum track that does not use channel 10.
     const drumCh = file.tracks.map((t, i) => (drums[i] ? (channelsOf(t).includes(9) ? [9] : channelsOf(t)) : []));
@@ -253,8 +258,8 @@ export const splitPerDrumVoice: Operation = {
             }),
           ),
         }));
-      return { name: `${name}-${safeName(gmDrumName(p) ?? `note ${p}`)}`, file: out };
+      return { name: `${name}-${safeName(soundName(p) ?? `note ${p}`)}`, file: out };
     });
-    return result(uniqueNames(outputs), outputs.length, `Split into ${plural(outputs.length, 'drum voice')}: ${pitches.map(drumLabel).join(', ')}`);
+    return result(uniqueNames(outputs), outputs.length, `Split into ${plural(outputs.length, 'drum voice')}: ${pitches.map(label).join(', ')}`);
   }),
 };

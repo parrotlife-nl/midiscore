@@ -7,11 +7,13 @@ import { h } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
+import { deviceFindings } from '../ops/device';
 import { fileLength, meterMap, pairNotes, trackName, type Note } from '../notes';
 import { OPERATIONS, getOp, runStep } from '../ops';
 import { readMidi } from '../smf/read';
 import { writeMidi } from '../smf/write';
 import type { NamedFile, OpGroup, OpResult, Operation, Options, Step } from '../types';
+import { devices, mappingTable, OutputPicker } from './device';
 import { optionForm } from './forms';
 import { RecipeUI } from './recipes';
 import { summaryOf, type SummaryView } from './summary';
@@ -72,6 +74,8 @@ export class App {
   /** The page's one scheduler (Core spec §4.2). */
   scheduler = new Scheduler();
   player = new Player(this.scheduler);
+  /** Built-in sound or a MIDI output, next to Play. */
+  output = new OutputPicker(() => this.renderTransport());
   /** Piano roll or event list in the centre. */
   tab: 'roll' | 'events' = 'roll';
   /** Which panel shows on narrow screens, where the three columns become tabs. */
@@ -124,6 +128,8 @@ export class App {
       void this.openFiles([...(e.dataTransfer?.files ?? [])]);
     });
     document.addEventListener('keydown', (e) => this.onKey(e));
+    devices.onChange = () => this.render();
+    void devices.init();
 
     this.render();
   }
@@ -141,7 +147,7 @@ export class App {
       try {
         const data = new Uint8Array(await f.arrayBuffer());
         const { file, skipped } = readMidi(data);
-        const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }), origNotes: pairNotes(file) };
+        const o: Opened = { id: this.nextId++, name, bytes: f.size, data, skipped, history: new History({ name, file }, devices.cache), origNotes: pairNotes(file) };
         this.files.push(o);
         // Files opened while batching join the batch; they don't pull the page back to the file view.
         if (this.centre === 'batch') this.cur = o;
@@ -166,6 +172,8 @@ export class App {
   pickOp(op: Operation | null) {
     this.op = op;
     this.opValues = op ? structuredClone(op.defaults) : {};
+    // A device option starts at the target device, so Map to device and Fit to device need no extra pick.
+    if (op?.options.some((o) => o.key === 'device' && o.type === 'device') && devices.target) this.opValues.device = devices.target;
     this.renderSide();
   }
 
@@ -215,7 +223,10 @@ export class App {
   togglePlay() {
     const v = this.view;
     if (!v?.shown || !v.notes.length) return;
-    if (!this.player.playing) this.player.seekTick(this.roll.playhead);
+    if (!this.player.playing) {
+      this.player.seekTick(this.roll.playhead);
+      this.player.output = this.output.out(v.shown.file);
+    }
     this.player.toggle();
     this.roll.playing = this.player.playing;
     this.renderTransport();
@@ -362,6 +373,7 @@ export class App {
       h('button', { class: 'btn', disabled: !c?.history.canUndo, title: 'Undo (Ctrl+Z)', onclick: () => this.undo() }, 'Undo'),
       h('button', { class: 'btn', disabled: !c?.history.canRedo, title: 'Redo (Ctrl+Shift+Z)', onclick: () => this.redo() }, 'Redo'),
       h('span', { class: 'spacer' }),
+      devices.pickerEl(),
       (this.view?.outputs.length ?? 0) > 1 ? h('button', { class: 'btn', onclick: () => this.exportShown(true) }, `Export all (${this.view!.outputs.length})`) : '',
       h('button', { class: 'btn primary', disabled: !shown, onclick: () => this.exportShown() }, 'Export'),
     );
@@ -441,8 +453,12 @@ export class App {
       h('span', { class: 'ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
         h('button', { class: `btn small ${p.which === 'a' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
         h('button', { class: `btn small ${p.which === 'b' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
+      this.output.el(v?.shown?.file ?? null, () => {
+        if (v?.shown) this.player.output = this.output.out(v.shown.file);
+        this.renderTransport();
+      }),
       h('span', { class: 'pos num', 'aria-label': 'Position' }, v?.bars.length ? bbt(v.bars, Math.round(this.roll.playhead)) : ''),
-      h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}` : 'Stopped'),
+      h('span', { class: 'lbl state', role: 'status', 'aria-label': 'Playback state' }, p.playing ? `Playing ${p.which === 'a' ? 'original' : 'edited'}${p.output ? ` to ${p.output.port.name}` : ''}` : 'Stopped'),
     );
   }
 
@@ -465,14 +481,20 @@ export class App {
   }
 
   private problemsEl(v: View) {
-    const probs = v.shown ? findProblems(v.shown.file) : [];
+    const dev = devices.targetProfile;
+    const found = v.shown && dev ? deviceFindings(v.shown.file, dev) : [];
+    const probs = [...(v.shown ? findProblems(v.shown.file) : []), ...found.filter((p) => p.count > 0)];
+    const notes = found.filter((p) => p.count === 0);
+    const failed = devices.target && devices.cache.failed.get(devices.target);
     return h('div', { class: 'problems', role: 'region', 'aria-label': 'Problems' },
       h('h2', {}, 'Problems'),
+      failed ? h('p', { class: 'lbl err' }, `Target device: ${failed}`) : null,
       probs.length
         ? h('ul', {}, ...probs.map((p) => h('li', {},
             h('div', { class: 'ptext' }, h('strong', {}, p.title), h('span', { class: 'num count' }, ` ${p.count}`), h('p', { class: 'lbl' }, p.detail)),
-            p.fix ? h('button', { class: 'btn', 'aria-label': `Fix: ${p.title}`, onclick: () => this.push(p.fix!, `Fix ${p.title.toLowerCase()}`) }, 'Fix') : null)))
-        : h('p', { class: 'lbl' }, 'No problems found.'));
+            p.fix ? h('button', { class: 'btn', 'aria-label': `Fix: ${p.title}`, onclick: () => this.push(p.fix!, `Fix ${p.title[0].toLowerCase()}${p.title.slice(1)}`) }, 'Fix') : null)))
+        : h('p', { class: 'lbl' }, dev ? `No problems found, also for the ${dev.id === 'gm' ? 'General MIDI' : dev.model}.` : 'No problems found.'),
+      ...notes.map((p) => h('p', { class: 'lbl devnote' }, h('strong', {}, `${p.title}. `), p.detail)));
   }
 
   private renderSide() {
@@ -491,7 +513,13 @@ export class App {
     const detail = op
       ? h('section', { class: 'opdetail', 'aria-label': `${op.name} options` },
           h('h3', {}, op.name), h('p', { class: 'lbl' }, op.description),
-          optionForm(op.options, this.opValues, (vals) => { this.opValues = vals; this.renderPreview(); }),
+          optionForm(op.options, this.opValues, (vals) => {
+            const redraw = op.id === 'mapToDevice' && (vals.device !== this.opValues.device || vals.from !== this.opValues.from);
+            this.opValues = vals;
+            if (redraw) this.renderSide();
+            else this.renderPreview();
+          }),
+          op.id === 'mapToDevice' && this.view?.shown ? mappingTable(this.view.shown.file, this.opValues, (text) => { this.opValues = { ...this.opValues, overrides: text }; this.renderSide(); }) : null,
           op.scoped && this.view?.summary ? this.scope.el(this.view.summary.tracks, this.view.bars, this.roll.selectedNotes()) : h('p', { class: 'lbl' }, 'Works on the whole file.'),
           this.el.preview,
           h('button', { class: 'btn primary', disabled: !has, onclick: () => this.apply() }, 'Apply'))
@@ -508,7 +536,7 @@ export class App {
     p.classList.remove('err');
     if (!op || !v?.shown) return void (p.textContent = op ? 'Open a file to preview.' : '');
     try {
-      const r = runStep(v.outputs, this.opStep()!);
+      const r = runStep(v.outputs, this.opStep()!, devices.cache);
       const outs = r.outputs.length === v.outputs.length ? '' : r.outputs.length ? ` → ${r.outputs.length} files` : ' → empty result';
       p.textContent = (r.changed ? r.summary : 'Nothing to change') + outs + (r.warnings.length ? ` (${r.warnings.join('; ')})` : '');
     } catch (err) {

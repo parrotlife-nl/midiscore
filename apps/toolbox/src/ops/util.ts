@@ -1,6 +1,6 @@
 /** Building blocks shared by the operations: copying, scope tests, editing events by index and results. */
 import { isNoteOff, pairNotes, type Note } from '../notes';
-import type { EventData, MidiFileModel, NamedFile, OpResult, Options, Scope, TEvent } from '../types';
+import type { EventData, MidiFileModel, NamedFile, OpContext, OpResult, Options, Scope, TEvent } from '../types';
 
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -67,8 +67,8 @@ export function result(outputs: NamedFile[], changed: number, summary: string, w
 }
 
 /** Lifts a one-file operation to the Operation signature: each input separately, results combined. */
-export function perFile(fn: (f: NamedFile, o: Options, s?: Scope) => OpResult) {
-  return (inputs: NamedFile[], o: Options, s?: Scope): OpResult => combine(inputs.map((f) => ({ name: f.name, r: fn(f, o, s) })));
+export function perFile(fn: (f: NamedFile, o: Options, s?: Scope, ctx?: OpContext) => OpResult) {
+  return (inputs: NamedFile[], o: Options, s?: Scope, ctx?: OpContext): OpResult => combine(inputs.map((f) => ({ name: f.name, r: fn(f, o, s, ctx) })));
 }
 
 export function combine(parts: { name: string; r: OpResult }[]): OpResult {
@@ -78,6 +78,7 @@ export function combine(parts: { name: string; r: OpResult }[]): OpResult {
     changed: parts.reduce((s, p) => s + p.r.changed, 0),
     summary: parts.map((p) => `${p.name}: ${p.r.summary}`).join('; '),
     warnings: parts.flatMap((p) => p.r.warnings.map((w) => `${p.name}: ${w}`)),
+    ...(parts.some((p) => p.r.findings) ? { findings: parts.flatMap((p) => p.r.findings ?? []) } : {}),
   };
 }
 
