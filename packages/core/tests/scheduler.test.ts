@@ -13,7 +13,7 @@ function recorder(clock: VirtualClock) {
     direction: 'output',
     state: 'connected',
     send: (data, ts) => sent.push({ at: clock.now(), data: Array.from(data), ts }),
-    clear: () => clears++,
+    clear: () => (clears++, true),
   };
   return { port, sent, clears: () => clears };
 }
@@ -48,13 +48,33 @@ describe('Scheduler', () => {
       direction: 'output',
       state: 'connected',
       send: (data, ts) => queued.push({ ts: ts ?? clock.now(), data: Array.from(data) }),
-      clear: () => (queued = queued.filter((m) => m.ts <= clock.now())),
+      clear: () => ((queued = queued.filter((m) => m.ts <= clock.now())), true),
     };
     for (const t of [1300, 1350, 1390, 1450]) scheduler.send(port, [0x90, 60, 100], t);
     scheduler.pattern({ start: 1380, intervalMs: 40, events: (_i, t) => [{ t, output: port, data: [0xf8] }] });
     scheduler.at(1400, () => scheduler.stop()); // runs up to 200 ms early
     clock.advanceTo(3000);
     expect(queued.map((m) => m.ts).sort((x, y) => x - y)).toEqual([1300, 1350, 1380, 1390]);
+  });
+
+  test('stop() does not re-send to a port that cannot clear its queue', () => {
+    const { clock, scheduler } = setup();
+    const queued: number[] = [];
+    const port: MidiOutputPort = {
+      id: 'noclear',
+      name: 'No clear',
+      manufacturer: '',
+      kind: 'simulated',
+      direction: 'output',
+      state: 'connected',
+      send: (_data, ts) => queued.push(ts ?? clock.now()),
+      clear: () => false,
+    };
+    for (const t of [1300, 1350, 1390, 1450]) scheduler.send(port, [0x90, 60, 100], t);
+    scheduler.at(1400, () => scheduler.stop());
+    clock.advanceTo(3000);
+    // Each note before the stop exactly once (1450 was not handed over yet when the callback ran at 1225).
+    expect(queued).toEqual([1300, 1350, 1390]);
   });
 
   test('stop(t) ends at t: earlier events still go out, later ones never', () => {
