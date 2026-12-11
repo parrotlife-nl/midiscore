@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { generalMidi, PROFILES_VERSION, resolveProfile } from '../packages/core/src/profiles/index';
+import { generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile } from '../packages/core/src/profiles/index';
 export { PROFILES_PATH } from '../packages/core/src/profiles/index';
 import type { DeviceProfile, MidiGuidePin, ProfileIndex } from '../packages/core/src/profiles/index';
 
@@ -70,6 +70,8 @@ export function profileIndex(profiles: DeviceProfile[]): ProfileIndex {
       },
       todo: p.notes.filter((n) => n.startsWith('TODO')).length,
     })),
+    // Each work once, however many profiles draw on it.
+    attribution: [...new Map(profiles.flatMap((p) => p.attribution).map((a) => [`${a.work} ${a.source}`, a])).values()],
   };
 }
 
@@ -79,5 +81,6 @@ export function publishedFiles(root: string): Map<string, string> {
   const files = new Map<string, string>();
   for (const p of profiles) files.set(`${p.id}.json`, JSON.stringify(p));
   files.set('index.json', JSON.stringify(profileIndex(profiles)));
+  files.set(MIDI_GUIDE_NOTICE, read(join(root, 'midi-guide', 'LICENSE')));
   return files;
 }

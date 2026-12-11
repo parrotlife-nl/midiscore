@@ -96,7 +96,7 @@ const profiles: Plugin = {
         const path = (req.url ?? '').split('?')[0];
         const body = path.startsWith(PROFILES_PATH) ? publishedFiles(here('./profiles')).get(path.slice(PROFILES_PATH.length)) : undefined;
         if (body === undefined) return next();
-        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Content-Type', path.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/json');
         res.end(body);
       } catch (e) {
         next(e);

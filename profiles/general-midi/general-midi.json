@@ -1703,5 +1703,15 @@
   "base": {
     "midi_guide": null,
     "overrides": []
-  }
+  },
+  "attribution": [
+    {
+      "work": "Miditools General MIDI profile",
+      "creator": "Miditools contributors",
+      "licence": "CC0 1.0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://github.com/parrotlife-nl/miditools/tree/main/profiles/general-midi",
+      "changes": "None."
+    }
+  ]
 }

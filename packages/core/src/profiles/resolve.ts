@@ -4,7 +4,7 @@
  */
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
 import { ProfileError, schemaProblems, validateFile } from './schema';
-import type { DeviceExtension, DeviceProfile, ProfileIndex, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
+import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
 
@@ -27,6 +27,27 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
 export function validateProfile(value: unknown, what = 'Device profile'): DeviceProfile {
   return validateFile<DeviceProfile>(value, 'device-profile.schema.json', ['device-profile'], what);
 }
+
+const BY_SA = { licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/' };
+/** File name of MIDI Guide's licence text, published next to the resolved profiles. */
+export const MIDI_GUIDE_NOTICE = 'LICENSE-midi-guide.txt';
+
+export const midiGuideAttribution = (pin: MidiGuidePin): Attribution => ({
+  work: 'MIDI Guide',
+  creator: 'Pencil Research and contributors',
+  ...BY_SA,
+  source: `${pin.repository}/tree/${pin.commit}`,
+  changes: 'CSV rows converted to JSON and combined with Miditools device extensions; rows replaced by overrides are listed in base.overrides.',
+  notice: MIDI_GUIDE_NOTICE,
+});
+
+export const EXTENSIONS_ATTRIBUTION: Attribution = {
+  work: 'Miditools device extensions',
+  creator: 'Miditools contributors',
+  ...BY_SA,
+  source: 'https://github.com/parrotlife-nl/miditools/tree/main/profiles',
+  changes: 'Resolved into one file per device.',
+};
 
 /** Checks a published index.json. */
 export function validateProfileIndex(value: unknown, what = 'Profile index'): ProfileIndex {
@@ -161,7 +182,10 @@ export function resolveProfile(inputs: ProfileInputs): DeviceProfile {
     sources: layers.flatMap((l) => l.sources ?? []),
     notes: layers.flatMap((l) => l.notes ?? []),
     base: { midi_guide: controlsFile || triggersFile ? inputs.pin ?? null : null, overrides: overrides.map((o) => o.upstream!) },
+    attribution: [],
   };
+  if (profile.base.midi_guide) profile.attribution.push(midiGuideAttribution(profile.base.midi_guide));
+  if (ext || overrides.length) profile.attribution.push(EXTENSIONS_ATTRIBUTION);
   problems.push(...schemaProblems(profile, 'device-profile.schema.json'));
   if (problems.length) throw new ProfileError(`Profile ${id} does not resolve`, problems);
   return profile;

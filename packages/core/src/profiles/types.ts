@@ -164,6 +164,20 @@ export interface DeviceProfile {
   sources: ProfileSource[];
   notes: string[];
   base: { midi_guide: MidiGuidePin | null; overrides: string[] };
+  /** Every work the data comes from, with its licence: CC BY-SA 4.0 requires it to travel with the data. */
+  attribution: Attribution[];
+}
+
+/** Creator, licence, link and what was changed, as CC BY-SA 4.0 §3(a) asks of shared adapted material. */
+export interface Attribution {
+  work: string;
+  creator: string;
+  licence: string;
+  licence_url: string;
+  source: string;
+  changes: string;
+  /** The licence text, published next to the data. */
+  notice?: string;
 }
 
 export interface MidiGuidePin {
@@ -190,4 +204,5 @@ export interface ProfileIndex {
   schemaVersion: 1;
   version: string;
   profiles: ProfileIndexEntry[];
+  attribution: Attribution[];
 }

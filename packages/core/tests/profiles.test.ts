@@ -27,6 +27,7 @@ import {
   swingPreset,
   validateExtension,
   validateProfile,
+  MIDI_GUIDE_NOTICE,
   validateProfileIndex,
   validateVocabulary,
   vocabulary,
@@ -274,7 +275,15 @@ describe('lookups', () => {
 describe('published profiles', () => {
   test('one file per profile plus the index, under the repository version', () => {
     const out = publishedFiles(PROFILES);
-    expect([...out.keys()].sort()).toEqual([...all.map((p) => `${p.id}.json`), 'index.json'].sort());
+    expect([...out.keys()].sort()).toEqual([...all.map((p) => `${p.id}.json`), 'index.json', MIDI_GUIDE_NOTICE].sort());
+    // CC BY-SA 4.0: creator, licence, link and changes travel with every file built on MIDI Guide.
+    expect(out.get(MIDI_GUIDE_NOTICE)).toMatch(/Attribution-ShareAlike 4\.0/);
+    for (const p of all) {
+      const works = p.attribution.map((a) => a.work);
+      if (p.base.midi_guide) expect(p.attribution).toContainEqual(expect.objectContaining({ work: 'MIDI Guide', creator: 'Pencil Research and contributors', licence: 'CC BY-SA 4.0', notice: MIDI_GUIDE_NOTICE }));
+      expect(works.length, `${p.id} names its sources`).toBeGreaterThan(0);
+    }
+    expect(generalMidi().attribution[0].licence).toBe('CC0 1.0');
     expect(PROFILES_PATH).toBe(`/data/profiles/${PROFILES_VERSION}/`);
     expect(PROFILES_VERSION).toBe(JSON.parse(read(join(ROOT, 'package.json'))).version);
     const index = profileIndex(all);

@@ -28,7 +28,7 @@ const tools = readdirSync(appsDir, { withFileTypes: true })
   .map((e) => `${e.name}/index.html`);
 // Resolved device profiles under the repository version (Core spec §5.3): the index and the built-in General MIDI.
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const profiles = [`data/profiles/${version}/index.json`, `data/profiles/${version}/gm.json`];
+const profiles = [`data/profiles/${version}/index.json`, `data/profiles/${version}/gm.json`, `data/profiles/${version}/LICENSE-midi-guide.txt`];
 const REQUIRED = ['index.html', '404.html', ...tools, 'vendor/verovio/verovio-module.mjs', 'vendor/verovio/verovio.mjs', ...profiles];
 const missing = REQUIRED.filter((f) => !existsSync(join(root, f)));
 if (missing.length) {

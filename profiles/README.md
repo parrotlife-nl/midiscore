@@ -13,7 +13,7 @@ Device data, the music vocabulary and the schemas of Miditools' own files (Profi
 
 Manufacturer and device names (folder and file names, `identity.manufacturer` and `identity.model`) match MIDI Guide's exactly, so an extension finds its CSV by path.
 
-**Resolving** runs at build time (`scripts/profiles.ts`, called by the Vite plugin): MIDI Guide + extension + overrides → one JSON per device at `/data/profiles/<version>/<id>.json`, plus `index.json`. `<version>` is the repository version in `package.json` (Profiles proposal §9). A voice or CC type pointing at a MIDI Guide row that isn't there fails the build.
+**Resolving** runs at build time (`scripts/profiles.ts`, called by the Vite plugin): MIDI Guide + extension + overrides → one JSON per device at `/data/profiles/<version>/<id>.json`, plus `index.json`. `<version>` is the repository version in `package.json` (Profiles proposal §9). A voice or CC type pointing at a MIDI Guide row that isn't there fails the build. Every resolved profile and `index.json` carry an `attribution` list (work, creator, licence, link, changes), and MIDI Guide's licence text is published next to them as `LICENSE-midi-guide.txt`, as CC BY-SA 4.0 asks of shared adapted data.
 
 **Facts and sources.** Every extension lists its `sources` with a verification status (`hardware`, `documentation`, `community`, `untested`). Data not yet sourced is not guessed: it is a `notes` line starting with `TODO`.
 

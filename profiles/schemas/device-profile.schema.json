@@ -4,7 +4,7 @@
   "title": "Miditools resolved device profile",
   "description": "The merged view every tool reads (Profiles proposal §4): MIDI Guide rows (controls, triggers) with the extension and overrides applied, voices resolved to notes and controls. Published at /data/profiles/<version>/<id>.json.",
   "type": "object",
-  "required": ["app", "kind", "schemaVersion", "id", "manufacturer", "model", "identity", "controls", "triggers", "voices", "sources", "notes", "base"],
+  "required": ["app", "kind", "schemaVersion", "id", "manufacturer", "model", "identity", "controls", "triggers", "voices", "sources", "notes", "base", "attribution"],
   "additionalProperties": false,
   "properties": {
     "app": { "const": "miditools" },
@@ -84,6 +84,24 @@
           ]
         },
         "overrides": { "type": "array", "items": { "type": "string" }, "description": "Upstream pull requests of the overrides applied." }
+      }
+    },
+    "attribution": { "type": "array", "items": { "$ref": "#/$defs/attribution" } }
+  },
+  "$defs": {
+    "attribution": {
+      "type": "object",
+      "description": "Creator, licence, link and modification notice of a work the data comes from (CC BY-SA 4.0 §3(a)).",
+      "required": ["work", "creator", "licence", "licence_url", "source", "changes"],
+      "additionalProperties": false,
+      "properties": {
+        "work": { "type": "string", "minLength": 1 },
+        "creator": { "type": "string", "minLength": 1 },
+        "licence": { "type": "string", "minLength": 1 },
+        "licence_url": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "changes": { "type": "string", "minLength": 1 },
+        "notice": { "type": "string", "minLength": 1, "description": "The licence text, published next to the data." }
       }
     }
   }
