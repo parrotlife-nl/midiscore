@@ -2,7 +2,10 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Connect, Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+
+/** Topic worktrees live in .worktrees/ inside the repository: whole checkouts no tool may scan or watch. */
+export const WORKTREES = '**/.worktrees/**';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -90,6 +93,9 @@ export default defineConfig({
   appType: 'mpa',
   plugins: [pages, spikeIsolation],
   resolve: { alias: dirs('./packages').map(alias) },
+  server: { watch: { ignored: [WORKTREES] } },
+  // Vite crawls every .html under the root for dependencies by default; the pages are the only entries.
+  optimizeDeps: { entries: Object.keys(PAGES) },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
@@ -99,6 +105,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts', 'apps/*/tests/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, WORKTREES],
     environment: 'node',
     testTimeout: 30000,
   },
