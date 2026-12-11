@@ -8,14 +8,33 @@ import { channelsOf, fileLength, isChannelEvent, isDrumTrack, meterMap, pairNote
 import type { MidiFileModel, NamedFile, Operation, Problem, Scope, Step } from '../types';
 import { splitEveryBars } from './arrange';
 import { GRIDS, quantize } from './timing';
+import { closeVoices } from './closevoice';
 import { deviceLabel, profileFor } from './profile';
 import { Editor, noteInScope, parsePairs, perFile, plural, remapPitches, result, str } from './util';
 
 /** The device's note for a sound of the source map, through the shared voice ids; `_alt` and its base stand in for each other. */
 export function targetNote(src: DeviceProfile, tgt: DeviceProfile, note: number): number | null {
   const v = voiceForNote(src, note);
+  return v ? voiceTarget(tgt, v) : null;
+}
+
+const voiceTarget = (tgt: DeviceProfile, v: string): number | null =>
+  voiceNote(tgt, v) ?? (v.endsWith('_alt') ? voiceNote(tgt, v.slice(0, -4)) : voiceNote(tgt, `${v}_alt`));
+
+/**
+ * The device's note for a sound, or else for the nearest sound it has (`closeVoices`); `close` is set when a stand-in
+ * was used, so the user is told.
+ */
+export function nearNote(src: DeviceProfile, tgt: DeviceProfile, note: number): { note: number; close: boolean } | null {
+  const v = voiceForNote(src, note);
   if (!v) return null;
-  return voiceNote(tgt, v) ?? (v.endsWith('_alt') ? voiceNote(tgt, v.slice(0, -4)) : voiceNote(tgt, `${v}_alt`));
+  const exact = voiceTarget(tgt, v);
+  if (exact !== null) return { note: exact, close: false };
+  for (const c of closeVoices(v)) {
+    const n = voiceTarget(tgt, c);
+    if (n !== null) return { note: n, close: true };
+  }
+  return null;
 }
 
 /** A note for people on a device: "42 Closed hi-hat", or "note 90". */
@@ -28,6 +47,8 @@ export interface DrumMapRow {
   source: string | null;
   /** The target note the voices give, or null. */
   auto: number | null;
+  /** `auto` is a close sound standing in for one the device lacks. */
+  close: boolean;
   /** The note it becomes: the override, else `auto`, else unchanged (null). */
   target: number | null;
 }
@@ -36,13 +57,14 @@ export interface DrumMapRow {
 const drumTrackSet = (file: MidiFileModel) => new Set(file.tracks.flatMap((t, i) => (isDrumTrack(t) ? [i] : [])));
 
 /** One row per drum note in the file: what the voices map it to, and what the overrides make of that. */
-export function drumMapRows(file: MidiFileModel, src: DeviceProfile, tgt: DeviceProfile, overrides: Map<number, number>, scope?: Scope): DrumMapRow[] {
+export function drumMapRows(file: MidiFileModel, src: DeviceProfile, tgt: DeviceProfile, overrides: Map<number, number>, scope?: Scope, close = true): DrumMapRow[] {
   const drums = drumTrackSet(file);
   const counts = new Map<number, number>();
   for (const n of pairNotes(file)) if (drums.has(n.track) && noteInScope(scope, n)) counts.set(n.pitch, (counts.get(n.pitch) ?? 0) + 1);
   return [...counts].sort((a, b) => a[0] - b[0]).map(([note, count]) => {
-    const auto = targetNote(src, tgt, note);
-    return { note, count, source: noteName(src, note), auto, target: overrides.get(note) ?? auto };
+    const near = close ? nearNote(src, tgt, note) : null;
+    const auto = close ? (near?.note ?? null) : targetNote(src, tgt, note);
+    return { note, count, source: noteName(src, note), auto, close: !!near?.close, target: overrides.get(note) ?? auto };
   });
 }
 
@@ -51,20 +73,21 @@ export const mapToDevice: Operation = {
   name: 'Map to device',
   group: 'mapping',
   description:
-    'Turn a General MIDI drum part (or another device’s drum map) into this device’s notes, sound by sound. Adjust the table to send a sound elsewhere; sounds the device does not have stay as they are and are listed.',
+    'Turn a General MIDI drum part (or another device’s drum map) into this device’s notes, sound by sound. A sound the device does not have goes to the closest one it has (electric snare to snare), unless you switch that off; adjust the table to send a sound elsewhere. Sounds with nothing close stay as they are and are listed.',
   options: [
     { key: 'device', label: 'Device', type: 'device' },
     { key: 'from', label: 'From the drum map of', type: 'device' },
+    { key: 'close', label: 'Use the closest sound when the device lacks one', type: 'boolean' },
     { key: 'overrides', label: 'Changes to the table: from=to pairs, e.g. 40=38', type: 'text' },
   ],
-  defaults: { device: GENERAL_MIDI_ID, from: GENERAL_MIDI_ID, overrides: '' },
+  defaults: { device: GENERAL_MIDI_ID, from: GENERAL_MIDI_ID, close: true, overrides: '' },
   scoped: true,
   apply: perFile(({ name, file }, o, scope, ctx) => {
     const tgt = profileFor(ctx, str(o, 'device'));
     const src = profileFor(ctx, str(o, 'from'));
     const { pairs, bad } = parsePairs(str(o, 'overrides'), (n) => Number.isInteger(n) && n >= 0 && n <= 127);
     if (bad !== undefined) return result([{ name, file: structuredClone(file) }], 0, 'Nothing changed', [`Could not read “${bad}” in the table changes: write pairs of note numbers like 40=38, separated by commas.`]);
-    const rows = drumMapRows(file, src, tgt, new Map(pairs), scope);
+    const rows = drumMapRows(file, src, tgt, new Map(pairs), scope, o.close !== false);
     if (!rows.length) return result([{ name, file: structuredClone(file) }], 0, 'No drum notes to map');
     const map = new Map(rows.flatMap((r) => (r.target === null ? [] : [[r.note, r.target] as [number, number]])));
     const drums = drumTrackSet(file);
@@ -72,6 +95,8 @@ export const mapToDevice: Operation = {
     const r = remapPitches(file, scope, (p) => map.get(p) ?? p, skip);
     const left = rows.filter((x) => x.target === null);
     const warnings = left.length ? [`No sound on the ${deviceLabel(tgt)} for ${left.map((x) => soundLabel(src, x.note)).join(', ')}: left as ${left.length === 1 ? 'it was' : 'they were'}.`] : [];
+    const near = rows.filter((x) => x.close && x.target === x.auto);
+    if (near.length) warnings.push(`Closest sound used for ${near.map((x) => `${soundLabel(src, x.note)} → ${soundLabel(tgt, x.auto!)}`).join(', ')}.`);
     return result([{ name, file: r.file }], r.moved, r.moved ? `${plural(r.moved, 'drum note')} mapped from ${deviceLabel(src)} to the ${deviceLabel(tgt)}` : `Every drum note already plays the same sound on the ${deviceLabel(tgt)}`, warnings);
   }),
 };
@@ -319,7 +344,7 @@ export const fitToDevice: Operation = {
       const gm = generalMidi();
       const lacking = new Set<number>();
       for (const t of parts.drum) {
-        const r = remapPitches(cur, { tracks: [t] }, (n) => (noteName(p, n) !== null ? n : (targetNote(gm, p, n) ?? (lacking.add(n), n))));
+        const r = remapPitches(cur, { tracks: [t] }, (n) => (noteName(p, n) !== null ? n : (nearNote(gm, p, n)?.note ?? (lacking.add(n), n))));
         cur = r.file;
         if (r.moved) say(t, `${plural(r.moved, 'drum note')} mapped`);
         changed += r.moved;
