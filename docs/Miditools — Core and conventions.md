@@ -71,10 +71,9 @@ site/                start page
 
 ### 4.1 MIDI
 
-- One interface for input and output. Web MIDI now; a native implementation (`midir`) in the desktop app later. Nothing outside `core` touches Web MIDI.
+- One interface for input and output. Web MIDI now; a native implementation (`midir`) in the desktop app later. Nothing outside `core` touches Web MIDI (enforced by the architecture test), except the spike pages (`spike/`), which measure raw Web MIDI.
 - **Several inputs and outputs at once.** A voice is identified by **port + channel**.
 - SysEx is requested only by tools that need it (Librarian, Profiles' tester); the permission prompt is explained first.
-- Web MIDI is used only inside `packages/core` (enforced by the architecture test); the spike page is the one exception, because it measures raw Web MIDI.
 - Devices are recognised by **port name** in every tool; an Identity Request (SysEx) is sent only by the Librarian and Profiles.
 - **Simulated ports** with programmable behaviour: the demo sequencer (patterns, clock), a clock with tempo error, jitter, drift and dropped pulses, a loopback with a delay distribution and losses, a SysEx device that answers from fixtures.
 
