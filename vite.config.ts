@@ -68,21 +68,22 @@ const pages: Plugin = {
 };
 
 // Production gets these headers from public/_headers; this mirrors them for dev and preview.
-const isolateSpike: Connect.NextHandleFunction = (req, res, next) => {
-  if (req.url?.startsWith('/spike/isolated')) {
+const PLAIN_SPIKE = new Set(['/spike', '/spike/', '/spike/index.html']);
+const isolate: Connect.NextHandleFunction = (req, res, next) => {
+  if (!PLAIN_SPIKE.has((req.url ?? '').split('?')[0])) {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   }
   next();
 };
 
-const spikeIsolation: Plugin = {
-  name: 'spike-isolation',
+const isolation: Plugin = {
+  name: 'cross-origin-isolation',
   configureServer(server) {
-    server.middlewares.use(isolateSpike);
+    server.middlewares.use(isolate);
   },
   configurePreviewServer(server) {
-    server.middlewares.use(isolateSpike);
+    server.middlewares.use(isolate);
   },
 };
 
@@ -120,7 +121,7 @@ export default defineConfig({
   // Absolute base: pages sit at different depths (/ and /score/) and share one assets folder.
   base: '/',
   appType: 'mpa',
-  plugins: [pages, spikeIsolation, profiles],
+  plugins: [pages, isolation, profiles],
   resolve: { alias: dirs('./packages').map(alias) },
   server: { watch: { ignored: [WORKTREES] } },
   // Vite crawls every .html under the root for dependencies by default; the pages are the only entries.
