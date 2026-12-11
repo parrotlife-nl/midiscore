@@ -1,0 +1,15 @@
+{
+  "case": "straight-16ths-120",
+  "description": "Sequencer-tight straight 16ths at 120 BPM, a C major arpeggio figure, 2 bars.",
+  "source": "generated",
+  "expect": {
+    "tempo_bpm": { "value": 120, "tolerance": 0.5 },
+    "meter": "4/4",
+    "bars": 2,
+    "key": { "tonic": "C", "mode": "major" },
+    "notes_total": 32,
+    "swing_pct": { "value": 50, "tolerance": 1 },
+    "grid": "16",
+    "clefs": ["treble"]
+  }
+}
