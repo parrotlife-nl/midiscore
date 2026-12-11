@@ -23,7 +23,6 @@ The seven tool proposals were written independently. This spec settles everythin
 | Toolbox | `/toolbox`, `apps/toolbox` | Inspect, fix and batch-edit MIDI files |
 | Profiles | `/profiles`, `apps/profiles` | What Miditools knows about each device; the shared device data |
 
-- The proposals' working names (Midiscore, Midianalyzer, Midipractice, Miditiming, Midilibrarian, File toolbox) are retired; documents are renamed *Score — Proposal* and so on.
 - Repository: `parrotlife-nl/miditools` (today's `midiscore`, renamed). Site: `miditools.parrotlife.nl`, start page at `/`, `midiscore.parrotlife.nl` redirects to `/score`.
 
 ## 3. Repository and packages
