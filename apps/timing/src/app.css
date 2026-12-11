@@ -28,7 +28,7 @@ kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn.primary { border-color: var(--text); }
 .btn.big { min-height: 36px; padding: var(--s2) var(--s5); font-weight: 600; }
-input[type='text'], input[type='number'], select { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
+input[type='text'], input[type='number'], select, textarea { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; }
 input[type='number'] { width: 96px; }
 input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14px; margin: 0; }
 select { max-width: 200px; }
@@ -176,3 +176,7 @@ table.compare-table th[scope='row'] { color: var(--text-dim); }
   #app { grid-template-columns: 180px minmax(0, 1fr); grid-template-rows: auto auto auto auto; height: auto; min-height: 100vh; }
   #report { grid-column: 1 / -1; border-left: none; border-top: 1px solid var(--line); }
 }
+.device-hint p { margin: var(--s2) 0 var(--s1); }
+.device-hint ul { margin: 0 0 var(--s2); padding-left: 1.2em; }
+.setup-desc { display: flex; flex-direction: column; align-items: stretch; gap: var(--s1); margin: var(--s3) 0; }
+.setup-desc textarea { width: 100%; resize: vertical; font: inherit; color: inherit; }

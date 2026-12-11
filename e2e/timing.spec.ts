@@ -45,10 +45,17 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   // The chart has a table alternative behind Details.
   await card.getByText('Details').click();
   await expect(card.locator('table.data').first()).toBeVisible();
+  await expect(card.locator('.details')).toContainText('Tempo per 10 s window');
+  await expect(card.locator('.details')).toContainText(/Start, Stop and Continue|No Start, Stop or Continue/);
+
+  // The setup's description is the user's own words and is kept.
+  await page.locator('#setup-description').fill('Scarlett 18i8, 1 m DIN cables, no hub');
+  await page.locator('#setup-description').blur();
 
   // Runs are kept per setup: after a reload the last verdict is still there.
   await page.reload();
   await expect(page.getByRole('button', { name: /Clock stability/ })).toContainText(/Tight|Acceptable|Loose|Short|Can’t tell/);
+  await expect(page.locator('#setup-description')).toHaveValue('Scarlett 18i8, 1 m DIN cables, no hub');
   expect(errors).toEqual([]);
 });
 
