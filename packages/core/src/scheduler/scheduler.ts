@@ -178,9 +178,9 @@ export class Scheduler {
     this.queue.filter((e) => before(e.ev));
     this.batch.filter((e) => before(e.ev));
     // Sources end here; whatever they still have before `t` waits in the queue.
+    // Their handles stay as they are: queued events carry them, and those before `t` must still go out.
     for (const s of this.sources) {
       if (!s.handle.cancelled) for (const ev of s.src.pull(t)) if (before(ev)) this.queue.push(ev.t, { ev, handle: s.handle });
-      s.handle.cancelled = true;
     }
     this.sources = [];
     const now = this.clock.now();

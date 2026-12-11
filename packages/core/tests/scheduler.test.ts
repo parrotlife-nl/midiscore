@@ -77,6 +77,26 @@ describe('Scheduler', () => {
     expect(queued).toEqual([1300, 1350, 1390]);
   });
 
+  test('stop(t) keeps source events before t, including ones queued past the look-ahead', () => {
+    const { clock, scheduler, out } = setup();
+    // Each note's off comes 300 ms later, beyond the look-ahead, so it waits in the queue.
+    scheduler.pattern({
+      start: 1300,
+      intervalMs: 500,
+      events: (_i, t) => [
+        { t, output: out.port, data: [0x90, 60, 100] },
+        { t: t + 300, output: out.port, data: [0x80, 60, 0] },
+      ],
+    });
+    scheduler.stop(2000);
+    clock.advanceTo(4000);
+    expect(out.sent.map((s) => [s.ts, s.data[0]])).toEqual([
+      [1300, 0x90],
+      [1600, 0x80],
+      [1800, 0x90],
+    ]);
+  });
+
   test('stop(t) ends at t: earlier events still go out, later ones never', () => {
     const { clock, scheduler, out } = setup();
     for (const t of [1500, 1900, 2100, 2500]) scheduler.send(out.port, [0x90, 60, 100], t);
