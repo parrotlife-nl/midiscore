@@ -1,0 +1,92 @@
+{
+  "case": "s05-melody-swing",
+  "description": "melody with 58 % swing (16ths) and human timing spread of 6 ms",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 110,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 4,
+    "key": {
+      "tonic": "E",
+      "mode": "aeolian"
+    },
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "xd:synth": {
+        "channel": 1,
+        "notes": 44,
+        "swing_pct": {
+          "value": 58,
+          "tolerance": 2
+        },
+        "offset_ms": {
+          "value": 0,
+          "tolerance": 2
+        },
+        "spread_sd_ms": 6.0,
+        "spread_clip_sd": 3,
+        "spread_seed": 254,
+        "applied_ms": [
+          -3.221,
+          3.229,
+          -2.206,
+          -3.575,
+          -1.873,
+          -9.226,
+          -3.113,
+          6.161,
+          -3.244,
+          -1.782,
+          2.172,
+          0.284,
+          7.534,
+          -8.857,
+          -6.281,
+          -7.275,
+          4.004,
+          3.759,
+          -1.502,
+          -0.292,
+          -4.622,
+          3.897,
+          -6.089,
+          -7.232,
+          -0.004,
+          4.398,
+          -6.273,
+          -1.721,
+          14.366,
+          -1.703,
+          2.311,
+          5.088,
+          -8.518,
+          -5.748,
+          -14.888,
+          2.076,
+          8.907,
+          2.533,
+          3.11,
+          -12.175,
+          -4.861,
+          4.421,
+          2.557,
+          -7.205
+        ]
+      }
+    },
+    "notes_total": 44,
+    "ghosts": {
+      "xd:synth": 0
+    },
+    "accents": {
+      "xd:synth": 8
+    },
+    "swing_grid": {
+      "xd:synth": "16th"
+    }
+  }
+}

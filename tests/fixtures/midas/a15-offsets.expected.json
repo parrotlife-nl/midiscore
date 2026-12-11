@@ -1,0 +1,70 @@
+{
+  "case": "a15-offsets",
+  "description": "bass laid back +11 ms, hats ahead -4 ms, kick on the grid",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 120,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 32,
+        "offset_ms": {
+          "value": 0,
+          "tolerance": 2
+        },
+        "swing_pct": {
+          "value": 50,
+          "tolerance": 2
+        }
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 128,
+        "offset_ms": {
+          "value": -4,
+          "tolerance": 2
+        },
+        "swing_pct": {
+          "value": 50,
+          "tolerance": 2
+        }
+      },
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 64,
+        "offset_ms": {
+          "value": 11,
+          "tolerance": 2
+        },
+        "swing_pct": {
+          "value": 50,
+          "tolerance": 2
+        }
+      }
+    },
+    "notes_total": 224,
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tb3:bass": 0
+    },
+    "accents": {
+      "tr8s:kick": 32,
+      "tr8s:hihat_closed": 32,
+      "tb3:bass": 8
+    },
+    "swing_grid": {
+      "tr8s:kick": "16th",
+      "tr8s:hihat_closed": "16th",
+      "tb3:bass": "16th"
+    }
+  }
+}

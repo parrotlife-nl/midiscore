@@ -1,0 +1,39 @@
+{
+  "case": "s02-bassline",
+  "description": "16th-note acid bassline with accents and overlapping (sliding) notes",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 124,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 2,
+    "loop_bars": 2,
+    "key": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 24,
+        "overlapping_notes": 7,
+        "pitches": [
+          33,
+          36,
+          45
+        ]
+      }
+    },
+    "notes_total": 24,
+    "ghosts": {
+      "tb3:bass": 0
+    },
+    "accents": {
+      "tb3:bass": 8
+    }
+  }
+}

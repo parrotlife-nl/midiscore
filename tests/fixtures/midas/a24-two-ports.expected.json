@@ -1,0 +1,77 @@
+{
+  "case": "a24-two-ports",
+  "description": "two drum parts on channel 10 from two ports (one file, a MIDI port meta event per track): port 0 kick + hats, port 1 snare, clap, rim",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 128,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "port0:tr8s:kick": {
+        "channel": 10,
+        "notes": 32,
+        "port": 0
+      },
+      "port0:tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 128,
+        "port": 0
+      },
+      "port1:tr8s:rimshot": {
+        "channel": 10,
+        "notes": 24,
+        "port": 1
+      },
+      "port1:tr8s:snare": {
+        "channel": 10,
+        "notes": 16,
+        "port": 1
+      },
+      "port1:tr8s:clap": {
+        "channel": 10,
+        "notes": 16,
+        "port": 1
+      }
+    },
+    "notes_total": 216,
+    "ports": [
+      {
+        "port": 0,
+        "channel": 10,
+        "voices": [
+          "kick",
+          "hihat_closed"
+        ]
+      },
+      {
+        "port": 1,
+        "channel": 10,
+        "voices": [
+          "snare",
+          "clap",
+          "rimshot"
+        ]
+      }
+    ],
+    "ghosts": {
+      "port0:tr8s:kick": 0,
+      "port0:tr8s:hihat_closed": 0,
+      "port1:tr8s:rimshot": 0,
+      "port1:tr8s:snare": 0,
+      "port1:tr8s:clap": 0
+    },
+    "accents": {
+      "port0:tr8s:kick": 32,
+      "port0:tr8s:hihat_closed": 32,
+      "port1:tr8s:rimshot": 0,
+      "port1:tr8s:snare": 16,
+      "port1:tr8s:clap": 0
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "case": "a01-straight-128",
+  "description": "straight 4/4 at 128 BPM, tight",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 128,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 8,
+    "loop_bars": 1,
+    "key": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 32
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 128
+      },
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 64
+      },
+      "tr8s:clap": {
+        "channel": 10,
+        "notes": 16
+      }
+    },
+    "notes_total": 240,
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tb3:bass": 0,
+      "tr8s:clap": 0
+    },
+    "accents": {
+      "tr8s:kick": 32,
+      "tr8s:hihat_closed": 32,
+      "tb3:bass": 8,
+      "tr8s:clap": 16
+    }
+  }
+}

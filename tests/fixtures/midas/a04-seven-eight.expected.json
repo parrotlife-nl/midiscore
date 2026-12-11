@@ -1,0 +1,34 @@
+{
+  "case": "a04-seven-eight",
+  "description": "7/8 at 140 BPM, kick on 1, 3 and 5 (the grouping is intent: the engine counts 7 beats, no beat groups)",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 140,
+      "tolerance": 0.5
+    },
+    "meter": "7/8",
+    "bars": 8,
+    "loop_bars": 1,
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 24
+      }
+    },
+    "notes_total": 24,
+    "meter_grouping": [
+      2,
+      2,
+      3
+    ],
+    "ghosts": {
+      "tr8s:kick": 0
+    },
+    "accents": {
+      "tr8s:kick": 24
+    }
+  }
+}

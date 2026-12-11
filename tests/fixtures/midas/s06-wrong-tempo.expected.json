@@ -1,0 +1,51 @@
+{
+  "case": "s06-wrong-tempo",
+  "description": "the tempo meta event says 120 but the music is 128: tempo must be estimated from the notes",
+  "source": "midas#249",
+  "expect": {
+    "tempo_bpm": {
+      "value": 128,
+      "tolerance": 0.5
+    },
+    "meter": "4/4",
+    "bars": 4,
+    "key": {
+      "tonic": "A",
+      "mode": "aeolian"
+    },
+    "ghost_velocity_lt": 40,
+    "accent_velocity_gte": 100,
+    "voices": {
+      "tr8s:kick": {
+        "channel": 10,
+        "notes": 16
+      },
+      "tr8s:hihat_closed": {
+        "channel": 10,
+        "notes": 64
+      },
+      "tb3:bass": {
+        "channel": 3,
+        "notes": 32
+      },
+      "tr8s:clap": {
+        "channel": 10,
+        "notes": 8
+      }
+    },
+    "notes_total": 120,
+    "file_tempo_bpm": 120,
+    "ghosts": {
+      "tr8s:kick": 0,
+      "tr8s:hihat_closed": 0,
+      "tb3:bass": 0,
+      "tr8s:clap": 0
+    },
+    "accents": {
+      "tr8s:kick": 16,
+      "tr8s:hihat_closed": 16,
+      "tb3:bass": 4,
+      "tr8s:clap": 8
+    }
+  }
+}
