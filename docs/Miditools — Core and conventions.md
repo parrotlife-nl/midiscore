@@ -76,8 +76,8 @@ site/                start page
 - SysEx is requested only by tools that need it (Librarian, Profiles' tester); the permission prompt is explained first.
 - Devices are recognised by **port name** in every tool; an Identity Request (SysEx) is sent only by the Librarian and Profiles.
 - **Simulated ports** with programmable behaviour: the demo sequencer (patterns, clock), a clock with tempo error, jitter, drift and dropped pulses, a loopback with a delay distribution and losses, a SysEx device that answers from fixtures.
-- **Input timestamps are corrected in `core`.** Chromium on Windows stamps every input about 20 ms early, a constant offset from `performance.now()`. For each port, `core` learns the offset from the smallest gap between handler time and timestamp, and applies it when that gap is negative or more than 2 ms. Tools never read raw event timestamps.
-- `core` never calls `open()` on a port that is already open: in Firefox that call is suspected never to settle (the spike's loopback checks hung; retest pending).
+- **Input timestamps are corrected in `core`.** On Windows, Chromium stamps input about 20 ms early and Firefox about 125 ms, a constant offset from `performance.now()`. For each port, `core` learns the offset from the smallest gap between handler time and timestamp, and applies it when that gap is negative or more than 2 ms. Tools never read raw event timestamps.
+- `core` never calls `open()` (setting the message handler opens a port). In Firefox, `open()` on an already open port never settles (spike, #8).
 - Firefox asks for a site-permission add-on for Web MIDI, and again for SysEx; tools say so in the permission state.
 
 ### 4.2 Timeline and scheduling
@@ -144,7 +144,7 @@ site/                start page
 
 | Data | Format |
 | --- | --- |
-| Notes | Standard MIDI File (read type 0 and 1, write type 1); MIDI Clip File later |
+| Notes | Standard MIDI File (read type 0, 1 and 2; write type 1, or the type as found when a file is kept lossless); MIDI Clip File later |
 | Notation, key, chord symbols | MusicXML 4.0 (`.musicxml`, `.mxl`) |
 | Raw device dumps | `.syx` |
 | Event logs | MIDI file, plus midicsv-style CSV |
@@ -223,11 +223,11 @@ The spike pages (`spike/`, plain and cross-origin isolated) measure raw Web MIDI
 | Input round-trip jitter (Chromium) | P99 about 1 ms (Chrome 1.1 plain, 0.9 isolated; Edge 1.3 isolated); 500 of 500 notes, none lost |
 | Output scheduling jitter (Chromium) | P99 1–2 ms |
 | Clock sent from a worker | jitter P99 1.6–4 ms: a browser-sent clock rarely reads *tight*, and Timing's own-clock result says so |
-| Input timestamps (Chromium, Windows) | about 20 ms early; corrected in `core` (§4.1) |
+| Input timestamps | early by a constant offset: about 20 ms in Chromium, about 125 ms in Firefox (Windows). Corrected in `core` (§4.1). Confirmed on real gear: Chrome round trip median 1.89 ms, spread 1.55 ms |
 | Timer step | Chromium 0.1 ms plain, 0.005 ms isolated; Firefox 1 ms plain, 0.02 ms isolated |
 | Web MIDI under COOP/COEP | works in all three, SysEx included |
 | Hidden tab, worker refill | 30 s: clean in Chrome and Edge (0 missed); 30 minutes (Edge): 43,233 of 86,401 pulses sent, the page frozen for 17 minutes |
-| Firefox loopback | open: every check after the first hung (suspected cause in §4.1), so no Firefox figures yet; a retest is pending |
+| Firefox (162) | Web MIDI and SysEx work, after a site-permission add-on for each. Input jitter P99 2 ms plain, 1.1 ms isolated. Output jitter P99 2 ms plain, 1 ms isolated. No folder access |
 | Audio clock against `performance.now()` | +21 ms a minute |
 | Folder access | Chrome and Edge only (§4.7) |
 | Safari | untested (no Mac available) |
