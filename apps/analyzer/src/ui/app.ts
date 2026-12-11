@@ -283,6 +283,11 @@ export class App {
     this.renderNotice();
   }
 
+  /** An opened file that holds MIDI but no notes (only tempo, CC or SysEx): say so instead of "nothing playing". */
+  private fileWithoutNotes(): boolean {
+    return this.source === 'file' && !!this.file && !this.file.events.some((e) => (e.bytes[0] & 0xf0) === 0x90 && (e.bytes[2] ?? 0) > 0);
+  }
+
   private clockLost(source: string | null): boolean {
     if (!source || this.transport !== 'recording' || this.clockStopped.has(source)) return false;
     const last = this.lastClock.get(source);
@@ -319,6 +324,11 @@ export class App {
       parts.push({ key: 'silent', node: () => h('p', {}, h('strong', {}, 'Nothing coming in. '), 'No MIDI from the selected inputs. Check the cable, that the device sends MIDI out, and its MIDI channel settings.') });
     if (this.transport === 'idle' && st === 'ready' && this.inputs.devices().length === 0 && !this.source)
       parts.push({ key: 'nodevices', node: () => h('p', {}, h('strong', {}, 'No MIDI devices found. '), 'Plug one in (it appears under Inputs), try the demo sequencer, or open a MIDI file.') });
+    if (this.fileWithoutNotes())
+      parts.push({
+        key: 'nonotes',
+        node: () => h('p', {}, h('strong', {}, `No notes in ${this.file!.name}. `), 'It holds MIDI, but no notes to analyse (only tempo, controllers or SysEx, for example). Open another file or record from an input.'),
+      });
     if (this.transport === 'idle' && !this.source)
       parts.push({
         key: 'welcome',
@@ -388,6 +398,7 @@ export class App {
         this.rollDirty = true;
       },
       live: this.transport !== 'idle',
+      idle: this.fileWithoutNotes() ? 'No notes in this file.' : 'Nothing playing yet.',
     };
   }
 
