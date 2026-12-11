@@ -11,6 +11,8 @@ import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard } from './dashboard';
 import { Library } from './library';
+import { defaultLayout } from './layout';
+import { Settings } from './settings';
 import { persistDashboard } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
 import { hasNotes, idleText, noNotesNotice } from './states';
@@ -58,6 +60,7 @@ export class App {
   floorMs = 0.1;
   dashboard = new Dashboard();
   library = new Library(this.dashboard);
+  settings = new Settings(() => this.storageCleared());
   /** Why the stored dashboard was not loaded (another storage version, unreadable, no storage). */
   private layoutNotice: string | null = null;
   markers: Marker[] = [];
@@ -164,7 +167,10 @@ export class App {
   private async restoreDashboard() {
     let warned = false;
     // `data-dashboard-saved` says whether every change is written (tests reload only once it is).
-    const mark = (busy: boolean) => (document.documentElement.dataset.dashboardSaved = busy ? 'no' : 'yes');
+    const mark = (busy: boolean) => {
+      document.documentElement.dataset.dashboardSaved = busy ? 'no' : 'yes';
+      if (!busy) this.settings.saved();
+    };
     const { notice, saver } = await persistDashboard(
       this.dashboard,
       undefined,
@@ -181,6 +187,16 @@ export class App {
       if (document.visibilityState === 'hidden') saver.flushNow();
     });
     this.layoutNotice = notice ?? null;
+    this.renderBar();
+  }
+
+  /**
+   * The Analyzer's stored data was deleted: show the default layout and no saved layouts, as the next load would.
+   * Without this the next change would write the old saved layouts back. Restore does not save, so storage stays empty.
+   */
+  private storageCleared() {
+    this.dashboard.restore({ layout: defaultLayout(), saved: [] });
+    this.layoutNotice = null;
     this.renderBar();
   }
 
@@ -225,6 +241,7 @@ export class App {
       b.marker,
       h('span', { class: 'spacer' }),
       b.floor,
+      this.settings.wrap(),
     );
   }
 
