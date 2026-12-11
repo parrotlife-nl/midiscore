@@ -11,6 +11,11 @@ export const OFFSET_LIMIT_MS = 2;
 export class StampMapper {
   /** Smallest handler time − timestamp so far; Infinity before the first message. */
   private minDelay = Infinity;
+  /**
+   * Last time handed out. The offset applies from the first message; while the minimum settles it shrinks (a slow
+   * first message on a correct browser gives a temporary offset that heals), and mapped times must not step back.
+   */
+  private last = -Infinity;
 
   /** The offset added to timestamps now (0 while the port looks right). */
   get offset(): number {
@@ -21,13 +26,18 @@ export class StampMapper {
   /** The performance.now() time of a message stamped `timeStamp` and handled at `now`. */
   map(timeStamp: number, now: number): number {
     // A missing or zero stamp (some drivers) means "now".
-    if (!(timeStamp > 0)) return now;
-    this.minDelay = Math.min(this.minDelay, now - timeStamp);
-    return timeStamp + this.offset;
+    let t = now;
+    if (timeStamp > 0) {
+      this.minDelay = Math.min(this.minDelay, now - timeStamp);
+      t = Math.min(timeStamp + this.offset, now);
+    }
+    this.last = Math.max(this.last, t);
+    return this.last;
   }
 
   /** Forget what was learnt: a replugged device may come back with another offset. */
   reset() {
     this.minDelay = Infinity;
+    this.last = -Infinity;
   }
 }

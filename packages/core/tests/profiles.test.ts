@@ -79,6 +79,11 @@ describe('profile files validate against their schemas', () => {
     expect(all.map((p) => p.id).sort()).toEqual(['deluge', 'gm', 'mbase11', 'tb3', 'tr8', 'tr8s', 'virus', 'volcafm', 'xd']);
   });
 
+  test('a vocabulary of another schema version is refused', () => {
+    const v = JSON.parse(read(join(PROFILES, 'vocabulary/vocabulary.json')));
+    expect(() => validateVocabulary({ ...v, schemaVersion: 1 })).toThrow(/schema version 1; this version of Miditools reads version 2 only/);
+  });
+
   test('the vocabulary is valid', () => {
     expect(() => validateVocabulary(JSON.parse(read(join(PROFILES, 'vocabulary/vocabulary.json'))))).not.toThrow();
   });
@@ -418,5 +423,37 @@ describe('the vocabulary covers every fixture', () => {
       const [d, id] = pair.split(':');
       expect(all.find((p) => p.id === d)?.voices[id], pair).toBeDefined();
     }
+  });
+});
+
+describe('numerals per chord kind', () => {
+  test('every suffix is built from the vocabulary numeral suffixes; minor and diminished kinds are lower case', () => {
+    const v = vocabulary();
+    const known = Object.keys(v.numerals.suffixes).sort((a, b) => b.length - a.length);
+    const composed = (s: string): boolean => s === '' || known.some((k) => s.startsWith(k) && composed(s.slice(k.length)));
+    for (const [kind, c] of Object.entries(v.chords)) {
+      expect(composed(c.numeral.suffix), kind).toBe(true);
+      // A minor third and no major third makes a lower-case numeral (vocabulary numerals.case).
+      expect(c.numeral.case, kind).toBe(c.intervals.includes(3) && !c.intervals.includes(4) ? 'lower' : 'upper');
+    }
+    // Written out by hand: the numeral each kind takes, as Analyzer printed them (vii7b5, viio7, V7, IVmaj7).
+    const expected: Record<string, { case: 'upper' | 'lower'; suffix: string }> = {
+      maj: { case: 'upper', suffix: '' },
+      min: { case: 'lower', suffix: '' },
+      dim: { case: 'lower', suffix: 'o' },
+      aug: { case: 'upper', suffix: '+' },
+      sus2: { case: 'upper', suffix: 'sus2' },
+      sus4: { case: 'upper', suffix: 'sus4' },
+      '6': { case: 'upper', suffix: '6' },
+      m6: { case: 'lower', suffix: '6' },
+      '7': { case: 'upper', suffix: '7' },
+      maj7: { case: 'upper', suffix: 'maj7' },
+      m7: { case: 'lower', suffix: '7' },
+      m7b5: { case: 'lower', suffix: '7b5' },
+      dim7: { case: 'lower', suffix: 'o7' },
+      add9: { case: 'upper', suffix: 'add9' },
+      '9': { case: 'upper', suffix: '9' },
+    };
+    expect(Object.fromEntries(Object.entries(v.chords).map(([k, c]) => [k, c.numeral]))).toEqual(expected);
   });
 });
