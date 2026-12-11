@@ -174,7 +174,7 @@ test.describe('cards beyond the ★ layout', () => {
     await expect(card(page, 'describe').locator('p.line')).toContainText('BPM from MIDI clock', { timeout: 15_000 });
     // Detailed lists every part, the held-back ones with their reason.
     await card(page, 'describe').getByRole('button', { name: 'Detailed' }).click();
-    await expect(card(page, 'describe').locator('tbody tr')).toHaveCount(10);
+    await expect(card(page, 'describe').locator('tbody tr')).toHaveCount(11);
     await expect(card(page, 'describe').getByRole('rowheader', { name: 'Kick pattern' })).toBeVisible();
     // Hovering a chord on the timeline lights its bar in the roll; it does not move or break the card.
     await card(page, 'progression').locator('.prog-chord').first().hover();
@@ -215,6 +215,13 @@ test.describe('cards beyond the ★ layout', () => {
     await expect(page.locator('#dashboard')).not.toHaveClass(/past/);
     await expect(page.locator('#notice')).not.toContainText('Marker 1');
     await expect(page.locator('#status')).toContainText('Back to live.');
+    // A note typed but not saved is kept when the next marker is dropped.
+    await page.keyboard.press('m');
+    const note2 = page.getByLabel(/^Note for Marker 2 · bar \d+/);
+    await note2.fill('fill');
+    await page.getByRole('button', { name: 'Drop marker' }).click();
+    await expect(page.getByLabel(/^Note for Marker 3 · bar \d+/)).toHaveValue('');
+    await expect(card(page, 'markers').locator('.mk-pin[data-marker="2"]')).toHaveAttribute('aria-label', /^Marker 2 · bar \d+, fill$/);
     await page.getByRole('button', { name: 'Stop' }).click();
   });
 });

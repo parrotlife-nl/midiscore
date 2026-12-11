@@ -682,6 +682,8 @@ export class App {
   dropMarker() {
     const m = this.markers.drop(this.snap);
     if (!m) return;
+    // A note typed for the previous marker but not yet saved is kept, not blanked by the new one.
+    if (this.noteFor !== null && this.bar.note.value.trim()) this.markers.setNote(this.noteFor, this.bar.note.value);
     this.noteFor = m.id;
     const note = this.bar.note;
     note.value = '';

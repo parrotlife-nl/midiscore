@@ -42,6 +42,8 @@ const CLOCK_ALL_PULSES = 50000;
 const VELOCITY_BINS = 8;
 /** Bars of per-bar velocity kept per voice (the Velocity card's "over time" view). */
 const VELOCITY_BARS = 64;
+/** Notes below this (MIDI 48, an octave under middle C) are in bass range: where a bass line mostly plays. */
+const BASS_BELOW = 48;
 const ESTIMATE_EVERY_MS = 1000;
 const ESTIMATE_ONSETS = 800;
 /** Meter detection looks at the last 64 quarter notes (16 bars of 4/4), once per quarter note. */
@@ -80,6 +82,8 @@ interface VoiceBar {
   low: number;
   high: number;
   poly: number;
+  /** Notes below BASS_BELOW. */
+  lowNotes: number;
 }
 
 interface Bar {
@@ -522,13 +526,14 @@ export class AnalysisEngine {
     still.push(i);
     d.active.set(n.v, still);
     let vb = bar.voices.get(n.v);
-    if (!vb) bar.voices.set(n.v, (vb = { count: 0, velSum: 0, velSq: 0, velHist: new Array(VELOCITY_BINS).fill(0), low: 128, high: -1, poly: 0 }));
+    if (!vb) bar.voices.set(n.v, (vb = { count: 0, velSum: 0, velSq: 0, velHist: new Array(VELOCITY_BINS).fill(0), low: 128, high: -1, poly: 0, lowNotes: 0 }));
     vb.count++;
     vb.velSum += n.vel;
     vb.velSq += n.vel * n.vel;
     vb.velHist[Math.min(VELOCITY_BINS - 1, n.vel >> 4)]++;
     vb.low = Math.min(vb.low, n.pitch);
     vb.high = Math.max(vb.high, n.pitch);
+    if (n.pitch < BASS_BELOW) vb.lowNotes++;
     vb.poly = Math.max(vb.poly, voice.drums ? 1 : still.length);
     if (!voice.drums) {
       bar.count[n.pitch % 12]++;
@@ -985,11 +990,13 @@ export class AnalysisEngine {
   private channelSection(snap: Snapshot, bars: Bar[], from: number, barsCovered: number | null): void {
     const acc = new Map<number, VoiceBar>();
     const perBar = new Map<number, { bar: number; mean: number }[]>();
+    const notesByBar = new Map<number, { bar: number; notes: number }[]>();
     for (const [i, bar] of bars.entries()) {
       for (const [v, vb] of bar.voices) {
         if (vb.count) (perBar.get(v) ?? perBar.set(v, []).get(v)!).push({ bar: from + i + 1, mean: vb.velSum / vb.count });
+        if (vb.count) (notesByBar.get(v) ?? notesByBar.set(v, []).get(v)!).push({ bar: from + i + 1, notes: vb.count });
         let a = acc.get(v);
-        if (!a) acc.set(v, (a = { count: 0, velSum: 0, velSq: 0, velHist: new Array(VELOCITY_BINS).fill(0), low: 128, high: -1, poly: 0 }));
+        if (!a) acc.set(v, (a = { count: 0, velSum: 0, velSq: 0, velHist: new Array(VELOCITY_BINS).fill(0), low: 128, high: -1, poly: 0, lowNotes: 0 }));
         a.count += vb.count;
         a.velSum += vb.velSum;
         a.velSq += vb.velSq;
@@ -997,6 +1004,7 @@ export class AnalysisEngine {
         a.low = Math.min(a.low, vb.low);
         a.high = Math.max(a.high, vb.high);
         a.poly = Math.max(a.poly, vb.poly);
+        a.lowNotes += vb.lowNotes;
       }
     }
     snap.channels = [...acc]
@@ -1010,6 +1018,8 @@ export class AnalysisEngine {
           low: a.count ? a.low : null,
           high: a.count ? a.high : null,
           polyphony: a.poly,
+          lowShare: a.count ? a.lowNotes / a.count : null,
+          notesByBar: notesByBar.get(v) ?? [],
           velocity: {
             histogram: a.velHist,
             mean,

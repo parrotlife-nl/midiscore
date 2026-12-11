@@ -163,4 +163,91 @@ describe('linking', () => {
     row.querySelector('.zone[data-step="4"]')!.dispatchEvent(new Event('pointerenter'));
     expect(e.links).toEqual([{ kind: 'step', voice: 'file:10', note: 38, step: 4, steps: 16 }]);
   });
+
+  /** The session with one more chord at the next bar: Chord now's list and the timeline move on. */
+  function nextChord(from: Snapshot): Snapshot {
+    const s = structuredClone(from);
+    const last = s.chords.recent.at(-1)!;
+    const c = { ...last, bar: last.bar + 1, beat: 1, t: last.t + 2000, symbol: 'Dm', numeral: 'ii' };
+    s.chords.recent.push(c);
+    s.chords.now = c;
+    s.windowBars = { from: s.windowBars!.from, to: c.bar };
+    return s;
+  }
+
+  test('a new chord rebuilds the list: focus stays on the same bar:beat, and a link from a chord that is gone is let go', () => {
+    for (const [id, sel] of [['chord', '.chords li'], ['progression', '.prog-chord']] as const) {
+      const e = env();
+      const body = render(id, snap, e);
+      const views = Object.fromEntries(CARDS[id].views.map((g) => [g.id, g.initial]));
+      const items = () => [...body.el.querySelectorAll<HTMLElement>(sel)];
+      // A chord that is still there after the rebuild keeps the focus, and so its link.
+      const kept = items().at(-1)!;
+      const key = kept.dataset.key!;
+      kept.focus();
+      const s2 = nextChord(snap);
+      body.update(s2, views, e);
+      expect(items().at(-1)!.dataset.key, id).not.toBe(key); // rebuilt, with the new chord last
+      expect((document.activeElement as HTMLElement).dataset.key, id).toBe(key);
+      expect(document.activeElement, id).not.toBe(kept);
+      expect(e.links.at(-1), id).toEqual({ kind: 'bar', bar: Number(key.split(':')[0]) });
+      // Chord now keeps only the last four: the oldest drops out, and the bar it pointed at is let go.
+      if (id === 'chord') {
+        items()[0].focus();
+        body.update(nextChord(s2), views, e);
+        expect(e.links.at(-1), id).toBeNull();
+      }
+      // A hovered chord is a new node after the rebuild: the link is let go until the pointer moves onto one again.
+      (document.activeElement as HTMLElement).blur();
+      items()[1].dispatchEvent(new Event('pointerenter'));
+      expect(e.links.at(-1), id).not.toBeNull();
+      body.update(nextChord(nextChord(s2)), views, e);
+      expect(e.links.at(-1), id).toBeNull();
+    }
+  });
+
+  test('the keyboard reaches the groove steps: one tab stop, arrows move, focus points and blur lets go', () => {
+    const e = env();
+    const body = render('groove', snap, e);
+    const zones = [...body.el.querySelectorAll<SVGElement>('.zone')];
+    expect(zones.filter((z) => z.getAttribute('tabindex') === '0')).toHaveLength(1);
+    const first = zones.find((z) => z.getAttribute('tabindex') === '0')!;
+    first.focus();
+    expect(e.links.at(-1)).toMatchObject({ kind: 'step', step: 0 });
+    const key = (k: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    key('ArrowRight');
+    expect(e.links.at(-1)).toMatchObject({ kind: 'step', step: 4 });
+    expect(document.activeElement!.getAttribute('tabindex')).toBe('0');
+    expect(first.getAttribute('tabindex')).toBe('-1');
+    const kick = (document.activeElement as SVGElement).dataset.key!;
+    key('ArrowDown');
+    const below = document.activeElement as SVGElement;
+    expect(below.dataset.key).not.toBe(kick);
+    expect(Number(below.dataset.step)).toBe(4); // the nearest step on the next strip
+    expect(below.getAttribute('aria-label')).toMatch(/step 5: velocity \d+/);
+    below.blur();
+    expect(e.links.at(-1)).toBeNull();
+  });
 });
+
+describe('MIDI activity history', () => {
+  test('opening a marker (an older snapshot) keeps the sparkline history', () => {
+    const at = (t: number) => {
+      const s = emptySnapshot(t);
+      s.voices = [{ voice: 'demo:1', port: 'demo', channel: 1, name: 'demo · ch 1', drums: false }];
+      s.activity.perVoice = { 'demo:1': { notes: 4 + (t % 3), cc: 0, other: 0 } };
+      return s;
+    };
+    const e = env();
+    const body = render('activity', at(0), e, { show: 'sparklines' });
+    for (const t of [250, 500, 750, 1000]) body.update(at(t), { show: 'sparklines' }, e);
+    const label = () => body.el.querySelector('.spark')?.getAttribute('aria-label') ?? null;
+    expect(label()).toMatch(/over the last 1 seconds/);
+    body.update(at(300), { show: 'sparklines' }, { ...e, viewing: 1 });
+    expect(label()).toMatch(/over the last 1 seconds/);
+    body.update(at(1250), { show: 'sparklines' }, e);
+    body.update(at(1500), { show: 'sparklines' }, e);
+    expect(label()).toMatch(/over the last 2 seconds/); // 7 samples: nothing was cleared
+  });
+});
+

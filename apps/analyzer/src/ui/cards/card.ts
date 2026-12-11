@@ -66,12 +66,39 @@ export function memo<T>(render: (data: T, views: Record<string, string>, env: Ca
   };
 }
 
+/** The element whose hover or focus set the current link; null when nothing points. */
+let pointing: Element | null = null;
+
 /** Hovering or focusing `el` points the piano roll at `link` (proposal §10); leaving lets go. */
 export function pointsAt(el: HTMLElement | SVGElement, env: CardEnv, link: Link) {
-  const on = () => env.setLink(link);
-  const off = () => env.setLink(null);
+  const on = () => {
+    pointing = el;
+    env.setLink(link);
+  };
+  const off = () => {
+    if (pointing === el) pointing = null;
+    env.setLink(null);
+  };
   el.addEventListener('pointerenter', on);
   el.addEventListener('focus', on);
   el.addEventListener('pointerleave', off);
   el.addEventListener('blur', off);
+}
+
+/**
+ * Rebuilds a card body whose elements point at the roll. The new elements are new nodes: keyboard focus moves to the
+ * one with the same `data-key` (bar:beat), and a link set by an element that is gone is let go, or the roll would
+ * keep showing and scrolling to it. Removing a node fires no blur or pointerleave, so this is done here.
+ */
+export function rebuildLinked(root: HTMLElement, env: CardEnv, build: () => void) {
+  const active = document.activeElement;
+  const key = active && root.contains(active) ? ((active as HTMLElement | SVGElement).dataset?.key ?? null) : null;
+  const owned = pointing !== null && root.contains(pointing);
+  build();
+  const again = key === null ? undefined : [...root.querySelectorAll<HTMLElement | SVGElement>('[data-key]')].find((e) => e.dataset.key === key);
+  if (again) again.focus();
+  else if (owned) {
+    pointing = null;
+    env.setLink(null);
+  }
 }

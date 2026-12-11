@@ -162,6 +162,8 @@ table.data tbody th { color: var(--text); }
 .linkable:hover, .linkable:focus-visible { background: var(--frame-2); }
 .strip .zone { fill: transparent; }
 .strip .zone:hover { stroke: var(--text); stroke-width: 1.5; }
+/* The SVG outline would be clipped by the strip, so focus draws the stroke in the focus colour instead. */
+.strip .zone:focus-visible { stroke: var(--focus); stroke-width: 3; outline: none; }
 
 /* chord progression */
 .prog-track { list-style: none; margin: 0; padding: 0; position: relative; height: 40px; flex: none; }

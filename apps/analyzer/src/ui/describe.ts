@@ -6,7 +6,7 @@
 import type { GrooveVoice, Snapshot, VoiceTiming } from '../engine';
 import { pretty } from './format';
 
-export type FragmentId = 'kick' | 'hats' | 'swing' | 'backbeat' | 'bass' | 'key' | 'progression' | 'loop' | 'meter' | 'tempo';
+export type FragmentId = 'kick' | 'hats' | 'swing' | 'backbeat' | 'bass' | 'key' | 'progression' | 'loop' | 'density' | 'meter' | 'tempo';
 
 export interface Fragment {
   id: FragmentId;
@@ -32,6 +32,7 @@ export const THRESHOLDS: Record<FragmentId, number> = {
   key: 0.5,
   progression: 0.6,
   loop: 0.6,
+  density: 0.6,
   meter: 0.6,
   tempo: 0.5,
 };
@@ -44,6 +45,14 @@ const ON_GRID_MS = 3;
 const ENOUGH_NOTES = 16;
 /** A step counts as part of the pattern when it is hit in at least this share of the bars. */
 const STEP_SHARE = 0.5;
+/** A voice is the bass when at least this share of its notes lies below MIDI 48 ... */
+const BASS_SHARE = 0.6;
+/** ... and no more notes than this sound at once: a legato bass overlaps the next note briefly, a pad or chords do not stop at 2. */
+const BASS_POLYPHONY = 2;
+/** Complete bars the density needs before a change is described. */
+const DENSITY_BARS = 4;
+/** A change in notes per bar is clear from this share of the busier half on. */
+const DENSITY_CHANGE = 0.3;
 
 const KICKS = new Set([35, 36]);
 const HATS = new Set([42, 44, 46]);
@@ -106,6 +115,18 @@ function kick(s: Snapshot, bars: number): Fragment {
   return make('kick', label, offBeat ? 'broken kick' : null, ev * shareOn(hits, on), 'no kick pattern that repeats');
 }
 
+/**
+ * Steps halfway between the beats. Only when the beats are evenly spaced: in 7/8 grouped 2+2+3 there is no single
+ * offbeat, so "offbeat hats" would be a guess.
+ */
+function offbeatSteps(beats: number[], steps: number): number[] | null {
+  if (!beats.length) return null;
+  const gaps = beats.map((b, i) => (i + 1 < beats.length ? beats[i + 1] : beats[0] + steps) - b);
+  const gap = gaps[0];
+  if (gap % 2 || gaps.some((g) => g !== gap)) return null;
+  return beats.map((b) => b + gap / 2);
+}
+
 function hats(s: Snapshot, bars: number): Fragment {
   const label = 'Hat placement';
   const { steps } = s.groove;
@@ -113,15 +134,16 @@ function hats(s: Snapshot, bars: number): Fragment {
   if (!hits || !bars) return make('hats', label, null, 0, 'no hi-hats');
   const on = pattern(hits, bars);
   const ev = evidence(bars);
+  const { beats } = s.groove;
   const all = Array.from({ length: steps }, (_, i) => i);
   const eighths = all.filter((i) => i % 2 === 0);
-  const offbeats = all.filter((i) => i % 4 === 2);
+  const offbeats = offbeatSteps(beats, steps);
   let text: string | null = null;
   let fit = 0;
   if (sameSet(on, all)) [text, fit] = ['16th hats', 1];
   else if (sameSet(on, eighths)) [text, fit] = ['8th hats', shareOn(hits, eighths)];
-  else if (sameSet(on, offbeats)) [text, fit] = ['offbeat hats', shareOn(hits, offbeats)];
-  else if (on.length && on.every((i) => i % 4 === 0)) [text, fit] = ['hats on the beat', shareOn(hits, on)];
+  else if (offbeats && sameSet(on, offbeats)) [text, fit] = ['offbeat hats', shareOn(hits, offbeats)];
+  else if (on.length && on.every((i) => beats.includes(i))) [text, fit] = ['hats on the beat', shareOn(hits, on)];
   return make('hats', label, text, ev * fit, 'hats in no common placement');
 }
 
@@ -132,12 +154,23 @@ function swing(s: Snapshot): Fragment {
   const pick = (list: VoiceTiming[]) => list.filter((r) => r.swingPct !== null).sort((a, b) => b.notes - a.notes)[0];
   const row = pick(rows) ?? pick(s.timing.voices);
   if (!row || row.swingPct === null) return make('swing', label, null, 0, 'too few notes to judge swing');
+  if (!s.grid) return make('swing', label, null, 0, 'no beat grid yet');
   const pctV = Math.round(row.swingPct);
   const isHats = rows.includes(row);
+  const grid = row.swingGrid ?? '16th';
+  // The off note moves (swing − 50) % of the pair; within the timing spread that move is noise, not swing.
+  const quarterMs = s.grid.beatMs * (s.meter?.unit === 8 ? 2 : 1);
+  const pairMs = grid === '8th' ? quarterMs : quarterMs / 2;
+  const shiftMs = ((row.swingPct - 50) / 100) * pairMs;
   const straight = pctV <= STRAIGHT_PCT;
-  const amount = `${pctV} % ${row.swingGrid ?? '16th'} swing`;
+  if (!straight && row.spreadMs !== null && shiftMs <= row.spreadMs) {
+    return make('swing', label, null, 0, `${Math.round(shiftMs)} ms of swing is within the ${Math.round(row.spreadMs)} ms timing spread`);
+  }
+  const amount = `${pctV} % ${grid} swing`;
   const text = isHats ? (straight ? 'straight hats' : `${amount} on the hats`) : straight ? 'straight feel' : `${amount} feel`;
-  return make('swing', label, text, clamp01(row.notes / (ENOUGH_NOTES * 2)), '');
+  // A loose spread makes any swing figure a weak description of the feel.
+  const steady = row.spread?.verdict === 'loose' ? 0.5 : 1;
+  return make('swing', label, text, clamp01(row.notes / (ENOUGH_NOTES * 2)) * steady, '');
 }
 
 function backbeat(s: Snapshot, bars: number): Fragment {
@@ -158,11 +191,14 @@ function backbeat(s: Snapshot, bars: number): Fragment {
   return make('backbeat', label, null, 0, `${name} off the beats, no simple pattern`);
 }
 
-/** The bass: the lowest non-drum voice whose notes stay below middle C. */
+/**
+ * The bass: the lowest non-drum voice that plays a single line, mostly below MIDI 48. A low pad or a left hand stays
+ * below middle C too, but plays chords or sits higher.
+ */
 function bass(s: Snapshot): Fragment {
   const label = 'Bass timing';
   const drums = new Set(s.voices.filter((v) => v.drums).map((v) => v.voice));
-  const low = s.channels.filter((c) => !drums.has(c.voice) && c.high !== null && c.high < 60).sort((a, b) => (a.low ?? 0) + (a.high ?? 0) - ((b.low ?? 0) + (b.high ?? 0)))[0];
+  const low = s.channels.filter((c) => !drums.has(c.voice) && c.high !== null && c.high < 60 && c.polyphony <= BASS_POLYPHONY && (c.lowShare ?? 0) >= BASS_SHARE).sort((a, b) => (a.low ?? 0) + (a.high ?? 0) - ((b.low ?? 0) + (b.high ?? 0)))[0];
   const row = low && s.timing.voices.find((r) => r.voice === low.voice);
   if (!row) return make('bass', label, null, 0, 'no bass voice');
   if (row.offsetMs === null) return make('bass', label, null, 0, "timing can't be told at this precision");
@@ -210,6 +246,35 @@ function loop(s: Snapshot): Fragment {
   return make('loop', 'Loop length', `${r.loopBars}-bar loop`, r.identical ?? 0, '');
 }
 
+/**
+ * Density: notes per bar, every voice together, over the complete bars of the window (the bar now playing is still
+ * filling). Said only when the second half is clearly busier or emptier than the first, and the bars agree on it.
+ */
+function density(s: Snapshot): Fragment {
+  const label = 'Density change';
+  const wb = s.windowBars;
+  if (!wb) return make('density', label, null, 0, 'no bars yet');
+  const counts = new Array(Math.max(0, wb.to - wb.from)).fill(0);
+  for (const c of s.channels) for (const p of c.notesByBar) if (p.bar >= wb.from && p.bar < wb.to) counts[p.bar - wb.from] += p.notes;
+  if (counts.length < DENSITY_BARS) return make('density', label, null, 0, `fewer than ${DENSITY_BARS} complete bars`);
+  const half = Math.floor(counts.length / 2);
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const a = mean(counts.slice(0, half));
+  const b = mean(counts.slice(counts.length - half));
+  const change = Math.abs(b - a) / Math.max(a, b, 1);
+  if (change < DENSITY_CHANGE) return make('density', label, null, 0, 'no clear change in notes per bar');
+  // How well a straight line through the bars explains them: a steady rise or a step up agree; a lone busy bar does not.
+  const xs = counts.map((_, i) => i);
+  const mx = mean(xs);
+  const my = mean(counts);
+  const sxy = counts.reduce((acc, y, i) => acc + (i - mx) * (y - my), 0);
+  const sxx = xs.reduce((acc, x) => acc + (x - mx) ** 2, 0);
+  const syy = counts.reduce((acc, y) => acc + (y - my) ** 2, 0);
+  const r = syy ? Math.abs(sxy) / Math.sqrt(sxx * syy) : 0;
+  const words = `${Math.round(a)} to ${Math.round(b)} notes a bar`;
+  return make('density', label, b > a ? `getting busier (${words})` : `thinning out (${words})`, r * clamp01(counts.length / (DENSITY_BARS * 2)), '');
+}
+
 function meter(s: Snapshot): Fragment {
   const m = s.meter;
   if (!m) return make('meter', 'Meter', null, 0, 'no beat grid yet');
@@ -227,7 +292,7 @@ function tempo(s: Snapshot): Fragment {
 /** Every fragment in line order, shown or not. */
 export function describe(s: Snapshot): Fragment[] {
   const bars = grooveBars(s.groove.voices);
-  return [kick(s, bars), hats(s, bars), swing(s), backbeat(s, bars), bass(s), progression(s), key(s), loop(s), meter(s), tempo(s)];
+  return [kick(s, bars), hats(s, bars), swing(s), backbeat(s, bars), bass(s), progression(s), key(s), loop(s), density(s), meter(s), tempo(s)];
 }
 
 /** The line: shown fragments joined, a progression and its key as one phrase ("chords i–VI–III–VII in A minor"). */

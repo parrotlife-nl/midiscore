@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { emptySnapshot, type Snapshot } from '../src/engine';
+import { emptySnapshot, type ChannelStats, type Snapshot, type VoiceTiming } from '../src/engine';
 import { describe as fragments, line, THRESHOLDS, type Fragment, type FragmentId } from '../src/ui/describe';
 import { ROOT, streamFile } from './helpers';
 
@@ -72,7 +72,7 @@ describe('Describe it against the fixtures', () => {
 describe('Describe it rules', () => {
   test('nothing detected: every fragment is listed, none shown, and the line is empty', () => {
     const fs = fragments(emptySnapshot());
-    expect(fs.map((f) => f.id)).toEqual(['kick', 'hats', 'swing', 'backbeat', 'bass', 'progression', 'key', 'loop', 'meter', 'tempo']);
+    expect(fs.map((f) => f.id)).toEqual(['kick', 'hats', 'swing', 'backbeat', 'bass', 'progression', 'key', 'loop', 'density', 'meter', 'tempo']);
     expect(fs.every((f) => !f.shown && f.reason)).toBe(true);
     expect(line(fs)).toBe('');
   });
@@ -103,5 +103,90 @@ describe('Describe it rules', () => {
     const c = (bar: number, beat: number, symbol: string, numeral: string) => ({ bar, beat, t: 0, symbol, numeral, confidence: 1 });
     s.chords.recent = [c(1, 1, 'Em', 'i'), c(1, 3, 'Em7/D', 'i42'), c(2, 1, 'C', 'VI'), c(2, 3, 'Cmaj7', 'VImaj7'), c(3, 1, 'Em', 'i'), c(3, 3, 'Em7/D', 'i42'), c(4, 1, 'C', 'VI'), c(4, 3, 'Cmaj7', 'VImaj7')];
     expect(get(fragments(s), 'progression')).toMatchObject({ text: 'chords i–VI', shown: true });
+  });
+
+  /** A timing row with the given swing and spread; 4/4 at 120 BPM, so a 16th pair lasts 250 ms. */
+  function swung(swingPct: number, spreadMs: number, loose = false): Snapshot {
+    const s = emptySnapshot();
+    s.grid = { originMs: 0, beatMs: 500, beatsPerBar: 4, source: 'clock' };
+    s.meter = { count: 4, unit: 4, grouping: null, confidence: 1 };
+    const spread = (loose ? { verdict: 'loose' } : { verdict: 'tight' }) as VoiceTiming['spread'];
+    s.timing.drumNotes = [{ voice: 'x:10', name: 'closed hat', note: 42, notes: 64, offsetMs: 0, offsetPct16: 0, spreadMs, spread, swingPct, swingGrid: '16th', flams: 0, flamMs: null }];
+    return s;
+  }
+
+  test('swing is said only when the off note moves more than the timing spread', () => {
+    // 58 %: the off 16th moves 20 ms, well past a 6 ms spread.
+    expect(get(fragments(swung(58, 6)), 'swing')).toMatchObject({ shown: true, text: '58 % 16th swing on the hats' });
+    // 54 %: 10 ms, inside a 15 ms spread, so it is noise.
+    const noise = get(fragments(swung(54, 15)), 'swing');
+    expect(noise).toMatchObject({ shown: false, text: null });
+    expect(noise.reason).toMatch(/within the 15 ms timing spread/);
+    // A loose spread halves the confidence, below the threshold.
+    const loose = get(fragments(swung(58, 6, true)), 'swing');
+    expect(loose.shown).toBe(false);
+    expect(loose.confidence).toBe(0.5);
+  });
+
+  const channel = (voice: string, over: Partial<ChannelStats>): ChannelStats => ({
+    voice,
+    name: voice,
+    notesPerBar: 8,
+    low: 36,
+    high: 45,
+    polyphony: 1,
+    lowShare: 1,
+    notesByBar: [],
+    velocity: { histogram: [], mean: null, sd: null, perBar: [] },
+    ...over,
+  });
+  const row = (voice: string): VoiceTiming => ({ voice, name: voice, notes: 32, offsetMs: 12, offsetPct16: 10, spreadMs: 3, spread: null, swingPct: null, swingGrid: null, flams: 0, flamMs: null });
+
+  test('the bass is a single low line: chords or a voice sitting higher are not the bass', () => {
+    const s = emptySnapshot();
+    s.timing.voices = [row('x:1')];
+    s.channels = [channel('x:1', {})];
+    expect(get(fragments(s), 'bass')).toMatchObject({ shown: true, text: 'bass laid back 12 ms' });
+    s.channels = [channel('x:1', { polyphony: 4 })]; // a low pad
+    expect(get(fragments(s), 'bass')).toMatchObject({ shown: false, reason: 'no bass voice' });
+    s.channels = [channel('x:1', { low: 48, high: 59, lowShare: 0.1 })]; // a left hand around the C below middle C
+    expect(get(fragments(s), 'bass')).toMatchObject({ shown: false, reason: 'no bass voice' });
+  });
+
+  /** Notes per bar for bars 1…n; the window runs one bar further (the bar now playing). */
+  function dense(perBar: number[]): Snapshot {
+    const s = emptySnapshot();
+    s.windowBars = { from: 1, to: perBar.length + 1 };
+    s.channels = [channel('x:1', { notesByBar: [...perBar.map((notes, i) => ({ bar: i + 1, notes })), { bar: perBar.length + 1, notes: 1 }].filter((p) => p.notes) })];
+    return s;
+  }
+
+  test('density changes: said when the bars clearly rise or fall, held back when unsure', () => {
+    expect(get(fragments(dense([8, 8, 8, 8, 16, 16, 16, 16])), 'density')).toMatchObject({ shown: true, text: 'getting busier (8 to 16 notes a bar)' });
+    expect(get(fragments(dense([16, 15, 14, 12, 10, 8, 6, 4])), 'density')).toMatchObject({ shown: true, text: 'thinning out (14 to 7 notes a bar)' });
+    // Steady, give or take a note: nothing to say.
+    expect(get(fragments(dense([8, 9, 8, 8, 9, 8, 8, 9])), 'density')).toMatchObject({ shown: false, text: null, reason: 'no clear change in notes per bar' });
+    // One busy bar is not a trend: the bars disagree, so it is held back with its confidence.
+    const fill = get(fragments(dense([8, 8, 8, 8, 8, 8, 8, 40])), 'density');
+    expect(fill.text).not.toBeNull();
+    expect(fill.shown).toBe(false);
+    expect(fill.confidence).toBeLessThan(THRESHOLDS.density);
+    // Too few complete bars: the unfinished bar now playing does not count.
+    expect(get(fragments(dense([4, 4, 16])), 'density')).toMatchObject({ shown: false, reason: 'fewer than 4 complete bars' });
+  });
+
+  /** Hats hit on the given steps in each of 4 bars. */
+  function hatsOn(steps: number, beats: number[], on: number[]): Snapshot {
+    const s = emptySnapshot();
+    s.groove = { steps, beats, voices: [{ voice: 'x:10', note: 42, name: 'closed hat', velocity: new Array(steps).fill(80), offsetMs: new Array(steps).fill(0), hits: Array.from({ length: steps }, (_, i) => (on.includes(i) ? 4 : 0)) }] };
+    return s;
+  }
+
+  test('hat placement follows the meter’s beats', () => {
+    expect(get(fragments(hatsOn(12, [0, 4, 8], [2, 6, 10])), 'hats').text).toBe('offbeat hats'); // 3/4
+    expect(get(fragments(hatsOn(12, [0, 6], [0, 6])), 'hats').text).toBe('hats on the beat'); // 6/8
+    // 7/8 grouped 2+2+3: no single offbeat, so the halfway steps are not called offbeat.
+    expect(get(fragments(hatsOn(14, [0, 4, 8], [2, 6, 11])), 'hats').text).toBeNull();
+    expect(get(fragments(hatsOn(14, [0, 4, 8], [0, 4, 8])), 'hats').text).toBe('hats on the beat');
   });
 });

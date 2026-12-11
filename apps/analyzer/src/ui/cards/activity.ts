@@ -117,12 +117,14 @@ export const activityCard: CardModule = {
       el,
       update(s, views, env) {
         const list = ports(s);
+        // A marker's stored snapshot is from earlier in this session: it is no new session and no new sample.
+        const sampling = env.viewing === null;
         // A new session starts the timeline again.
-        if (s.t < lastSample) {
+        if (sampling && s.t < lastSample) {
           history.clear();
           lastSample = -Infinity;
         }
-        if (s.t - lastSample >= SAMPLE_MS) {
+        if (sampling && s.t - lastSample >= SAMPLE_MS) {
           lastSample = s.t;
           for (const p of list) {
             const pts = history.get(p.port) ?? [];
