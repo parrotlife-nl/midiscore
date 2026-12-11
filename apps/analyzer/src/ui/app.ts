@@ -10,6 +10,7 @@ import { DEMO, Inputs } from '../midi/inputs';
 import { createAnalysis, type Analysis } from './analysis';
 import type { CardEnv } from './cards/card';
 import { Dashboard } from './dashboard';
+import { ExportMenu } from './export';
 import { Library } from './library';
 import { defaultLayout } from './layout';
 import { Settings } from './settings';
@@ -60,6 +61,15 @@ export class App {
   /** Why the stored dashboard was not loaded (another storage version, unreadable, no storage). */
   private layoutNotice: string | null = null;
   markers = new Markers();
+  exportMenu = new ExportMenu({
+    events: () => this.session,
+    snapshot: () => this.snap,
+    markers: () => this.markers.list,
+    name: () => (this.source === 'file' && this.file ? this.file.name : 'Live session'),
+    portName: (p) => this.portName(p),
+    options: () => this.options,
+    say: (text, err) => this.flash(text, err),
+  });
   /** The marker whose stored analysis the dashboard and roll show; null = live (or the stopped session's result). */
   viewing: Marker | null = null;
   /** The marker the note field below the Marker button is for. */
@@ -258,6 +268,7 @@ export class App {
       h('div', { class: 'segs', role: 'group', 'aria-label': 'Analysis window' }, h('span', { class: 'lbl' }, 'Window'), ...b.windows),
       h('span', { class: 'sep' }),
       openBtn,
+      this.exportMenu.pop.el,
       b.marker,
       b.note,
       h('span', { class: 'spacer' }),
@@ -277,6 +288,7 @@ export class App {
     b.play.disabled = !this.file || this.transport === 'recording';
     b.play.classList.toggle('on', this.transport === 'playing');
     b.stop.disabled = !running;
+    this.exportMenu.update();
     b.pos.textContent = s.position ? `${s.position.bar}:${s.position.beat}` : '–:–';
     const m = s.meter;
     b.meter.textContent = m ? `${m.count}/${m.unit}` : '';

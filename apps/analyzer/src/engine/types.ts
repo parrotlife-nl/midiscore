@@ -246,6 +246,34 @@ export interface Snapshot {
   voices: { voice: VoiceId; port: string; channel: number; name: string; drums: boolean }[];
 }
 
+/** One voice in one bar, for the per-bar export. Timing figures are null where the bar has too few notes. */
+export interface BarVoice {
+  voice: VoiceId;
+  name: string;
+  notes: number;
+  velocityMean: number;
+  /** Push/pull from the (swung) grid, ms: negative = ahead. */
+  offsetMs: number | null;
+  spreadMs: number | null;
+  /** Long note's share of a swung pair, % (50 = straight). */
+  swingPct: number | null;
+}
+
+/** One bar of the session as the analysis read it (proposal §12, per-bar export). */
+export interface BarFigures {
+  /** 1-based. */
+  bar: number;
+  /** ms on the session's timeline. */
+  startMs: number;
+  /** Quarter notes per minute over the bar. */
+  bpm: number | null;
+  meter: { count: number; unit: number };
+  key: KeyGuess | null;
+  /** Chords sounding in the bar, in order, with the beat (1-based) each starts on or carries into. */
+  chords: { beat: number; symbol: string; numeral: string | null }[];
+  voices: BarVoice[];
+}
+
 /** Messages to the worker. */
 export type ToWorker =
   | { type: 'input'; events: EngineInput[] }

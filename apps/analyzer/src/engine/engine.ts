@@ -16,6 +16,8 @@ import { chordSymbol, keyGuess, keySig, numeral, type Key } from './theory';
 import { voiceTiming, type TimedOnset } from './timing';
 import {
   DEFAULT_OPTIONS,
+  type BarFigures,
+  type BarVoice,
   type ChannelStats,
   type ChordEvent,
   type EngineInput,
@@ -142,6 +144,8 @@ class Derived {
   cumPhraseBass = new Float64Array(12);
   key: Key | null = null;
   keyConf = 0;
+  /** The key readout as it stood at the end of each bar (index = bar), for the per-bar export. */
+  keys: { key: Key; conf: number; majorMinor: 'major' | 'minor' }[] = [];
   keyMajorMinor: 'major' | 'minor' = 'major';
   pending: Key | null = null;
   pendingWins = 0;
@@ -694,6 +698,8 @@ export class AnalysisEngine {
       }
     }
     d.keyConf = sameKey(best, d.key) ? ev[0].confidence : sameKey({ tonicPc: ev[1].tonicPc, mode: ev[1].mode }, d.key) ? ev[1].confidence : ev[0].confidence * 0.5;
+
+    d.keys[b] = { key: d.key, conf: d.keyConf, majorMinor: d.keyMajorMinor };
   }
 
   /** Notes still held: their sounding part (up to the end of the range) into a pitch-class histogram. */
@@ -768,6 +774,51 @@ export class AnalysisEngine {
       Object.assign(snap, { notes, timing, groove, repeats, channels });
     }
     return snap;
+  }
+
+  /**
+   * Figures of every bar so far, oldest first (proposal §12, the per-bar export); empty without a beat grid, since
+   * bars are then only a fixed stretch of time. Key and chords are those the readouts showed at each bar.
+   */
+  bars(now: number): BarFigures[] {
+    const d = this.advance(now);
+    if (!d || d.map.source === 'none' || d.firstBar < 0) return [];
+    const map = d.map;
+    const out: BarFigures[] = [];
+    let held: Derived['keys'][number] | undefined;
+    for (let b = d.firstBar; b < d.bars.length; b++) {
+      const bar = d.bars[b];
+      // The bar still running has no key evaluation yet: the readout then still shows the one before.
+      held = d.keys[b] ?? held;
+      const key = held?.key ?? null;
+      const startMs = map.time(map.barStart(b));
+      // A bar line at the very end (a last note-off or Stop on it) opens no bar that was played.
+      if (startMs >= Math.max(now, this.latest) - 1e-3) break;
+      const beats = map.barBeats(b);
+      const quarterMs = (map.time(map.barStart(b + 1)) - startMs) / (beats * map.quarters(b));
+      const chords: { id: string; beat: number; symbol: string; numeral: string | null }[] = [];
+      bar.chords.forEach((id, slot) => {
+        if (!id || (chords.length && chords[chords.length - 1].id === id)) return;
+        const [r, kind, bass] = id.split(':');
+        const bassPc = bass === '' ? null : Number(bass);
+        chords.push({ id, beat: slot + 1, symbol: chordSymbol(Number(r), kind, bassPc, key), numeral: key ? numeral(Number(r), kind, bassPc, key) : null });
+      });
+      const voices = [...bar.voices].sort((a, c) => a[0] - c[0]).map(([v, vb]): BarVoice => {
+        const played: TimedOnset[] = bar.hits.filter((x) => x.note.v === v && !x.grace);
+        const f = voiceTiming(played, this.options.precisionFloorMs);
+        return { voice: this.voices[v].id, name: this.voices[v].name, notes: vb.count, velocityMean: vb.velSum / vb.count, offsetMs: f.offsetMs, spreadMs: f.spreadMs, swingPct: f.swingPct };
+      });
+      out.push({
+        bar: b + 1,
+        startMs,
+        bpm: quarterMs > 0 ? 60000 / quarterMs : null,
+        meter: { count: beats, unit: Math.round(4 / map.quarters(b)) },
+        key: held ? keyGuess(held.key, held.conf, held.majorMinor) : null,
+        chords: chords.map(({ beat, symbol, numeral }) => ({ beat, symbol, numeral })),
+        voices,
+      });
+    }
+    return out;
   }
 
   private lastNoteOn(): number {
