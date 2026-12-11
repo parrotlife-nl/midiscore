@@ -7,8 +7,29 @@ import { createDriftPair } from '../src/sim/driftpair';
 import { createSimulatedRig, isSimulated, RunningClockSource, SIMULATED_PORT_NAMES } from '../src/sim/rig';
 import type { ClockStabilityResult, DriftResult, FollowResult, RoundTripResult, SelfTestResult } from '../src/types';
 import { FINE_FLOOR, runVirtual } from './helpers';
+import { inlineAnalyser, type Analyser } from '../src/analysis/analyser';
 
 describe('runners on a VirtualClock', () => {
+  test('the final statistics come from the context’s analyser, announced once', async () => {
+    const clock = new VirtualClock();
+    const input = new RunningClockSource({ clock, bpm: 120 });
+    const calls: string[] = [];
+    const analyser: Analyser = async (test, raw, actx) => {
+      calls.push(`${test}:${raw.kind}:${actx.stoppedEarly}`);
+      return inlineAnalyser(test, raw, actx);
+    };
+    let analysing = 0;
+    const { outcome } = await runVirtual(
+      clock,
+      RUNNERS['clock-stability'],
+      { settings: { length: 'quick', bpm: 120 }, input, floor: FINE_FLOOR, analyser, onAnalysing: () => analysing++ },
+      { stopAfterMs: 5_000 },
+    );
+    expect(calls).toEqual(['clock-stability:clock:true']);
+    expect(analysing).toBe(1);
+    expect(outcome.judgement?.verdict).toBe('short');
+  });
+
   test('clock stability stopped early is short and keeps what it collected', async () => {
     const clock = new VirtualClock();
     const input = new RunningClockSource({ clock, bpm: 120 });

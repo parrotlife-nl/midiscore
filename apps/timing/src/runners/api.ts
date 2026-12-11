@@ -4,6 +4,7 @@
  */
 import type { MidiInputPort, MidiOutputPort, Scheduler, TimerClock } from '@miditools/core';
 import type { Floor, RawData, TestId, TestResult, TestSettings, Judgement } from '../types';
+import type { Analyser } from '../analysis/analyser';
 
 export interface RunContext {
   /** Real time (performance clock) for live ports; a virtual or accelerated clock for simulated ones. */
@@ -19,6 +20,10 @@ export interface RunContext {
   /** Drift with device B on its own port. */
   inputB?: MidiInputPort;
   floor: Floor;
+  /** Computes the final statistics; the page's sends large runs to a worker. Without one, analysis runs inline. */
+  analyser?: Analyser;
+  /** Called once when collecting ends and the statistics are computed; a long run takes a moment. */
+  onAnalysing?: () => void;
   /** Called a few times per second (on the run's own clock) with the figures so far. */
   onProgress?: (p: Progress) => void;
 }
