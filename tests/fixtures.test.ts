@@ -106,7 +106,7 @@ describe('fixture convention (Core spec §5.5)', () => {
       meter: '7/8',
       meter_grouping: [2, 2, 3],
       sections: [{ from: 1, to: 8, key: { tonic: 'D', mode: 'dorian' } }],
-      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
+      chords: [{ bar: 1, beat: 1, symbol: 'Am7', numeral: 'i7' }, { bar: 2, beat: 3, symbol: 'C/E', numeral: 'III6' }, { bar: 3, beat: 1, symbol: 'Bdim', numeral: 'viio' }, { bar: 3, beat: 3, symbol: 'Bm7b5', numeral: 'vii7b5' }, { bar: 4, beat: 3, symbol: 'Bdim7', numeral: 'viio7' }, { bar: 4, beat: 1, symbol: 'Bb', numeral: 'bVII' }],
       ghost_velocity_lt: 40,
       accent_velocity_gte: 100,
       ghosts: { snare: 6 },
