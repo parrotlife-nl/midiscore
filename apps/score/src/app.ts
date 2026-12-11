@@ -1199,6 +1199,11 @@ export class App {
     this.side = this.side === s ? 'inspect' : s;
     this.renderTransport();
     this.renderInspector();
+    // Only on opening: a refresh on every re-render would pull focus while a delete is being confirmed.
+    if (this.side === 'shelf') {
+      void this.storageView?.refresh();
+      void this.reminder?.refresh();
+    }
   }
 
   // ------------------------------------------------------------------ channel panel
@@ -1587,7 +1592,6 @@ export class App {
       this.el.storage,
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('shelf') }, 'Close')),
     );
-    void this.storageView?.refresh();
   }
 
   private renderAbout(root: HTMLElement) {

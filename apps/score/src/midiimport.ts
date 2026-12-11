@@ -5,7 +5,7 @@
  */
 import { readMidiFile, type Meter, type MidiFileModel, type RawEvent, type RawRecording } from '@miditools/core';
 
-/** Reads a Standard MIDI File into a raw recording; throws with a plain message when nothing usable is in it. */
+/** Reads a Standard MIDI File into a raw recording; throws with a plain message when it is not a MIDI file or is timed in SMPTE frames. */
 export function importMidi(data: Uint8Array, label?: string): { raw: RawRecording; skipped: string[] } {
   const { file, skipped } = readMidiFile(data);
   return { raw: rawFromMidiFile(file, label), skipped };
