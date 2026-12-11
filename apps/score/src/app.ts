@@ -14,7 +14,6 @@ import {
   extractNotes,
   fracToTicks,
   noteExport,
-  shelfPut,
   keyName,
   safeName,
   spellingText,
@@ -45,7 +44,7 @@ import {
   type TranscriptionInfo,
   type TranscriptionSettings,
 } from '@miditools/notation';
-import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
+import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { importMidi } from './midiimport';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
@@ -605,19 +604,6 @@ export class App {
     else this.flash(`Opened ${fileName}.`);
   }
 
-  /** Puts the score's MIDI, as notated (with the edits), on the shared shelf for the other tools. */
-  async putOnShelf() {
-    const s = this.score;
-    if (!s) return;
-    const name = safeName(s.meta.title);
-    try {
-      await shelfPut({ name, source: 'score', data: exportMidiNotated(s) });
-      this.flash(`${name} is on the shelf.`);
-    } catch (e) {
-      this.flash((e as Error).message, true);
-    }
-  }
-
   async downloadProject() {
     download(JSON.stringify(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score)), `${safeName(this.score?.meta.title ?? this.settings.title)}${PROJECT_EXTENSION}`, 'application/json');
     await noteExport('score').catch(() => undefined);
@@ -824,7 +810,11 @@ export class App {
   private queueSave() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
-      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score));
+      this.saveTimer = null;
+      // The storage view shows the saved size, so an open Shelf panel follows each save.
+      void autosave(makeProject(this.raw, this.channels, this.settings, this.userOrdered, this.score)).then(() => {
+        if (this.side === 'shelf') void this.storageView?.refresh();
+      });
     }, 800);
   }
 
@@ -1568,7 +1558,7 @@ export class App {
         h('button', { class: 'btn', title: 'Quantized, with your edits', onclick: () => download(exportMidiNotated(s), `${title}.mid`, 'audio/midi') }, 'As notated'),
         h('button', { class: 'btn', title: 'The raw timing of the recording', disabled: !this.raw, onclick: () => download(exportMidiPlayed(this.raw, s, this.channels, this.settings.bpm), `${title} (as played).mid`, 'audio/midi') }, 'As played'),
       ),
-      h('div', { class: 'btnrow' }, h('button', { class: 'btn', title: 'As notated, for Toolbox, Analyzer and the other tools', onclick: () => void this.putOnShelf() }, 'Put on shelf')),
+      this.shelfRow(s),
       h('h3', {}, 'MusicXML'),
       h('p', { class: 'lbl' }, 'For MuseScore, Sibelius, Dorico and other editors.'),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => download(exportMusicXml(s), `${title}.musicxml`, 'application/vnd.recordare.musicxml+xml') }, 'Save MusicXML')),
@@ -1580,6 +1570,15 @@ export class App {
       ),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn', onclick: () => this.toggleSide('export') }, 'Back to score settings')),
     );
+  }
+
+  /** Put on shelf: the score's MIDI as notated (with the edits), for Toolbox, Analyzer and the other tools. */
+  private shelfRow(s: ScoreModel): HTMLElement {
+    const row = h('div', { class: 'btnrow' });
+    const b = putOnShelfButton(row, () => ({ name: safeName(s.meta.title), source: 'score', data: exportMidiNotated(s) }), { say: (text, err) => this.flash(text, err) });
+    b.classList.add('btn');
+    b.title = 'As notated, for Toolbox, Analyzer and the other tools';
+    return row;
   }
 
   private renderShelf(root: HTMLElement) {
