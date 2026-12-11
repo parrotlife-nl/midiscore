@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   ProfileError,
   ccName,
+  closestVoice,
   ccType,
   drumVoices,
   generalMidi,
@@ -417,6 +418,37 @@ describe('the vocabulary covers every fixture', () => {
     for (const pair of pairs) {
       const [d, id] = pair.split(':');
       expect(all.find((p) => p.id === d)?.voices[id], pair).toBeDefined();
+    }
+  });
+});
+
+describe('closestVoice', () => {
+  const gm = generalMidi();
+  const without = (...ids: string[]) => ({ ...gm, voices: Object.fromEntries(Object.entries(gm.voices).filter(([id]) => !ids.includes(id))) });
+
+  test('a voice the device has is itself; missing ones fall back along the vocabulary chain', () => {
+    expect(closestVoice(gm, 'snare_electric')).toBe('snare_electric');
+    const small = without('snare_electric', 'hihat_pedal', 'tom_low', 'tom_floor');
+    expect(closestVoice(small, 'snare_electric')).toBe('snare');
+    expect(closestVoice(small, 'hihat_pedal')).toBe('hihat_closed');
+    expect(closestVoice(small, 'tom_floor')).toBe('tom_mid');
+  });
+
+  test('an _alt voice falls back to its primary voice; nothing on the chain gives null', () => {
+    expect(closestVoice(gm, 'kick_alt')).toBe('kick');
+    expect(closestVoice(without('kick'), 'kick')).toBeNull();
+    expect(closestVoice(gm, 'no_such_voice')).toBeNull();
+  });
+
+  test('every fallback names another drum voice and every chain ends', () => {
+    const drums = vocabulary().voices.drums;
+    for (const id of Object.keys(drums)) {
+      const seen = new Set<string>();
+      for (let at: string | undefined = id; at; at = drums[at].fallback) {
+        expect(seen.has(at), `loop from ${id}`).toBe(false);
+        expect(drums[at], `${at} from ${id}`).toBeDefined();
+        seen.add(at);
+      }
     }
   });
 });

@@ -97,6 +97,7 @@ ccType(p, 20);              // { type: 'offset', centre: 64 } | 'choice' with po
 programName(p, 38);         // 0-based Program Change value → name (General MIDI's 128)
 voiceNote(p, 'kick');       // 36; null for a melodic voice
 voiceForNote(p, 42);        // 'hihat_closed' (primary voices win over _alt)
+closestVoice(tr8s, 'snare_electric'); // 'snare': the nearest voice the device has (vocabulary fallback chain)
 noteName(p, 60);            // voice name, else the MIDI Guide note row (GM drum map)
 drumVoices(p);              // [id, voice] with notes, in note order
 noteRange(p); polyphony(p); // engine facts; polyphony null when unknown (the setup's override wins)

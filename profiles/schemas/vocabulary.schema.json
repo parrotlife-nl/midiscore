@@ -103,7 +103,8 @@
             "additionalProperties": false,
             "properties": {
               "name": { "type": "string" },
-              "gm_note": { "type": "integer", "minimum": 35, "maximum": 81 }
+              "gm_note": { "type": "integer", "minimum": 35, "maximum": 81 },
+              "fallback": { "$ref": "#/$defs/id", "description": "The closest other voice, used when a device lacks this one (snare_electric: snare). Followed in a chain; it must name another drum voice and never loop." }
             }
           }
         },

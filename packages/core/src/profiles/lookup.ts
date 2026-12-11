@@ -7,6 +7,7 @@ import { version } from '../../../../package.json';
 import { validateProfile, validateProfileIndex } from './resolve';
 import type { CcType, DeviceProfile, MidiGuideControl, ProfileIndex, ResolvedVoice } from './types';
 import { ProfileError } from './schema';
+import { vocabulary } from './vocabulary';
 
 /** Version of the profile data, schemas and vocabulary: the repository's release version (Profiles proposal §9). */
 export const PROFILES_VERSION: string = version;
@@ -61,6 +62,24 @@ export function voiceForNote(p: DeviceProfile, note: number): string | null {
     alt ??= id;
   }
   return alt;
+}
+
+/**
+ * The voice on this device closest to `id`: the voice itself, else (for kick_alt) its primary voice, else the first
+ * voice the device has along the vocabulary's fallback chain (snare_electric → snare, hihat_pedal → hihat_closed).
+ * Null when nothing on the chain exists here; mapping between devices then needs the user's own table.
+ */
+export function closestVoice(p: DeviceProfile, id: string): string | null {
+  const drums = vocabulary().voices.drums;
+  const alt = vocabulary().voices.alt_suffix;
+  let at: string | undefined = id.endsWith(alt) && !p.voices[id] ? id.slice(0, -alt.length) : id;
+  const seen = new Set<string>();
+  while (at && !seen.has(at)) {
+    if (p.voices[at]) return at;
+    seen.add(at);
+    at = drums[at]?.fallback;
+  }
+  return null;
 }
 
 /** Display name of a note on this device: its voice, else its MIDI Guide note row (General MIDI's drum map), else null. */
