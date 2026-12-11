@@ -76,12 +76,16 @@ site/                start page
 - SysEx is requested only by tools that need it (Librarian, Profiles' tester); the permission prompt is explained first.
 - Devices are recognised by **port name** in every tool; an Identity Request (SysEx) is sent only by the Librarian and Profiles.
 - **Simulated ports** with programmable behaviour: the demo sequencer (patterns, clock), a clock with tempo error, jitter, drift and dropped pulses, a loopback with a delay distribution and losses, a SysEx device that answers from fixtures.
+- **Input timestamps are corrected in `core`.** Chromium on Windows stamps every input about 20 ms early, a constant offset from `performance.now()`. For each port, `core` learns the offset from the smallest gap between handler time and timestamp, and applies it when that gap is negative or more than 2 ms. Tools never read raw event timestamps.
+- `core` never calls `open()` on a port that is already open: in Firefox that call never settles.
+- Firefox asks for a site-permission add-on for Web MIDI, and again for SysEx; tools say so in the permission state.
 
 ### 4.2 Timeline and scheduling
 
-- **Master clock: `performance.now()` in milliseconds.** MIDI input timestamps and scheduled sends already use it. Audio is mapped onto it (`AudioContext.getOutputTimestamp`), never the other way round.
+- **Master clock: `performance.now()` in milliseconds.** Corrected MIDI input timestamps (§4.1) and scheduled sends use it. Audio is mapped onto it (`AudioContext.getOutputTimestamp`), never the other way round. The audio clock drifts against it (about 350 ppm, +21 ms a minute, in the spike), so that mapping is read again continuously, never once.
 - Judging and measuring always use timestamps on this timeline, never animation frames.
 - **Scheduled output:** clock, Start/Stop, notes and pings scheduled about 200 ms ahead and refilled from a worker. One scheduler implementation in `core`, one instance per page.
+- **Hidden tabs:** refilling from a worker keeps a 24 ppq clock clean in a hidden tab; main-thread timers don't (most pulses go out late). Edge can freeze a hidden page entirely, workers included, so long runs that must be exact (Timing) ask for the tab to stay visible and are marked invalid when it was hidden.
 
 ### 4.3 Precision and setups
 
@@ -128,7 +132,7 @@ site/                start page
 
 ### 4.7 Files, storage and the shelf
 
-- **Files:** one interface for open, save, folder access (File System Access where available), ZIP (JSZip, MIT), and midicsv-style CSV read and write; native dialogs in the desktop app later.
+- **Files:** one interface for open, save, folder access (File System Access, in Chrome and Edge only; elsewhere folders are read through a `webkitdirectory` input and written as downloads or a ZIP; the origin-private file system is not a user folder), ZIP (JSZip, MIT), and midicsv-style CSV read and write; native dialogs in the desktop app later.
 - **Storage:** one IndexedDB database, one namespace per tool, a schema version per record type; records and files of another version are not loaded, with a notice (no migrations, no backward compatibility). A storage view (space used, delete) and export reminders, because browser storage can be cleared.
 - **Shared shelf:** a list of MIDI files that any tool can put on and any tool can open, with name, source tool, date and (for Librarian files) device and slot. Producers in the first releases: Analyzer, Score, Practice, Toolbox, Librarian.
 
@@ -201,7 +205,7 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 ## 8. Hosting
 
 - One static site on Cloudflare (assets only, no Worker script), deployed by GitHub Actions on push to `main`.
-- **Cross-origin isolation (COOP/COEP) for the whole site**, for finer timers in every live tool; everything is self-hosted, so nothing breaks. If the spike shows Web MIDI misbehaving under it, it applies to `/timing` only.
+- **Cross-origin isolation (COOP/COEP) for the whole site**, for finer timers in every live tool; everything is self-hosted, so nothing breaks. Web MIDI, SysEx included, works under it in Chrome, Edge and Firefox, and Firefox needs it (timer step 1 ms without it, 0.02 ms with it).
 - Free-plan limits: no server code; deploys only from `main`; CI checks file sizes (≤ 25 MiB) and file count.
 
 ## 9. Testing
@@ -212,7 +216,22 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 
 ## 10. Shared spike
 
-Once, before the first tool built on the new `core`: timestamp precision in Chrome, Edge and Firefox, with and without cross-origin isolation; Web MIDI under COOP/COEP; output scheduling jitter through a loopback; MIDI input aligned with the audio clock over 10 minutes; a 30-minute clock send with the tab hidden; folder access in Chrome and Edge; Toolbox in Safari. Tool-specific checks (SysEx dumps, falling notes at 60 fps) are added to it.
+The spike pages (`spike/`, plain and cross-origin isolated) measure raw Web MIDI in each browser. Results from Windows 11, Chrome, Edge and Firefox, a USB interface with a DIN loopback (issue #8):
+
+| Check | Result |
+| --- | --- |
+| Input round-trip jitter (Chromium) | P99 1.1 ms plain, 0.9 ms isolated |
+| Output scheduling jitter (Chromium) | P99 1–2 ms |
+| Clock sent from a worker | jitter P99 1.6–4 ms: a browser-sent clock rarely reads *tight*, and Timing's own-clock result says so |
+| Input timestamps (Chromium, Windows) | about 20 ms early; corrected in `core` (§4.1) |
+| Timer step | Chromium 0.1 ms plain, 0.005 ms isolated; Firefox 1 ms plain, 0.02 ms isolated |
+| Web MIDI under COOP/COEP | works in all three, SysEx included |
+| Hidden tab, 30 minutes | worker refill clean in Chrome and Edge; Edge froze the page once for 17 minutes |
+| Audio clock against `performance.now()` | +21 ms a minute |
+| Folder access | Chrome and Edge only (§4.7) |
+| Safari | untested (no Mac available) |
+
+The thresholds in §4.4 stay as they are: the measured browser floor sits at the edge of *tight*, which the precision floor and *can't tell* already handle. Tool-specific checks (SysEx dumps, falling notes at 60 fps) are added to the spike pages when a tool needs them.
 
 ## 11. Build order
 
