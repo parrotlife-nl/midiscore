@@ -57,8 +57,8 @@ The Boss can help at the very beginning (setup) and at the very end (testing on 
 
 The plan's usage limits (5-hour and weekly) are shared by every session, the PM included.
 
-- **The PM stops everyone at 90 %** of either limit, so that every session, the PM too, can save its state before the hard limit. The PM reads usage on every wake-up; a session that sees 90 % or more itself (Claude Code shows percent used and the reset time) stops and tells the PM.
-- **Stop:** when you get "To all: usage stop" or see 90 %: finish the current step only if you can commit it within a minute. Otherwise commit the partial state to your branch (never `main`) and write in your issue where it stops and what comes next. Stop your running subagents, start no new ones, and end your turn.
+- **The PM stops everyone at 98 %** of either limit, so that every session, the PM too, can save its state before the hard limit. The PM reads usage on every wake-up, and every 15 minutes once a limit is above 90 %; a session that sees 98 % or more itself (Claude Code shows percent used and the reset time) stops and tells the PM.
+- **Stop:** when you get "To all: usage stop" or see 98 %: finish the current step only if you can commit it within a minute. Otherwise commit the partial state to your branch (never `main`) and write in your issue where it stops and what comes next. Stop your running subagents, start no new ones, and end your turn.
 - **Restart:** before stopping itself, the PM schedules a one-shot wake-up in its own session for 5 minutes after the reset. When it fires, the PM continues and sends every stopped session "To all: usage restart"; a session that doesn't answer is started again with its kickoff prompt and continues from its issue.
 - Until the restart nobody works around the limit: no new sessions, no extra usage.
 ## Done for a workstream
