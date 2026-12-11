@@ -3,12 +3,11 @@
  * profile, and fit it. Profiles come from the step's context by id, so these stay pure; data a profile lacks
  * (sequencer limits, mostly) is reported as missing, never guessed.
  */
-import { GENERAL_MIDI_ID, drumVoices, generalMidi, noteName, polyphony, voiceForNote, voiceNote, type DeviceProfile } from '@miditools/core';
+import { GENERAL_MIDI_ID, closestVoice, drumVoices, generalMidi, noteName, polyphony, voiceForNote, voiceNote, type DeviceProfile } from '@miditools/core';
 import { channelsOf, fileLength, isChannelEvent, isDrumTrack, meterMap, pairNotes, ppqOf, trackName, type Note } from '../notes';
 import type { MidiFileModel, NamedFile, Operation, Problem, Scope, Step } from '../types';
 import { splitEveryBars } from './arrange';
 import { GRIDS, quantize } from './timing';
-import { closeVoices } from './closevoice';
 import { deviceLabel, profileFor } from './profile';
 import { Editor, noteInScope, parsePairs, perFile, plural, remapPitches, result, str } from './util';
 
@@ -22,19 +21,17 @@ const voiceTarget = (tgt: DeviceProfile, v: string): number | null =>
   voiceNote(tgt, v) ?? (v.endsWith('_alt') ? voiceNote(tgt, v.slice(0, -4)) : voiceNote(tgt, `${v}_alt`));
 
 /**
- * The device's note for a sound, or else for the nearest sound it has (`closeVoices`); `close` is set when a stand-in
- * was used, so the user is told.
+ * The device's note for a sound, or else for the closest sound it has (core's `closestVoice`: same family only);
+ * `close` is set when a stand-in was used, so the user is told.
  */
 export function nearNote(src: DeviceProfile, tgt: DeviceProfile, note: number): { note: number; close: boolean } | null {
   const v = voiceForNote(src, note);
   if (!v) return null;
   const exact = voiceTarget(tgt, v);
   if (exact !== null) return { note: exact, close: false };
-  for (const c of closeVoices(v)) {
-    const n = voiceTarget(tgt, c);
-    if (n !== null) return { note: n, close: true };
-  }
-  return null;
+  const c = closestVoice(tgt, v);
+  const n = c === null ? null : voiceTarget(tgt, c);
+  return n === null ? null : { note: n, close: true };
 }
 
 /** Names every stand-in, so a closest sound never replaces one silently. */

@@ -1,11 +1,11 @@
 /** Device awareness (proposal §9, §16 device checks) with the real resolved profiles from profiles/. */
-import { writeMidiFile } from '@miditools/core';
+import { generalMidi, writeMidiFile } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import type { DeviceProfile, ProfileLoader } from '@miditools/core';
 import { ProfileCache, stepDevices } from '../src/devices';
 import { pairNotes } from '../src/notes';
 import { runStep } from '../src/ops';
-import { deviceFindings } from '../src/ops/device';
+import { deviceFindings, nearNote } from '../src/ops/device';
 import { bindVariables, variables } from '../src/recipes/recipe';
 import { runBatch, runRecipe } from '../src/recipes/run';
 import { STARTERS } from '../src/recipes/starters';
@@ -134,10 +134,12 @@ describe('Fit to device', () => {
     expect(exact.warnings.some((w) => w.startsWith('Closest sound used for'))).toBe(false);
   });
 
-  test('a closed hi-hat falls back to the pedal hi-hat, then the open one', async () => {
-    const { closeVoices } = await import('../src/ops/closevoice');
-    expect(closeVoices('hihat_closed')).toEqual(['hihat_pedal', 'hihat_open']);
-    expect(closeVoices('hihat_closed_alt')).toEqual(['hihat_pedal', 'hihat_open']);
+  test('a closed hi-hat falls back to the pedal hi-hat, then the open one', () => {
+    const gm = generalMidi();
+    const only = (keep: string[]): DeviceProfile => ({ ...gm, id: 'hats', voices: Object.fromEntries(Object.entries(gm.voices).filter(([k]) => keep.includes(k))) });
+    expect(nearNote(gm, only(['hihat_pedal', 'hihat_open']), 42)).toEqual({ note: 44, close: true });
+    expect(nearNote(gm, only(['hihat_open']), 42)).toEqual({ note: 46, close: true });
+    expect(nearNote(gm, only(['kick']), 42)).toBeNull();
   });
 
   test('TB-3: then check gives no fixable findings; chords keep their top note', () => {
