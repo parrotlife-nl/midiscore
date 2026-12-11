@@ -5,7 +5,7 @@ start of every session in this folder.
 
 ## Overview
 
-Miditools: a family of browser MIDI tools (Score, Analyzer, Practice, Timing, Librarian, Toolbox, Profiles) in one repository and one site (TypeScript + Vite). This repository is still named `midiscore`; it will be renamed `miditools`. Today it contains Score (live MIDI or MIDI files to editable notation, Verovio for engraving). Static site deployed to Cloudflare Workers by GitHub Actions.
+Miditools: a family of browser MIDI tools (Score, Analyzer, Practice, Timing, Librarian, Toolbox, Profiles) in one repository and one site (TypeScript + Vite). Today it contains Score (live MIDI or MIDI files to editable notation, Verovio for engraving). Static site deployed to Cloudflare Workers by GitHub Actions.
 
 ## Specs
 
@@ -37,7 +37,7 @@ Need something in a package? Ask Core (`To core:` in the Core issue). Until it l
 ## Git and pull requests
 
 - Every session works in its own git worktree, `../miditools-<workstream>`, on branches named `<workstream>/<topic>`. Never touch another session's worktree; never commit to `main`.
-- Small pull requests, one topic each, rebased on `main`.
+- Small pull requests, one topic each. Keep a branch current by merging `main` into it, never by rebasing: force pushes are denied, and squash merges keep `main` linear anyway.
 - Only the PM merges, with squash, after: CI green, the PR preview smoke-tested, and an approval from an independent review subagent posted on the PR.
 - Commit with the GitHub noreply address, never a parrotlife.nl alias.
 

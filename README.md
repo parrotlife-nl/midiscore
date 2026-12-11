@@ -1,14 +1,17 @@
-# Midiscore
+# Miditools
 
 | | |
 |---|---|
 | **Status** | Live |
-| **Live** | https://midiscore.parrotlife.nl |
-| **Hosting** | Cloudflare Worker `midiscore`: static assets from `dist/` (`wrangler.jsonc`) |
+| **Live** | https://miditools.parrotlife.nl |
+| **Hosting** | Cloudflare Worker `miditools`: static assets from `dist/` (`wrangler.jsonc`) |
 | **Deploy** | Automatic on push to `main` (GitHub Actions: checks, build, then `wrangler deploy`) |
 | **Hub** | https://parrotlife.nl |
 
-Record MIDI, get sheet music. Midiscore is a browser tool that turns what your
+A family of browser MIDI tools: Score, Analyzer, Practice, Timing, Librarian,
+Toolbox and Profiles (see `docs/`). Today the repository contains Score.
+
+**Score**: record MIDI, get sheet music. Score turns what your
 sequencer, drum machine or keyboard plays, or a MIDI file, into readable,
 editable notation. Export to PDF, MIDI and MusicXML. Everything runs in your
 browser; nothing is uploaded.
@@ -31,7 +34,7 @@ add-on. Safari has no Web MIDI, so it can open MIDI files but not record.
 
 No hardware? Choose **Demo sequencer (simulated)** as MIDI input.
 
-The design and its reasoning are in [docs/PROPOSAL.md](docs/PROPOSAL.md) and
+The design and its reasoning are in [docs/Score — Proposal.md](docs/Score%20—%20Proposal.md) and
 [DESIGN.md](DESIGN.md).
 
 ## Development
@@ -55,14 +58,13 @@ Code layout: `src/transcribe` (timing, quantization, notation rules),
 ## Deployment
 
 The site is static and is served by Cloudflare Workers static assets
-(`wrangler.jsonc`, Worker `midiscore`, custom domain midiscore.parrotlife.nl). GitHub Actions builds and checks every push; pushes to
+(`wrangler.jsonc`, Worker `miditools`, custom domain miditools.parrotlife.nl). GitHub Actions builds and checks every push; pushes to
 `main` deploy when the repository has two secrets:
 
 - `CLOUDFLARE_API_TOKEN`: an API token with the *Edit Cloudflare Workers* template
 - `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account id
 
-Without them the deploy step is skipped. Manual deploy: `npm run build` then
-`npx wrangler deploy`.
+Without them the deploy step is skipped. Never deploy by hand.
 
 ## Licence
 
