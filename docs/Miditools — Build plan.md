@@ -21,9 +21,13 @@ Dec 11, 2026 · Build baseline
 ## 2. How the sessions work together
 
 - **One issue per workstream**, labelled `workstream`. It holds the plan (short), progress, decisions with their reasons, and messages. Issues are split only when several sessions must work on one thing; that thing then belongs in a package and goes under the Core issue.
-- **Messages** are issue comments starting with `To <workstream>:`, posted in the receiving workstream's issue.
-- **Wake-ups:** every session gets a recurring wake-up into the same session (a scheduled task or loop, whichever the desktop app offers): every 30 minutes for tool sessions and Core, every hour for the PM. On each wake-up the session reads its issue's latest comments, answers what is addressed to it, and continues.
-- **The PM keeps the issues awake:** on each wake-up it reads every workstream issue, answers questions, settles interface questions, merges pull requests that are ready, nudges a session with no activity for three hours, and starts the next tool when a slot frees.
+- **The PM starts the sessions:** Core at setup, and each tool session when its wave begins, with the kickoff prompt (§5). Sessions are named after their workstream (`miditools-pm`, `miditools-core`, `miditools-analyzer`, …) so they can find each other.
+- **Two channels:**
+  - *Direct session messages* (Claude Code can list the sessions on this machine and message them) for quick pings: "To core: Analyzer needs the clock API", "To pm: PR #12 is ready". They are not a record.
+  - *Issue comments* starting with `To <workstream>:` for everything that must last: decisions, interface agreements, status. A session that settles something through a direct message writes the outcome in its issue, so a fresh session can continue from the issue alone.
+- **Sessions report to the PM** with a direct message when they open a pull request, finish a milestone, need something from another workstream, or are blocked; they don't wait to be asked.
+- **One wake-up:** only the PM has a recurring scheduled task, every hour. On each wake-up it reads every workstream issue, answers questions, settles interface questions, merges pull requests that are ready, messages any session that is stalled (no activity for three hours), has an open question, or must rebase after a merge, and starts the next tool when a slot frees.
+- **Fallback:** a session that doesn't answer a message (closed, crashed, out of context) is started again by the PM with its kickoff prompt; its issue holds everything needed to continue.
 - **Shared contracts:** a change to the Core spec, a `packages/` interface, a file format or a threshold is proposed in the Core issue. The PM decides and updates the Core spec; Core implements; the PM tells the affected sessions.
 - **Merging:** only the PM merges, with squash, after CI is green, the PR preview has been smoke-tested, and an independent review subagent has approved on the PR.
 - **Labels:** `workstream`, `blocked`, `needs-the-boss`.
@@ -52,13 +56,13 @@ Done once by the PM and Core, with The Boss logged in to GitHub and Cloudflare i
 - [ ] Playwright with Chromium, `npm run test:e2e`, run in CI.
 - [ ] PR previews: `wrangler versions upload` in CI for pull requests, with the preview URL posted on the PR.
 - [ ] Test fixtures from the MIDI renderer in `tests/fixtures/`, checked against the convention in Core spec §5.5.
-- [ ] One Claude Code desktop session per active workstream, each with its worktree, kickoff prompt (§5) and recurring wake-up; remote control on.
+- [ ] The PM session started by hand with its kickoff prompt and its hourly wake-up; the PM starts the other sessions itself. Remote control on.
 - [ ] Hub repository: `projects.json` updated.
 
 ## 5. Prompts
 
-**PM kickoff:** "You are the PM session of Miditools. Read `CLAUDE.md` and `docs/Miditools — Build plan.md`. Your issue is #N. Run the setup checklist with Core, create the workstream issues, then keep all sessions busy as described in the build plan."
+**PM kickoff:** "You are the PM session of Miditools. Read `CLAUDE.md` and `docs/Miditools — Build plan.md`. Your issue is #N. Start the Core session, run the setup checklist with it, create the workstream issues, start the tool sessions wave by wave, and keep every session busy as described in the build plan."
 
-**Workstream kickoff:** "You are the <workstream> session of Miditools. Your issue is #N. Read `CLAUDE.md`, the Core spec and `docs/<Tool> — Proposal.md` (only the sections you need). Create your worktree, post a short plan in your issue, then build with subagents."
+**Workstream kickoff:** "You are the <workstream> session of Miditools. Your issue is #N. Read `CLAUDE.md`, the Core spec and `docs/<Tool> — Proposal.md` (only the sections you need). Create your worktree, post a short plan in your issue, then build with subagents. Message the PM session when you open a pull request, finish a milestone or are blocked."
 
-**Wake-up:** "Wake-up: read issue #N and its latest comments, answer anything addressed to you, and continue your work."
+**PM wake-up** (hourly scheduled task): "Wake-up: read every workstream issue and open pull request, merge what is ready, answer questions, message stalled sessions, and start the next tool if a slot is free."
