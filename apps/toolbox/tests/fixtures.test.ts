@@ -11,6 +11,7 @@ import { readMidi } from '../src/smf/read';
 import { stepOptions } from '../src/types';
 import { toolboxCases } from './fixtures.build';
 import { canon, roundTrip } from './helpers';
+import { ctx } from './profiles';
 
 const DIR = decodeURIComponent(new URL('../../../tests/fixtures/toolbox', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1');
 const read = (f: string) => new Uint8Array(readFileSync(`${DIR}/${f}`));
@@ -21,7 +22,7 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
   const more = c.more?.() ?? [];
   const expected = c.expected();
   const others = (files: Uint8Array[]) => files.map((b, k) => ({ name: `${name}-${k + 2}`, file: readMidi(b).file }));
-  const result = runStep([{ name, file: readMidi(input).file }, ...others(more)], c.step);
+  const result = runStep([{ name, file: readMidi(input).file }, ...others(more)], c.step, ctx);
   const doc = {
     case: name,
     description: c.description,
@@ -60,7 +61,7 @@ describe.each(Object.entries(toolboxCases))('toolbox/%s', (name, c) => {
     const want = JSON.parse(readFileSync(`${DIR}/${name}.expected.json`, 'utf8')).expect as Record<string, unknown>;
     const r = readMidi(read(`${name}.mid`)).file;
     const disk = more.map((_, k) => read(`${name}.input${k + 2}.mid`));
-    expect(runStep([{ name, file: r }, ...others(disk)], { op: want.op as string, ...(want.options as object) }).changed).toBeGreaterThanOrEqual((want.changed as { min: number }).min);
+    expect(runStep([{ name, file: r }, ...others(disk)], { op: want.op as string, ...(want.options as object) }, ctx).changed).toBeGreaterThanOrEqual((want.changed as { min: number }).min);
     expect(pairNotes(r).length).toBe(want.notes_total);
     expect(pairNotes(result.outputs[0].file).length).toBe(want.notes_out);
     if (want.warnings) expect(result.warnings).toEqual(want.warnings);

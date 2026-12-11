@@ -3,8 +3,9 @@
  * an EventSource the scheduler pulls, and each note is a callback that schedules the Synth at the audio time of its
  * performance.now() time. Follows the tempo map, loops a range and switches between two versions (A/B) at the same
  * position. The position runs on the page clock, so the playhead moves even before the browser lets audio start.
+ * To a MIDI output (proposal §9, §12) the same run hands the scheduler note-on and note-off messages instead.
  */
-import { Synth, type EventSource, type ScheduledEvent, type ScheduleHandle, type Scheduler } from '@miditools/core';
+import { Synth, type EventSource, type MidiOutputPort, type ScheduledEvent, type ScheduleHandle, type Scheduler } from '@miditools/core';
 import { pairNotes, tempoMap, ticksToSeconds, type TempoPoint } from '../notes';
 import type { MidiFileModel } from '../types';
 import { AudioClock } from './audioclock';
@@ -15,6 +16,15 @@ interface Sched {
   pitch: number;
   vel: number;
   drum: boolean;
+  track: number;
+  /** MIDI channel 0–15 in the file. */
+  ch: number;
+}
+
+/** Playback to a MIDI output: the port, and the channel (0–15) each track's notes go out on. */
+export interface PortOut {
+  port: MidiOutputPort;
+  channel: (track: number, ch: number) => number;
 }
 
 interface Version {
@@ -43,6 +53,11 @@ class Run implements EventSource {
   private segs: Segment[] = [];
   private idx = 0;
   private finished = false;
+  /** Port mode: note-offs not yet returned, in time order. */
+  private offs: { t: number; data: number[] }[] = [];
+  /** Port mode: every channel·128+pitch played, and the latest time handed out, for the note-offs on stop. */
+  readonly touched = new Set<number>();
+  lastT = 0;
 
   constructor(
     readonly v: Version,
@@ -51,6 +66,7 @@ class Run implements EventSource {
     sec: number,
     private play: (n: Sched, t: number, dur: number, late: boolean) => void,
     private onFinish: (t: number) => void,
+    readonly out: PortOut | null = null,
   ) {
     this.begin(at, sec);
   }
@@ -78,6 +94,28 @@ class Run implements EventSource {
     return seg.sec + Math.max(0, now - seg.at) / 1000;
   }
 
+  /** Port mode: the pending note-offs up to `upTo` (inclusive), or all of them. */
+  private flushOffs(out: ScheduledEvent[], upTo: number) {
+    while (this.offs.length && this.offs[0].t <= upTo) {
+      const o = this.offs.shift()!;
+      out.push({ t: o.t, output: this.out!.port, data: o.data });
+    }
+  }
+
+  private note(out: ScheduledEvent[], n: Sched, t: number, dur: number) {
+    const o = this.out;
+    if (!o) return void out.push({ t, call: (at, late) => this.play(n, at, dur, late) });
+    this.flushOffs(out, t); // a note ending where the same pitch starts again ends first
+    const ch = o.channel(n.track, n.ch) & 15;
+    out.push({ t, output: o.port, data: [0x90 | ch, n.pitch, Math.max(1, n.vel)] });
+    const off = { t: t + dur * 1000, data: [0x80 | ch, n.pitch, 0] };
+    let i = this.offs.length;
+    while (i > 0 && this.offs[i - 1].t > off.t) i--;
+    this.offs.splice(i, 0, off);
+    this.touched.add(ch * 128 + n.pitch);
+    this.lastT = Math.max(this.lastT, t);
+  }
+
   pull(before: number): ScheduledEvent[] {
     const out: ScheduledEvent[] = [];
     const notes = this.v.notes;
@@ -86,13 +124,16 @@ class Run implements EventSource {
       while (this.idx < notes.length && notes[this.idx].sec < stopSec) {
         const n = notes[this.idx];
         const t = this.timeOf(n.sec);
-        if (t >= before) return out;
-        const dur = Math.min(n.dur, stopSec - n.sec);
-        out.push({ t, call: (at, late) => this.play(n, at, dur, late) });
+        if (t >= before) {
+          if (this.out) this.flushOffs(out, before - 1e-9);
+          return out;
+        }
+        this.note(out, n, t, Math.min(n.dur, stopSec - n.sec));
         this.idx++;
       }
       const endT = this.timeOf(this.loop ? this.loop[1] : this.v.end + TAIL_SEC);
       if (endT >= before) break;
+      if (this.out) this.flushOffs(out, Infinity); // notes are cut at the loop's end, so these all fall before it
       // An empty loop range would start pass after pass at the same time.
       if (this.loop && this.loop[1] > this.loop[0]) this.begin(endT, this.loop[0]);
       else {
@@ -100,6 +141,8 @@ class Run implements EventSource {
         out.push({ t: endT, call: (t) => this.onFinish(t) });
       }
     }
+    if (this.out) this.flushOffs(out, before - 1e-9);
+    if (this.out) this.lastT = Math.max(this.lastT, ...out.map((e) => e.t));
     return out;
   }
 }
@@ -116,6 +159,7 @@ export class Player {
   private handle: ScheduleHandle | null = null;
   private endTimer: (() => void) | null = null;
   private frame = 0;
+  private portOut: PortOut | null = null;
   /** Called on every animation frame of playback with the position in ticks. */
   onTick: (tick: number) => void = () => {};
   onStop: () => void = () => {};
@@ -137,6 +181,17 @@ export class Player {
     if (keep !== null) this.restart(keep);
   }
 
+  /** Where notes go: a MIDI output, or the built-in sound (null). Changing it during playback carries on. */
+  get output(): PortOut | null {
+    return this.portOut;
+  }
+
+  set output(o: PortOut | null) {
+    const keep = this.playing ? this.pos() : null;
+    this.portOut = o;
+    if (keep !== null) this.restart(keep);
+  }
+
   /** A: the original, B: the edited file. */
   setVersions(a: MidiFileModel, b: MidiFileModel) {
     const before = this.cur;
@@ -151,7 +206,7 @@ export class Player {
     const notes = pairNotes(file)
       .map((n) => {
         const sec = ticksToSeconds(file, n.start, tempos);
-        return { sec, dur: ticksToSeconds(file, n.end, tempos) - sec, pitch: n.pitch, vel: n.vel, drum: n.ch === 9 };
+        return { sec, dur: ticksToSeconds(file, n.end, tempos) - sec, pitch: n.pitch, vel: n.vel, drum: n.ch === 9, track: n.track, ch: n.ch };
       })
       .sort((x, y) => x.sec - y.sec);
     return { file, notes, tempos, end: notes.reduce((m, n) => Math.max(m, n.sec + n.dur), 0) };
@@ -182,7 +237,7 @@ export class Player {
   play() {
     const v = this.cur;
     if (this.playing || !v) return;
-    this.ensureSound();
+    if (!this.portOut) this.ensureSound();
     let sec = this.posSec;
     const loop = this.loopSec(v);
     if (loop) {
@@ -243,7 +298,7 @@ export class Player {
         this.stop();
         this.posSec = 0;
       });
-    });
+    }, this.portOut);
     this.run = run;
     this.handle = this.scheduler.add(run);
   }
@@ -262,8 +317,25 @@ export class Player {
     this.handle = null;
     this.endTimer?.();
     this.endTimer = null;
+    const run = this.run;
     this.run = null;
     this.sound?.synth.stopAll();
+    if (run?.out) this.silence(run);
+  }
+
+  /**
+   * Ends what a run to a port may still sound. Messages already handed to the port (up to the look-ahead) can't be
+   * recalled, so the note-offs and All Notes Off go out after the last of them.
+   */
+  private silence(run: Run) {
+    const { port } = run.out!;
+    const t = Math.max(this.scheduler.now(), run.lastT);
+    const chans = new Set<number>();
+    for (const k of run.touched) {
+      this.scheduler.send(port, [0x80 | (k >> 7), k & 127, 0], t);
+      chans.add(k >> 7);
+    }
+    for (const ch of chans) this.scheduler.send(port, [0xb0 | ch, 123, 0], t);
   }
 
   private voice(n: Sched, t: number, dur: number, late: boolean) {
