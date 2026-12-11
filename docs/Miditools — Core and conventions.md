@@ -232,19 +232,4 @@ A Tauri app in the same repository (`apps/desktop`) with native MIDI (`midir`), 
 | 10 | Standards first: SMF, MusicXML, `.syx`, midicsv, MIDI Guide |
 | 11 | Device data and its formats live in Miditools Profiles tool |
 
-## 14. Changes to the tool proposals
 
-Applied to all proposals on Dec 11, 2026 (step 5 of the harmonization); kept here as the record of what changed.
-
-| Proposal | Changes |
-| --- | --- |
-| All | New names; replace shared sections (design, hosting, technology, desktop, Safari, late-feedback risk) by a reference to this spec; add a short "Uses from core" list |
-| Score (Midiscore v2) | Several inputs; packages split; profiles instead of per-channel drum-map presets; stays phased |
-| Analyzer | Naming from profiles, not "no profiles shipped"; clock statistics and timing visuals from `core`/`ui` |
-| Practice | Engraving from `notation`, not `apps/score`; grades renamed; setups and precision from `core`; timeline per §4.2 |
-| Timing | Precision self-test and setups move to `core`; device hints in profile extensions |
-| Librarian | Device definitions become profiles (storage section); pattern → MIDI export as part of Read; SysEx transport in `core`; licence per §6 (no repository relicensing) |
-| Toolbox | MIDI map section replaced by profiles; drop "one hand per track" for Practice; shelf in `core` |
-| Overview | Seven tools incl. Profiles; points to this spec |
-
-An independent review of all ten documents followed the same day; its fixes (shared key rule, names split between projects and profiles, one key-detection algorithm, grand staff in `notation`, profile ids and data path, the two-part self-test, the *extra* grade, statistics per threshold row, audio latency always from Practice's tap test) are applied in this version.
