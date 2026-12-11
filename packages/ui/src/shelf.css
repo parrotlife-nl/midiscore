@@ -1,0 +1,41 @@
+/* Shared shelf panel and button; colours, spacing and fonts only from tokens.css. */
+.mt-shelf { font: var(--fs-body) var(--font-ui); color: var(--text); }
+.mt-shelf-list { list-style: none; margin: 0; padding: 0; }
+.mt-shelf-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s3);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.mt-shelf-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-shelf-facts { grid-column: 1; font-size: var(--fs-label); color: var(--text-dim); }
+.mt-shelf-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: var(--s1); }
+.mt-shelf-ask { font-size: var(--fs-label); color: var(--text); margin-right: var(--s1); }
+.mt-shelf-message { margin: 0; padding: var(--s3) 0; color: var(--text-dim); }
+.mt-shelf-message[hidden] { display: none; }
+.mt-shelf-input {
+  font: inherit;
+  color: var(--text);
+  background: var(--frame-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: var(--s1) var(--s2);
+  min-width: 0;
+}
+.mt-shelf-btn {
+  font: inherit;
+  color: var(--text);
+  background: var(--frame-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: var(--s1) var(--s3);
+  min-height: 28px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mt-shelf-btn:hover:not(:disabled) { border-color: var(--text-dim); }
+.mt-shelf-btn:disabled { opacity: 0.4; cursor: default; }
+.mt-shelf-btn:focus-visible, .mt-shelf-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mt-shelf-status { margin-left: var(--s2); font-size: var(--fs-label); color: var(--text-dim); }
