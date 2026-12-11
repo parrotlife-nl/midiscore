@@ -88,7 +88,7 @@ export const trim: Operation = {
   id: 'trim',
   name: 'Trim the start',
   group: 'timing',
-  description: 'Remove the silence before the first note. Tempo, meter, names and sounds set before it stay at the start.',
+  description: 'Remove the silence before the first note. Tempo, meter, names and sounds (program, controllers, bend, channel pressure) set before it stay at the start; markers, lyrics and text before it are left out and counted.',
   options: [{ key: 'to', label: 'Start at', type: 'select', choices: [['note', 'The first note'], ['bar', 'The bar line before the first note']] }],
   defaults: { to: 'note' },
   scoped: false,
@@ -105,7 +105,8 @@ export const trim: Operation = {
     }
     if (d <= 0) return result([{ name, file: clone(file) }], 0, notes.length ? 'No silence at the start' : 'No notes; nothing to trim');
     const beats = Math.round((d / ppq) * 100) / 100;
-    return result([{ name, file: sliceFile(file, d, Infinity, false) }], notes.length, `${plural(beats, 'beat')} of silence removed from the start`);
+    const { file: out, leftOut } = sliceFile(file, d, Infinity, false);
+    return result([{ name, file: out }], notes.length, `${plural(beats, 'beat')} of silence removed from the start`, leftOut ? [leftOut] : []);
   }),
 };
 
@@ -127,17 +128,20 @@ export const insertSilence: Operation = {
   id: 'insertSilence',
   name: 'Insert empty bars',
   group: 'timing',
-  description: 'Insert silent bars at a bar line; everything from there on moves later. Notes already sounding there end where they did.',
+  description: 'Insert silent bars at a bar line; everything from there on moves later. Notes already sounding there end where they did. At the bar right after the end the bars are added there; further on nothing is inserted.',
   options: [...barOptions],
   defaults: { bar: 1, bars: 1 },
   scoped: false,
   apply: perFile(({ name, file }, o) => {
     if (isSmpte(file)) return result([{ name, file: clone(file) }], 0, 'Nothing changed', [smpteWarning]);
     const { pos, len } = barSpan(file, num(o, 'bar'), num(o, 'bars'));
+    // Right after the last bar the silence is appended; further on there is nothing to move.
+    if (pos > barEnd(file)) return result([{ name, file: clone(file) }], 0, `Nothing inserted: bar ${num(o, 'bar')} is after the end`);
     const ed = new Editor(file);
     const stay = new Set<string>();
     for (const n of pairNotes(file)) if (n.off && n.start < pos) stay.add(n.off.join(':'));
     let moved = 0;
+    const append = pos >= fileLength(file).ticks;
     file.tracks.forEach((t, ti) => {
       t.events.forEach((e, i) => {
         if (e.tick < pos || stay.has(`${ti}:${i}`)) return;
@@ -146,9 +150,11 @@ export const insertSilence: Operation = {
         ed.setTick([ti, i], e.tick + len);
         moved++;
       });
-      if (t.end >= pos) ed.file.tracks[ti].end = t.end + len;
+      if (append) ed.file.tracks[ti].end = pos + len;
+      else if (t.end >= pos) ed.file.tracks[ti].end = t.end + len;
     });
-    return result([{ name, file: ed.done() }], moved, `${plural(num(o, 'bars'), 'empty bar')} inserted at bar ${num(o, 'bar')} (${plural(moved, 'event')} moved)`);
+    const what = append ? 'added at the end' : `(${plural(moved, 'event')} moved)`;
+    return result([{ name, file: ed.done() }], append ? 1 : moved, `${plural(num(o, 'bars'), 'empty bar')} inserted at bar ${num(o, 'bar')} ${what}`);
   }),
 };
 

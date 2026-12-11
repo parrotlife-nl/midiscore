@@ -122,18 +122,24 @@ function chaseKey(e: EventData): string | null {
     case 'programChange': return `p${e.channel}`;
     case 'controller': return `c${e.channel}:${e.controllerType}`;
     case 'pitchBend': return `b${e.channel}`;
-    default: return null; // markers, text, lyrics and aftertouch belong to their moment
+    case 'channelAftertouch': return `a${e.channel}`;
+    default: return null; // markers, text, lyrics and polyphonic aftertouch belong to their moment (or note)
   }
 }
+
+/** Text-like events that mark a moment: before a cut they cannot be moved anywhere sensible, so they are left out and counted. */
+const MOMENT: Record<string, [string, string]> = { marker: ['marker', 'markers'], cuePoint: ['cue point', 'cue points'], lyrics: ['lyric', 'lyrics'], text: ['text event', 'text events'] };
 
 /**
  * The part of a file from tick a (inclusive) to b (exclusive), moved to start at 0. Notes belong to the part they
  * start in; with `cut`, notes sounding across an edge are cut there instead (and one already sounding at a starts
- * at 0). Set-up events before a (names, SysEx, the last tempo, meter, key, program, controller and bend values)
- * are kept at tick 0.
+ * at 0). Set-up events before a (names, SysEx, the last tempo, meter, key, program, controller, bend and channel
+ * pressure values) are kept at tick 0. Markers, lyrics and text before a are left out; `leftOut` says how many, as a
+ * warning, or is empty.
  */
-export function sliceFile(file: MidiFileModel, a: number, b: number, cut: boolean): MidiFileModel {
+export function sliceFile(file: MidiFileModel, a: number, b: number, cut: boolean): { file: MidiFileModel; leftOut: string } {
   const notes = pairNotes(file);
+  const moments = new Map<string, number>();
   const tracks = file.tracks.map((t, ti) => {
     const paired = new Set<number>();
     const items: { tick: number; i: number; ev: EventData }[] = [];
@@ -156,12 +162,17 @@ export function sliceFile(file: MidiFileModel, a: number, b: number, cut: boolea
       const k = chaseKey(e.ev);
       if (k === '') items.push({ tick: 0, i, ev: e.ev });
       else if (k !== null) last.set(k, i);
+      else if (MOMENT[e.ev.type]) moments.set(e.ev.type, (moments.get(e.ev.type) ?? 0) + 1);
     });
     for (const i of last.values()) items.push({ tick: 0, i, ev: t.events[i].ev });
     items.sort((x, y) => x.tick - y.tick || rank(x) - rank(y) || x.i - y.i);
     return { events: items.map((x) => ({ tick: x.tick, ev: structuredClone(x.ev) })), end: Math.max(0, Math.min(t.end, b) - a) };
   });
-  return { format: file.format, division: structuredClone(file.division), tracks };
+  const counts = Object.entries(MOMENT).flatMap(([type, [one, many]]) => (moments.has(type) ? [plural(moments.get(type)!, one, many)] : []));
+  const total = [...moments.values()].reduce((x, y) => x + y, 0);
+  const list = counts.length > 1 ? `${counts.slice(0, -1).join(', ')} and ${counts.at(-1)}` : (counts[0] ?? '');
+  const leftOut = total ? `${list} before the cut ${total === 1 ? 'was' : 'were'} left out.` : '';
+  return { file: { format: file.format, division: structuredClone(file.division), tracks }, leftOut };
 }
 
 /**

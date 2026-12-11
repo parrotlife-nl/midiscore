@@ -9,11 +9,14 @@ import { clone, num, perFile, plural, result, safeName, sliceFile, str, uniqueNa
 const TIMING = new Set(['setTempo', 'timeSignature']);
 const holdsTiming = (t: Track) => t.events.some((e) => TIMING.has(e.ev.type));
 
-/** One file per section between cut ticks; names come from `label(index, start)`. Notes stay whole in the section they start in. */
+/**
+ * One file per section between cut ticks; names come from `label(index, start)`. Notes stay whole in the section
+ * they start in; markers and text stay in the section they fall in, so nothing is lost at a cut.
+ */
 function sections(name: string, file: MidiFileModel, cuts: number[], label: (i: number, start: number) => string): NamedFile[] {
   const end = fileLength(file).ticks;
   const edges = [...new Set([0, ...cuts.filter((c) => c > 0 && c < end)])].sort((a, b) => a - b);
-  return uniqueNames(edges.map((a, i) => ({ name: `${name}-${label(i, a)}`, file: sliceFile(file, a, edges[i + 1] ?? Infinity, false) })));
+  return uniqueNames(edges.map((a, i) => ({ name: `${name}-${label(i, a)}`, file: sliceFile(file, a, edges[i + 1] ?? Infinity, false).file })));
 }
 
 const unsplit = (name: string, file: MidiFileModel, why: string) => result([{ name, file: clone(file) }], 0, why);
@@ -22,7 +25,7 @@ export const splitEveryBars: Operation = {
   id: 'splitEveryBars',
   name: 'Split every N bars',
   group: 'structure',
-  description: 'Make one file per N bars, named like song-bars1-4. Each starts with the tempo, meter and sounds in effect there; notes stay whole in the part they start in.',
+  description: 'Make one file per N bars, named like song-bars1-4. Each starts with the tempo, meter and sounds (program, controllers, bend, channel pressure) in effect there; notes, markers and text stay in the part they start in.',
   options: [{ key: 'bars', label: 'Bars per file', type: 'number', min: 1, max: 999, step: 1 }],
   defaults: { bars: 4 },
   scoped: false,
@@ -46,7 +49,7 @@ export const splitAtMarkers: Operation = {
   id: 'splitAtMarkers',
   name: 'Split at markers',
   group: 'structure',
-  description: 'Make one file per marked section (verse, chorus…), named after its marker. Anything before the first marker becomes song-start.',
+  description: 'Make one file per marked section (verse, chorus…), named after its marker. Anything before the first marker becomes song-start. Each starts with the tempo, meter and sounds (program, controllers, bend, channel pressure) in effect there.',
   options: [],
   defaults: {},
   scoped: false,
@@ -67,7 +70,7 @@ export const splitAtSilence: Operation = {
   id: 'splitAtSilence',
   name: 'Split at silences',
   group: 'structure',
-  description: 'Start a new file wherever nothing plays for at least N beats. The cut goes on the bar line before the next note when it falls inside the silence.',
+  description: 'Start a new file wherever nothing plays for at least N beats. The cut goes on the bar line before the next note when it falls inside the silence. Each file starts with the tempo, meter and sounds (program, controllers, bend, channel pressure) in effect there.',
   options: [{ key: 'beats', label: 'Silence of at least', type: 'number', min: 0.25, max: 256, step: 0.25, unit: 'beats' }],
   defaults: { beats: 4 },
   scoped: false,
@@ -95,7 +98,7 @@ export const extractRange: Operation = {
   id: 'extractRange',
   name: 'Extract a range',
   group: 'structure',
-  description: 'Keep only some bars, moved to the start. Tempo, meter and sounds in effect there are kept.',
+  description: 'Keep only some bars, moved to the start. Tempo, meter and sounds (program, controllers, bend, channel pressure) in effect there are kept; markers, lyrics and text before the range are left out and counted.',
   options: [
     { key: 'from', label: 'From bar', type: 'number', min: 1, max: 9999, step: 1 },
     { key: 'to', label: 'To bar (included)', type: 'number', min: 1, max: 9999, step: 1 },
@@ -106,7 +109,7 @@ export const extractRange: Operation = {
   apply: perFile(({ name, file }, o) => {
     const from = num(o, 'from');
     const to = num(o, 'to');
-    if (from > to) return unsplit(name, file, 'Nothing extracted');
+    if (from > to) return result([{ name, file: clone(file) }], 0, 'Nothing extracted', ['From bar is after To bar: nothing extracted.']);
     const meters = meterMap(file);
     const ppq = ppqOf(file);
     const a = barTick(meters, ppq, from - 1);
@@ -116,8 +119,8 @@ export const extractRange: Operation = {
     const inside = notes.filter((n) => n.start >= a && n.start < b);
     const across = notes.filter((n) => (n.start < a && n.end > a) || (n.start >= a && n.start < b && n.end > b));
     const kept = inside.length + (cut ? across.filter((n) => n.start < a).length : 0);
-    const out = sliceFile(file, a, b, cut);
-    const warnings = a >= fileLength(file).ticks ? [`The file ends before bar ${from}.`] : [];
+    const { file: out, leftOut } = sliceFile(file, a, b, cut);
+    const warnings = a >= fileLength(file).ticks ? [`The file ends before bar ${from}.`] : leftOut ? [leftOut] : [];
     const changed = notes.length - kept + (cut ? across.length : 0) + (a > 0 ? kept : 0);
     const cutNote = cut && across.length ? ` (${plural(across.length, 'note')} cut at the edges)` : '';
     return result([{ name: `${name}-bars${from}-${to}`, file: out }], changed, `Bars ${from}–${to} extracted: ${plural(kept, 'note')}${cutNote}`, warnings);

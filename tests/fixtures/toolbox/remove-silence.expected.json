@@ -1,0 +1,20 @@
+{
+  "case": "remove-silence",
+  "description": "Remove bar 2: a note starting inside is removed and listed, a controller inside lands on the cut, later notes move a bar earlier.",
+  "source": "generated",
+  "expect": {
+    "op": "removeSilence",
+    "options": {
+      "bar": 2,
+      "bars": 1
+    },
+    "notes_total": 4,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    },
+    "warnings": [
+      "1 note started inside the removed bars and was removed."
+    ]
+  }
+}

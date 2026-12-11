@@ -335,6 +335,21 @@ describe('later operations', () => {
     const f = lead([...note(1800, 240, 0, 62), ...note(3600, 480, 0, 65)]);
     expect(pairNotes(only(f, { op: 'extractRange', from: 2, to: 2, edges: 'whole' })).map((n) => [n.start, n.end])).toEqual([[1680, 2160]]);
   });
+
+  test('extract with From after To says so and changes nothing', () => {
+    const r = run(lead(note(0, 240, 0, 60)), { op: 'extractRange', from: 3, to: 2 });
+    expect(r.changed).toBe(0);
+    expect(r.warnings).toEqual(['From bar is after To bar: nothing extracted.']);
+  });
+
+  test('empty bars right after the end are appended; further on nothing is inserted', () => {
+    const f = file([{ events: [named('Tempo'), tempo(0, 120), meter(0, 4, 4)], end: 1920 }, { events: note(0, 240, 0, 60), end: 1920 }]);
+    const at = run(f, { op: 'insertSilence', bar: 2, bars: 2 });
+    expect(at.changed).toBe(1);
+    expect(fileLength(at.outputs[0].file).ticks).toBe(5760);
+    const past = run(f, { op: 'insertSilence', bar: 4, bars: 1 });
+    expect(past).toMatchObject({ changed: 0, summary: 'Nothing inserted: bar 4 is after the end' });
+  });
 });
 
 describe('inspector', () => {
