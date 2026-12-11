@@ -1,6 +1,6 @@
 # Profiles — Proposal
 
-Dec 11, 2026 · Draft
+Dec 11, 2026 · Build baseline
 
 *The Profiles tool of Miditools: what Miditools knows about each MIDI device, and the home of the shared device data and formats. Built on MIDI Guide, extended only where it has nothing. Used by every Miditools tool. Shared conventions: see* Miditools — Core and conventions.
 
@@ -131,7 +131,7 @@ apps/profiles/           the tool
 
 ## 9. Versioning
 
-- The profile data, schemas and vocabulary carry one version, released with the repository (semver tags). Adding devices or optional fields is a minor version; changing a field's meaning is a major version with a one-time migration script.
+- The profile data, schemas and vocabulary carry one version, released with the repository (semver tags). Adding devices or optional fields is a minor version; changing a field's meaning is a major version, and all data in the repository is updated in the same change (no backward compatibility).
 - Consumers pin a version: Miditools builds against its own repository.
 
 ## 10. UI and design

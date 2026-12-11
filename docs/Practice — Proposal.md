@@ -1,6 +1,6 @@
 # Practice — Proposal
 
-Dec 11, 2026 · @Joris · Draft
+Dec 11, 2026 · Build baseline
 
 *A browser tool for practising with your own MIDI gear: learn keyboard parts and tighten your timing on keys, pads or drum machines, with falling notes or real notation and a clear score per take. The Practice tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 

@@ -1,6 +1,6 @@
 # Librarian — Proposal
 
-Dec 11, 2026 · @Joris · Draft
+Dec 11, 2026 · Build baseline
 
 *A browser tool that backs up, browses and restores the sounds, kits and patterns stored in your hardware, over SysEx or through the device's own backup files. The Librarian tool of Miditools. Shared conventions: see* Miditools — Core and conventions.
 
@@ -72,7 +72,7 @@ Musicians with a handful of synths and drum machines who want a safety net befor
 
 ### 7.1 Selection rule
 
-Sources: **Joris's own gear**, **Reverb's 2025 best-seller lists** (synths, plus drum machines, samplers and controllers), and **widely used devices** beyond those lists. Each device is placed by how its data can be obtained:
+Sources: **the author's own gear**, **Reverb's 2025 best-seller lists** (synths, plus drum machines, samplers and controllers), and **widely used devices** beyond those lists. Each device is placed by how its data can be obtained:
 
 - **Wave 1:** the format is documented by the maker, available from an MIT-compatible source (Edisyn under Apache-2.0, MIT-licensed community code), or not needed (Keep for file-based devices: copying the card or drive folder needs no format knowledge).
 - **Wave 2:** the format is known only from reverse-engineering, mostly in GPL/AGPL code, or Read needs a format that still has to be studied. Licence rules for wave 2: §14.

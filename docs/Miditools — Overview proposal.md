@@ -1,6 +1,6 @@
 # Miditools — Overview proposal
 
-Dec 11, 2026 · @Joris · Draft
+Dec 11, 2026 · Build baseline
 
 *A family of seven small, focused MIDI tools for musicians with hardware gear, sharing one core, one design and one site. This is the high-level picture; each tool has its own detailed proposal, and everything they share is in* Miditools — Core and conventions.
 
@@ -12,7 +12,7 @@ Musicians with synths, drum machines and keyboards have plenty of instruments bu
 
 | Tool | In one line | Status |
 | --- | --- | --- |
-| **Score** | Turns MIDI into editable sheet music; PDF, MIDI and MusicXML export | Live (as Midiscore) |
+| **Score** | Turns MIDI into editable sheet music; PDF, MIDI and MusicXML export | Live |
 | **Analyzer** | Live dashboard of what is played: tempo, key, chords, timing, groove | Detailed proposal ready |
 | **Practice** | Learn to play: notes and timing, falling notes or notation, scored per take | Detailed proposal ready |
 | **Toolbox** | Inspect, fix and batch-edit MIDI files: split, merge, transpose, quantize, map to a device | Detailed proposal ready |
