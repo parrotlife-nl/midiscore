@@ -51,12 +51,21 @@ export class Settings {
     if (!open) return;
     // Mounted on first open so a page that never opens Settings never reads storage usage.
     if (this.view) void this.view.refresh();
-    else this.view = this.mount(this.stored, { ns: 'analyzer', onDeleted: () => this.onDeleted() });
+    else
+      this.view = this.mount(this.stored, {
+        ns: 'analyzer',
+        onDeleted: () => {
+          this.onDeleted();
+          // The view rebuilds without the focused Delete button; keep focus in the panel rather than on the page.
+          this.el.focus();
+        },
+      });
     this.el.focus();
   }
 
   /** A save finished: the space used changed. Only worth reading while the panel shows it. */
   saved() {
-    if (this.open) void this.view?.refresh();
+    // Not while the user is inside the view (a Delete confirm would be rebuilt under them); the next open refreshes.
+    if (this.open && !this.stored.contains(document.activeElement)) void this.view?.refresh();
   }
 }

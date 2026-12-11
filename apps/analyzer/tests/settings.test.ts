@@ -62,6 +62,24 @@ describe('Settings: stored data', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  test('a save while the user is inside the view leaves it alone (a Delete confirm is not rebuilt under them)', () => {
+    const { settings, refresh } = setup();
+    settings.button.click();
+    const confirm = document.createElement('button');
+    settings.el.querySelector('[aria-label="Stored data"]')!.append(confirm);
+    confirm.focus();
+    settings.saved();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  test('after a delete, focus stays in the panel', () => {
+    const { settings, opts } = setup();
+    settings.button.click();
+    document.body.focus();
+    opts().onDeleted!('analyzer');
+    expect(document.activeElement).toBe(settings.el);
+  });
+
   test('deleting the stored data resets the dashboard to the default layout without saving', () => {
     const { dash, settings, opts } = setup();
     dash.remove('notes');
