@@ -137,6 +137,21 @@ describe('shelf panel', () => {
 });
 
 describe('put on shelf button', () => {
+  it('reports through say() instead of a span when given one, with a custom label', async () => {
+    const said: [string, boolean][] = [];
+    const b = putOnShelfButton(el, () => ({ name: 'Groove', source: 'toolbox', data: smf() }), { label: 'Shelve', say: (t, e) => said.push([t, e]) });
+    expect(b.textContent).toBe('Shelve');
+    expect(el.querySelector('.mt-shelf-status')).toBeNull();
+    expect(el.children).toHaveLength(1);
+    b.click();
+    await vi.waitFor(() => expect(said).toEqual([['"Groove" is on the shelf.', false]]));
+    const bad = putOnShelfButton(el, () => ({ name: 'Not MIDI', source: 'toolbox', data: new Uint8Array(20) }), { say: (t, e) => said.push([t, e]) });
+    bad.click();
+    await vi.waitFor(() => expect(said).toHaveLength(2));
+    expect(said[1]![1]).toBe(true);
+    expect(said[1]![0]).toMatch(/MIDI/);
+  });
+
   it('puts the file and confirms in plain words', async () => {
     const b = putOnShelfButton(el, () => ({ name: 'Groove', source: 'toolbox', data: smf() }));
     b.click();
