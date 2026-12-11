@@ -114,6 +114,27 @@ test.describe('dashboard', () => {
     await expect(card(page, 'chord').getByRole('button', { name: 'Numerals' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('Settings shows the stored dashboard; deleting it brings back the default layout', async ({ page }) => {
+    await page.goto('/analyzer/');
+    await page.getByRole('button', { name: 'Remove Which notes?' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-dashboard-saved', 'yes');
+    const open = page.getByRole('button', { name: 'Settings' });
+    await open.click();
+    const stored = page.getByRole('region', { name: 'Stored data' });
+    await expect(stored.getByRole('heading', { name: 'Saved in this browser' })).toBeVisible();
+    const row = stored.locator('.mt-storage-row[data-ns="analyzer"]');
+    await expect(row).toContainText('Analyzer');
+    await row.getByRole('button', { name: /^Delete your .*…$/ }).click();
+    await stored.getByRole('button', { name: /^Delete your .* now$/ }).click();
+    await expect(card(page, 'notes')).toBeVisible();
+    await expect(row.getByRole('button', { name: /^Delete your .*…$/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('region', { name: 'Settings' })).toBeHidden();
+    await expect(open).toBeFocused();
+    await page.reload();
+    await expect(card(page, 'notes')).toBeVisible();
+  });
+
   test('pick the Harmony layout, save it under a name and open it again', async ({ page }) => {
     await page.goto('/analyzer/');
     await page.getByRole('button', { name: 'Harmony' }).click();

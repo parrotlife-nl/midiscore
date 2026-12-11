@@ -114,6 +114,12 @@ export class DashboardSaver {
   /** Resolves when everything asked for is written. */
   idle = (): Promise<void> => this.running ?? Promise.resolve();
 
+  /** The stored data was deleted: drop the change not yet written; resolves once the write in flight, if any, is done. */
+  discard = (): Promise<void> => {
+    this.next = null;
+    return this.idle();
+  };
+
   private async flush() {
     while (this.next) {
       const state = this.next;
