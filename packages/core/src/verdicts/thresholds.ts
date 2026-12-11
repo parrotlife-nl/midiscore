@@ -87,6 +87,20 @@ export const THRESHOLDS = {
     usedBy: ['Timing'],
     explanation: 'Tight when the clock runs within 0.01% of the tempo set on the device.',
   },
+  // Live counterpart for Analyzer, matching clock-jitter-live, so clock stability is judged after
+  // 240 pulses instead of staying "short" for about 21 s (#7).
+  'tempo-accuracy-live': {
+    id: 'tempo-accuracy-live',
+    statistic: 'tempo-accuracy',
+    unit: 'ppm',
+    tightUpper: 100, // Timing §8
+    acceptableUpper: 1000, // Timing §8 (0.1%)
+    minSamples: 240, // #7: Analyzer live minimum
+    absolute: true,
+    precisionApplies: false,
+    usedBy: ['Analyzer'],
+    explanation: 'Tight when the clock runs within 0.01% of the tempo set on the device.',
+  },
   'follow-spread': {
     id: 'follow-spread',
     statistic: 'follow-spread',
@@ -156,6 +170,7 @@ export const COMBINED_MEASUREMENTS = {
   'round-trip-latency': ['latency-median', 'latency-spread'],
   drift: ['drift-offset', 'drift-trend'],
   'clock-stability': ['clock-jitter', 'tempo-accuracy'],
+  'clock-stability-live': ['clock-jitter-live', 'tempo-accuracy-live'],
 } as const satisfies Record<string, readonly MeasurementId[]>;
 
 // Practice's per-note grades (Practice §9.1). Their own words, so tight /
