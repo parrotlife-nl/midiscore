@@ -1335,10 +1335,10 @@ export class App {
     });
   }
 
-  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
   /** The latest device pick per voice, so a profile that loads late can't overwrite a newer pick. */
   private devicePicks = new WeakMap<ChannelSettings, number>();
 
+  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
   private async pickDevice(c: ChannelSettings, id: string) {
     const pick = (this.devicePicks.get(c) ?? 0) + 1;
     this.devicePicks.set(c, pick);
