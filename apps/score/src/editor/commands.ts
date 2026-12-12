@@ -134,6 +134,7 @@ function followTie(s: ScoreModel, loc: Loc, oldPitch: number, n: Note) {
   let cur: Note | undefined = n;
   while (cur?.tieToNext && i + 1 < list.length) {
     const nx = list[++i].e;
+    if (nx.grace) continue;
     if (nx.kind !== 'note') break;
     const t: Note | undefined = nx.notes.find((x) => x.pitch === oldPitch);
     if (!t) break;
@@ -157,27 +158,46 @@ export function respellNote(score: ScoreModel, id: string): ScoreModel {
   return s;
 }
 
-/** Delete: a note of a chord is removed; otherwise the event becomes a rest. */
+/**
+ * Delete: a note of a chord is removed; a grace event goes, taking no time; otherwise the event becomes a rest, and
+ * the grace notes before it go with it, as there is no note left for them to lead into.
+ */
 export function deleteNote(score: ScoreModel, id: string): ScoreModel {
   const s = clone(score);
   const loc = locate(s, id);
   if (!loc || loc.event.kind !== 'note') return score;
   const evs = s.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi].events;
   const e = loc.event;
-  const removed = loc.note && e.notes.length > 1 ? [loc.note] : e.notes;
-  // untie notes that pointed at the removed ones
+  const one = !!loc.note && e.notes.length > 1;
+  markEdited(s, loc.mi);
+  if (e.grace) {
+    if (one) e.notes = e.notes.filter((n) => n !== loc.note);
+    else {
+      evs.splice(loc.ei, 1);
+      // A grace left on its own is written as a slashed 8th, as transcription writes a single one.
+      let first = loc.ei;
+      while (first > 0 && evs[first - 1].grace) first--;
+      let last = loc.ei;
+      while (last < evs.length && evs[last].grace) last++;
+      if (last - first === 1) evs[first].dur = { base: 8, dots: 0 };
+    }
+    return s;
+  }
+  const removed = one ? [loc.note!] : e.notes;
+  // untie notes that pointed at the removed ones; grace notes in between are never tied
   const list = eventsOf(s, loc.pi, loc.si, loc.vi);
   const i = list.findIndex((x) => x.e === e);
-  const prev = list[i - 1]?.e;
+  const prev = list.slice(0, i).reverse().find((x) => !x.e.grace)?.e;
   if (prev?.kind === 'note') for (const pn of prev.notes) if (removed.some((r) => r.pitch === pn.pitch)) delete pn.tieToNext;
-  if (loc.note && e.notes.length > 1) e.notes = e.notes.filter((n) => n !== loc.note);
+  if (one) e.notes = e.notes.filter((n) => n !== loc.note);
   else {
-    evs[loc.ei] = { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] };
+    let first = loc.ei;
+    while (first > 0 && evs[first - 1].grace) first--;
+    evs.splice(first, loc.ei - first + 1, { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] });
     // A lower voice left without notes goes, as transcription leaves it out.
     if (loc.vi > 0 && !evs.some((x) => x.kind === 'note')) fillBar(s, loc.pi, loc.si, loc.mi, loc.vi);
     else rebeam(s, loc.pi, loc.si, loc.mi, loc.vi);
   }
-  markEdited(s, loc.mi);
   return s;
 }
 
@@ -269,7 +289,8 @@ export function setDuration(score: ScoreModel, id: string, base: number, dots?: 
   const loc = locate(s, id);
   if (!loc) return score;
   const e = loc.event;
-  if (e.dur.tuplet || (e.kind === 'rest' && e.measureRest)) return score;
+  // A grace note takes no time, so it has no length to change.
+  if (e.grace || e.dur.tuplet || (e.kind === 'rest' && e.measureRest)) return score;
   const evs = s.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi].events;
   const barLen = barTicks(s.measures[loc.mi].meter);
   const start = fracToTicks(e.at);
@@ -308,6 +329,7 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   if (s.parts[loc.pi].drum) return 'A drum staff has one voice.';
   const e = loc.event;
   if (e.dur.tuplet) return 'Notes in a tuplet stay in their voice.';
+  if (e.grace) return 'A grace note stays with the note it leads into.';
   const sm = s.parts[loc.pi].staves[loc.si].measures[loc.mi];
   const to = loc.vi === 0 ? 1 : 0;
   const start = fracToTicks(e.at);
@@ -321,7 +343,8 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   const whole = !(loc.note && e.notes.length > 1);
   const moving = whole ? e.notes : [loc.note!];
   const list = eventsOf(s, loc.pi, loc.si, loc.vi);
-  const prev = list[list.findIndex((x) => x.e === e) - 1];
+  // The tie comes from the note before any grace notes leading into this one.
+  const prev = list.slice(0, list.findIndex((x) => x.e === e)).reverse().find((x) => !x.e.grace);
   if (prev?.e.kind === 'note') {
     for (const pn of prev.e.notes) if (pn.tieToNext && moving.some((m) => m.pitch === pn.pitch)) {
       delete pn.tieToNext;
@@ -330,8 +353,13 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   }
   for (const n of moving) delete n.tieToNext;
   const src = sm.voices[loc.vi].events;
-  if (whole) src[loc.ei] = { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] };
-  else e.notes = e.notes.filter((n) => n !== loc.note);
+  // A whole event takes the grace notes that lead into it along.
+  let graces: Event[] = [];
+  if (whole) {
+    let first = loc.ei;
+    while (first > 0 && src[first - 1].grace) first--;
+    graces = src.splice(first, loc.ei - first + 1, { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] }).slice(0, -1);
+  } else e.notes = e.notes.filter((n) => n !== loc.note);
   if (!sm.voices[to]) sm.voices[to] = { events: [] };
   const target = sm.voices[to].events;
   if (join) {
@@ -339,7 +367,8 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
     join.notes.push(...moving.filter((m) => !join.notes.some((n) => n.pitch === m.pitch)));
     join.notes.sort((a, b) => a.pitch - b.pitch);
     if (whole) join.marks = [...new Set([...join.marks, ...e.marks])];
-  } else target.push(whole ? e : { id: newId('n'), kind: 'note', at: { ...e.at }, dur: { ...e.dur }, marks: [], notes: moving });
+    target.splice(target.indexOf(join), 0, ...graces);
+  } else target.push(...graces, whole ? e : { id: newId('n'), kind: 'note', at: { ...e.at }, dur: { ...e.dur }, marks: [], notes: moving });
   // Fill the target first: when the source is the lower voice and empties, filling it removes it and shifts indexes.
   fillBar(s, loc.pi, loc.si, loc.mi, to);
   rebeam(s, loc.pi, loc.si, loc.mi, to);
@@ -358,7 +387,7 @@ export function toggleDot(score: ScoreModel, id: string): ScoreModel {
 export function toggleTie(score: ScoreModel, id: string): ScoreModel {
   const s = clone(score);
   const loc = locate(s, id);
-  if (!loc || loc.event.kind !== 'note' || s.parts[loc.pi].drum) return score;
+  if (!loc || loc.event.kind !== 'note' || loc.event.grace || s.parts[loc.pi].drum) return score;
   const targets = loc.note ? [loc.note] : loc.event.notes;
   const on = !targets.every((n) => n.tieToNext);
   for (const n of targets) {
@@ -369,13 +398,33 @@ export function toggleTie(score: ScoreModel, id: string): ScoreModel {
   return s;
 }
 
+/** The first event of the tie chain the event belongs to (grace notes in between are skipped), with its bar. */
+export function tieChainStart(score: ScoreModel, id: string): { e: NoteEvent; mi: number } | null {
+  const loc = locate(score, id);
+  if (!loc || loc.event.kind !== 'note') return null;
+  const list = eventsOf(score, loc.pi, loc.si, loc.vi);
+  let i = list.findIndex((x) => x.e === loc.event);
+  for (;;) {
+    const pv = list.slice(0, i).reverse().find((x) => !x.e.grace);
+    // As engraving draws it: a chain continues while the chord's first note is tied.
+    if (pv?.e.kind !== 'note' || !pv.e.notes[0].tieToNext) break;
+    i = list.indexOf(pv);
+  }
+  return { e: list[i].e as NoteEvent, mi: list[i].mi };
+}
+
+/**
+ * Toggle a mark on the event. A trill goes on the first note of a tie chain, which carries it over the whole chain,
+ * and not on drums or grace notes.
+ */
 export function toggleMark(score: ScoreModel, id: string, mark: Mark): ScoreModel {
   const s = clone(score);
   const loc = locate(s, id);
   if (!loc || loc.event.kind !== 'note') return score;
-  const e = loc.event;
+  if (mark === 'trill' && (loc.event.grace || s.parts[loc.pi].drum)) return score;
+  const { e, mi } = mark === 'trill' ? tieChainStart(s, id)! : { e: loc.event, mi: loc.mi };
   e.marks = e.marks.includes(mark) ? e.marks.filter((m) => m !== mark) : [...e.marks, mark];
-  markEdited(s, loc.mi);
+  markEdited(s, mi);
   return s;
 }
 
@@ -435,7 +484,8 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
     // Every voice (a staff has at most two): the lower one is respelled like the upper one, each along its own line.
     for (let si = 0; si < p.staves.length; si++) for (let vi = 0; vi < 2; vi++) eventsOf(s, pi, si, vi).forEach(({ mi, e }, i, list) => {
       if (e.kind !== 'note' || mi < from || mi >= to) return;
-      const prev = list[i - 1];
+      // Grace notes are never tied and only ornament: ties and the line's direction come from the timed notes.
+      const prev = e.grace ? undefined : list.slice(0, i).reverse().find((x) => !x.e.grace);
       for (const n of e.notes) {
         if (n.spellingLocked) continue;
         const tiedFrom = prev && prev.mi < from && prev.e.kind === 'note' ? prev.e.notes.find((x) => x.tieToNext && x.pitch === n.pitch) : undefined;
@@ -443,7 +493,7 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
           n.spelling = { ...tiedFrom.spelling };
           continue;
         }
-        const nx = list.slice(i + 1).find((x) => x.e.kind === 'note')?.e as NoteEvent | undefined;
+        const nx = list.slice(i + 1).find((x) => x.e.kind === 'note' && !x.e.grace)?.e as NoteEvent | undefined;
         const step = nx ? nx.notes[0].pitch - n.pitch : 0;
         const dir = Math.abs(step) <= 2 ? Math.sign(step) : 0;
         n.spelling = spell(n.pitch, key, dir);
