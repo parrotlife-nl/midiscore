@@ -46,9 +46,15 @@ test('a take without clock gets its tempo and bar 1 from the notes, once the use
   await expectNotation(page);
   const inspector = page.locator('#inspector');
   await expect(inspector).toContainText(/From the notes: ♩ = 9[56](\.\d)?, bar 1 on the first strong beat\./);
+  // Half and double are one click away.
+  await expect(inspector.getByRole('button', { name: /or ♩ = 4[78]/ })).toBeVisible();
   await inspector.getByRole('button', { name: 'Use this tempo' }).click();
   await expect(inspector).not.toContainText('From the notes');
   await expect(page.locator('#score g.tempo').first()).toContainText(/= 9[56]/);
+  // The recorded timing can come back, and the offer with it.
+  await inspector.getByRole('button', { name: 'Use the recorded timing' }).click();
+  await expect(inspector).toContainText('From the notes: ♩ = 9');
+  await expect(page.locator('#score g.tempo').first()).toContainText('= 120');
   await expectNotation(page);
 });
 
