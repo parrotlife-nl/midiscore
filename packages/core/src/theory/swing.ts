@@ -75,8 +75,9 @@ export function voiceTiming(onsets: TimedOnset[], precisionFloorMs: number): Tim
   if (p16.offs >= min && swing(p16) >= 0.5 - STRAIGHT) {
     grid = '16th';
     pairs = p16;
-  } else if (p8.offs >= min && Math.abs(swing(p8) - 0.5) > STRAIGHT) {
-    // Off-beat 8ths only: an 8th-pair swing when they are pulled off the straight grid; straight is the 16th grid.
+  } else if (p8.offs >= min) {
+    // Off-beat 8ths only: 8th pairs, swung or straight. Straight 8th pairs have the same grid points as straight
+    // 16ths, so only the label differs: it says what the voice plays.
     grid = '8th';
     pairs = p8;
   }
