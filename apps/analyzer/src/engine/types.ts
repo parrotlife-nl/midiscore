@@ -187,6 +187,8 @@ export interface GrooveResult {
 
 export interface RepeatResult {
   loopBars: number | null;
+  /** The same over the drum voices alone; null without drums. */
+  drumLoopBars: number | null;
   /** Share of bars identical to the bar one loop earlier, 0–1. */
   identical: number | null;
   chordCycleBars: number | null;

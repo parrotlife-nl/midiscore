@@ -380,6 +380,32 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
   }
 }
 
+/** The tempo in force at a bar (quarter notes per minute): the last tempo set at or before it; 120 when none is. */
+export function tempoAt(score: ScoreModel, mi: number): number {
+  let t = 120;
+  for (let i = 0; i <= mi; i++) if (score.measures[i]?.tempo !== undefined) t = score.measures[i].tempo!;
+  return t;
+}
+
+/**
+ * Set a tempo change at bar `from` (bar 2 on; bar 1's tempo comes from the recording or the file). Setting the tempo
+ * already in force removes the change, and a later change to the same tempo is dropped as redundant. The bar is
+ * marked edited, so re-transcribing warns first and keeps the user's tempo there.
+ */
+export function setTempo(score: ScoreModel, bpm: number, from: number): ScoreModel | string {
+  if (from < 1 || from >= score.measures.length) return 'A tempo change starts at bar 2 or later.';
+  if (!(bpm >= 20 && bpm <= 400)) return 'Tempo must be between 20 and 400.';
+  const s = clone(score);
+  // Tempos from a clock or a MIDI file aren't round: compare as the marking shows them, to 0.1.
+  const same = (a: number, b: number) => Math.round(a * 10) === Math.round(b * 10);
+  if (same(tempoAt(s, from - 1), bpm)) delete s.measures[from].tempo;
+  else s.measures[from].tempo = bpm;
+  const next = s.measures.findIndex((m, mi) => mi > from && m.tempo !== undefined);
+  if (next > 0 && same(s.measures[next].tempo!, bpm)) delete s.measures[next].tempo;
+  markEdited(s, from);
+  return s;
+}
+
 /** Add, change (text) or delete (null/empty) the chord symbol at a position. */
 export function setChord(score: ScoreModel, mi: number, atTicks: number, text: string | null): ScoreModel | string {
   const s = clone(score);
@@ -465,6 +491,12 @@ export function mergeRetranscribed(old: ScoreModel, fresh: ScoreModel, from: num
   // Transcription sets only the opening key; the user's key changes carry over and respell the fresh bars after them.
   old.measures.forEach((m, mi) => {
     if (mi > 0 && m.key) applyKey(s, m.key, mi);
+  });
+  // Transcription writes tempo changes from the clock; in a bar the user edited, the user's tempo (or its removal) wins.
+  old.measures.forEach((m, mi) => {
+    if (mi === 0 || !m.edited) return;
+    if (m.tempo === undefined) delete s.measures[mi].tempo;
+    else s.measures[mi].tempo = m.tempo;
   });
   s.meta = { ...old.meta, swing: s.meta.swing };
   return s;

@@ -50,7 +50,7 @@ import {
 } from '@miditools/notation';
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
-import { deviceOf, drumMapFor, setDevice, type ScoreChannel } from './devices';
+import { deviceOf, drumMapFor, setDevice } from './devices';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -124,7 +124,7 @@ export class App {
   engraverError = '';
 
   raw: RawRecording | null = null;
-  channels: ScoreChannel[] = [];
+  channels: ChannelSettings[] = [];
   settings: TranscriptionSettings = defaultSettings();
   history: C.History | null = null;
   info: TranscriptionInfo | null = null;
@@ -1335,11 +1335,11 @@ export class App {
     });
   }
 
-  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
   /** The latest device pick per voice, so a profile that loads late can't overwrite a newer pick. */
-  private devicePicks = new WeakMap<ScoreChannel, number>();
+  private devicePicks = new WeakMap<ChannelSettings, number>();
 
-  private async pickDevice(c: ScoreChannel, id: string) {
+  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
+  private async pickDevice(c: ChannelSettings, id: string) {
     const pick = (this.devicePicks.get(c) ?? 0) + 1;
     this.devicePicks.set(c, pick);
     try {
@@ -1358,7 +1358,7 @@ export class App {
   }
 
   /** Marks a voice as drums or not; a voice becoming drums takes its device's drum sounds. */
-  private async setDrum(c: ScoreChannel, drum: boolean) {
+  private async setDrum(c: ChannelSettings, drum: boolean) {
     let map = c.drumMap;
     if (drum) {
       try {
@@ -1502,6 +1502,26 @@ export class App {
       if (s.measures[loc.mi].key) {
         const before = C.keyAt(s, loc.mi - 1);
         root.append(h('p', { class: 'lbl' }, `Key changes here. `, h('button', { class: 'linkbtn', onclick: () => this.edit(C.setKey(this.score!, before, loc.mi)) }, `Back to ${keyName(before)}`)));
+      }
+    }
+    // A tempo change at the selected bar, shown as the marking shows it: a dotted quarter in compound meters.
+    if (loc && loc.mi > 0) {
+      const meter = s.measures[loc.mi].meter;
+      const compound = meter.unit >= 8 && meter.count % 3 === 0;
+      const toShown = (bpm: number) => Math.round((compound ? (bpm * 2) / 3 : bpm) * 10) / 10;
+      const label = `Tempo from bar ${loc.mi + 1}`;
+      const [lo, hi] = [toShown(20), toShown(400)];
+      const input = h('input', { type: 'number', min: String(lo), max: String(hi), step: 'any', value: String(toShown(C.tempoAt(s, loc.mi))), 'aria-label': label, title: compound ? 'Dotted quarter notes per minute' : 'Quarter notes per minute' });
+      input.addEventListener('change', () => {
+        const v = Number(input.value);
+        // Checked in the unit the field shows; setTempo checks again in quarter notes.
+        if (!input.value || !(v >= lo && v <= hi)) return this.flash(`Tempo must be between ${lo} and ${hi}.`, true);
+        this.edit(C.setTempo(this.score!, Math.round((compound ? (v * 3) / 2 : v) * 10) / 10, loc.mi));
+      });
+      root.append(h('div', { class: 'kv' }, h('span', {}, `${label} (${compound ? '♩.' : '♩'})`), input));
+      if (s.measures[loc.mi].tempo !== undefined) {
+        const before = C.tempoAt(s, loc.mi - 1);
+        root.append(h('p', { class: 'lbl' }, 'Tempo changes here. ', h('button', { class: 'linkbtn', onclick: () => this.edit(C.setTempo(this.score!, before, loc.mi)) }, `Back to ${toShown(before)}`)));
       }
     }
     const cands = this.info?.keyCandidates;

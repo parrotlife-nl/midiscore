@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as F from '../../../tests/fixtures/build';
 import { channelsOf, file, run } from '../../../tests/helpers';
-import { defaultSettings, eventText, summarize, transcribe, type ScoreModel } from '@miditools/notation';
+import { defaultSettings, eventText, perform, summarize, transcribe, type ScoreModel } from '@miditools/notation';
 import * as C from '../src/editor/commands';
 
 const bar = (s: ScoreModel, pi = 0, mi = 0) => summarize(s).split('\n').filter((l) => /^\s+\d+\|/.test(l))[mi + pi * s.measures.length].replace(/^\s+\d+\|\s*/, '');
@@ -99,6 +99,28 @@ describe('editing (§5.5)', () => {
     const merged = C.mergeRetranscribed(k, s, 0, 2, true);
     expect(merged.measures[1].key).toEqual(Db);
     expect(bar(merged, 0, 2).split(' ')[0]).toBe('Db4:4');
+  });
+  test('tempo changes: set at a bar, removed by the tempo before, kept by re-transcription', () => {
+    const s = run(file(F.smf(Array.from({ length: 12 }, (_, i) => ({ ch: 0, p: 60, on: i * 480, len: 470 }))))).score;
+    const base = s.measures[0].tempo!;
+    expect(base).toBeGreaterThan(0);
+    expect(C.tempoAt(s, 2)).toBe(base);
+    const t1 = C.setTempo(s, 80, 1) as ScoreModel;
+    expect([t1.measures[1].tempo, t1.measures[1].edited, C.tempoAt(t1, 2)]).toEqual([80, true, 80]);
+    expect(perform(t1).tempo.map((t) => t.bpm)).toEqual([base, 80]);
+    const t2 = C.setTempo(t1, base, 2) as ScoreModel;
+    expect(C.tempoAt(t2, 2)).toBe(base);
+    // Back to the opening tempo at bar 2: that change goes, and bar 3's change to it is now redundant.
+    const t3 = C.setTempo(t2, base, 1) as ScoreModel;
+    expect([t3.measures[1].tempo, t3.measures[2].tempo]).toEqual([undefined, undefined]);
+    // A clock tempo isn't round; the marking's 0.1 is what counts.
+    const odd = C.clone(t1);
+    odd.measures[0].tempo = 119.9997;
+    expect((C.setTempo(odd, 120, 1) as ScoreModel).measures[1].tempo).toBeUndefined();
+    expect(C.setTempo(s, 80, 0)).toMatch(/bar 2/);
+    expect(C.setTempo(s, 5, 1)).toMatch(/between 20 and 400/);
+    // Re-transcribing every bar, edited ones too, keeps the user's tempo change.
+    expect(C.mergeRetranscribed(t1, s, 0, 2, true).measures[1].tempo).toBe(80);
   });
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
