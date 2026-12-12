@@ -6,7 +6,7 @@ import { h } from '@miditools/ui';
 import { eventValue, type Edit } from '../edit';
 import type { EventData, MidiFileModel } from '../types';
 import { deviceCcName } from './names';
-import { bbt, type Bar } from './roll/model';
+import { bbt, type RollBar as Bar } from '@miditools/ui';
 
 const CC_NAMES: Record<number, string> = {
   0: 'Bank select', 1: 'Modulation', 2: 'Breath', 4: 'Foot', 5: 'Portamento time', 6: 'Data entry', 7: 'Volume', 8: 'Balance',

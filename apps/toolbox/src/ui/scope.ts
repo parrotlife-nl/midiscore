@@ -2,7 +2,7 @@
 import { h } from '@miditools/ui';
 import type { Note } from '../notes';
 import type { Scope, TrackSummary } from '../types';
-import type { Bar } from './roll/model';
+import type { RollBar as Bar } from '@miditools/ui';
 
 export type ScopeMode = 'file' | 'tracks' | 'channels' | 'bars' | 'notes';
 

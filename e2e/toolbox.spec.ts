@@ -30,7 +30,7 @@ test('opens a file, fixes a problem, transposes, undoes, redoes and exports', as
   await expect(page.locator('#status')).toContainText('Opened faulty.mid');
   const summary = page.getByRole('region', { name: 'Summary' });
   await expect(summary.getByLabel('Notes', { exact: true })).toHaveText(/^\d+$/);
-  await expect(page.locator('#roll')).toBeVisible();
+  await expect(page.locator('.mt-roll canvas')).toBeVisible();
 
   const steps = page.getByRole('list', { name: 'Steps' });
   const fix = page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Fix:/ }).first();
@@ -134,7 +134,12 @@ test('edits a starter recipe and runs it on the open file with an asked value', 
 
 /** Centre of the i-th note (by start, then high to low) in page coordinates, from the roll itself. */
 async function noteAt(page: import('@playwright/test').Page, i: number) {
-  const c = await page.locator('.roll').evaluate((el, i) => (el as unknown as { roll: { noteCenter(i: number): { x: number; y: number } | null } }).roll.noteCenter(i), i);
+  type Roll = { geometry(): { lanes: { notes: { id: string; start: number; pitch: number }[] }[] }; noteCenter(id: string): { x: number; y: number } | null };
+  const c = await page.locator('.mt-roll').evaluate((el, i) => {
+    const roll = (el as unknown as { roll: Roll }).roll;
+    const notes = roll.geometry().lanes.flatMap((l) => l.notes).sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+    return notes[i] ? roll.noteCenter(notes[i].id) : null;
+  }, i);
   expect(c).not.toBeNull();
   return c!;
 }
@@ -151,7 +156,7 @@ test('the page does not move when the device list and MIDI ports arrive', async 
   });
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
-  const roll = page.locator('.roll');
+  const roll = page.locator('.mt-roll');
   const before = await roll.boundingBox();
   release();
   await expect(page.getByLabel('Target device').locator('option', { hasText: 'TR-8S' })).toHaveCount(1);
@@ -214,7 +219,7 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.getByRole('checkbox', { name: /^Step 2 Velocity/ }).check();
 
   const state = page.getByRole('status', { name: 'Playback state' });
-  await page.locator('.rollscroll').focus();
+  await page.locator('.mt-roll-scroll').focus();
   await page.keyboard.press('Space');
   await expect(state).toHaveText('Playing edited');
   await page.keyboard.press('b');
@@ -286,7 +291,7 @@ for (const [w, hgt] of [[768, 1024], [1024, 768]]) {
     await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
     const panels = page.getByRole('navigation', { name: 'Panels' });
     await expect(panels).toBeVisible();
-    const roll = page.locator('.rollscroll');
+    const roll = page.locator('.mt-roll-scroll');
     await expect(roll).toBeVisible();
     const box = (await roll.boundingBox())!;
     expect(box.width).toBeGreaterThan(w * 0.8);
@@ -318,10 +323,10 @@ test('draws a 50,000-note file quickly', async ({ page }) => {
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'big.mid', mimeType: 'audio/midi', buffer: buf });
   await expect(page.getByRole('region', { name: 'Summary' }).getByLabel('Notes', { exact: true })).toHaveText('50000');
-  const roll = page.locator('.roll');
+  const roll = page.locator('.mt-roll');
   await expect(roll).toHaveAttribute('data-draw-ms', /\d/);
   const ms = async () => {
-    await page.locator('.rollscroll').evaluate((el) => el.scrollBy(400, 0));
+    await page.locator('.mt-roll-scroll').evaluate((el) => el.scrollBy(400, 0));
     await page.waitForTimeout(100);
     return Number(await roll.getAttribute('data-draw-ms'));
   };
@@ -481,7 +486,7 @@ test('playhead and loop on the ruler, back to the start, and a track extracted f
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
   const pos = page.getByLabel('Position');
   await expect(pos).toHaveText('1:1:0');
-  const roll = page.locator('.rollscroll');
+  const roll = page.locator('.mt-roll-scroll');
   const box = (await roll.boundingBox())!;
   const rulerY = box.y + 10;
 
@@ -540,7 +545,7 @@ test('the shelf: a file put on it can be removed again', async ({ page }) => {
 test('a cancelled drag on the ruler leaves no loop behind', async ({ page }) => {
   await page.goto('/toolbox/');
   await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
-  const roll = page.locator('.rollscroll');
+  const roll = page.locator('.mt-roll-scroll');
   const box = (await roll.boundingBox())!;
   await page.mouse.move(box.x + 140, box.y + 10);
   await page.mouse.down();
@@ -549,7 +554,7 @@ test('a cancelled drag on the ruler leaves no loop behind', async ({ page }) => 
   await page.mouse.up();
   await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'false');
   // Nothing drawn either: the ruler pixel inside the dragged range is not the loop's colour.
-  const canvas = page.locator('canvas#roll');
+  const canvas = page.locator('.mt-roll canvas');
   const tinted = await canvas.evaluate((c: HTMLCanvasElement) => {
     const [r, g, b] = c.getContext('2d')!.getImageData(Math.round(200 * devicePixelRatio), Math.round(10 * devicePixelRatio), 1, 1).data;
     return [r, g, b];
