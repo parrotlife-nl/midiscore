@@ -60,7 +60,56 @@ describe('MusicXML import report and extras', () => {
     ['bass', () => run(file(F.bassline())).score],
     ['drums', () => run(file(F.drumLoop())).score],
     ['swing', () => run(file(F.swingMelody())).score],
+    ['6/8', () => run(file(F.sixEight()), { meter: { count: 6, unit: 8 } }).score],
+    ['triplets', () => run(file(F.triplets())).score],
   ])('Score\'s own file (%s) imports with an empty report', (_n, make) => {
     expect(importMusicXmlReport(exportMusicXml(make())).report).toEqual([]);
+  });
+
+  test('lyrics and barlines land in the same place after import, export and import again', () => {
+    const where = (xml: string) => {
+      const sc = importMusicXml(xml);
+      return sc.parts.flatMap((p) =>
+        p.staves.flatMap((st, k) =>
+          st.measures.flatMap((m, mi) => [
+            ...(m.extras ?? []).map((x) => ['bar', k, mi, x.xml]),
+            ...m.voices[0]!.events.flatMap((e, ei) => (e.extras ?? []).map((x) => ['event', k, mi, ei, x.xml])),
+          ]),
+        ),
+      );
+    };
+    const first = where(FOREIGN);
+    expect(first).toEqual([
+      ['bar', 0, 0, '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>'],
+      ['event', 0, 0, 0, '<lyric number="1"><syllabic>single</syllabic><text>la</text></lyric>'],
+    ]);
+    const again = exportMusicXml(importMusicXml(exportMusicXml(importMusicXml(FOREIGN))));
+    expect(where(again)).toEqual(first);
+  });
+});
+
+const bar = (notes: string, attrs = '') => `<?xml version="1.0"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+<part id="P1"><measure number="1"${attrs}><attributes><divisions>6</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>${notes}</measure></part></score-partwise>`;
+const note = (dur: number, type: string, extra = '') => `<note><pitch><step>C</step><octave>4</octave></pitch><duration>${dur}</duration><type>${type}</type>${extra}</note>`;
+
+describe('MusicXML import flags problems in the file', () => {
+  test('a full bar, with a dotted note and a triplet, has no problems', () => {
+    const tm = '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
+    const xml = bar(note(9, 'quarter', '<dot/>') + note(3, 'eighth') + [1, 2, 3].map(() => note(2, 'eighth', tm)).join(''));
+    expect(importMusicXmlReport(xml).report).toEqual([]);
+  });
+
+  test('overfull and underfull bars are named with their number and part', () => {
+    expect(importMusicXmlReport(bar(note(6, 'quarter').repeat(4))).report).toEqual(['Bar 1 of Piano is overfull: 4 beats in a 3/4 bar.']);
+    expect(importMusicXmlReport(bar(note(6, 'quarter').repeat(2))).report).toEqual(['Bar 1 of Piano is underfull: 2 beats in a 3/4 bar.']);
+  });
+
+  test('a pickup bar marked implicit is not underfull', () => {
+    expect(importMusicXmlReport(bar(note(6, 'quarter'), ' implicit="yes"')).report).toEqual([]);
+  });
+
+  test('a duration that does not match the written type is flagged', () => {
+    expect(importMusicXmlReport(bar(note(9, 'quarter') + note(9, 'quarter'))).report).toEqual(['Bar 1 of Piano: 2 notes\' <duration> do not match their <type>.']);
   });
 });
