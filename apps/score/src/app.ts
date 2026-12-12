@@ -51,6 +51,7 @@ import {
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
+import { estimateTempo, type TempoEstimate } from './tempoestimate';
 import { detectKeyChanges, type KeyChange } from './keychanges';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
@@ -129,6 +130,11 @@ export class App {
   settings: TranscriptionSettings = defaultSettings();
   history: C.History | null = null;
   info: TranscriptionInfo | null = null;
+  /**
+   * A take without clock as recorded, and as re-timed from the notes once the user takes the estimate, so the
+   * recorded timing can come back (the editor's undo covers the score, not the take). The estimate is kept per meter.
+   */
+  retime: { recorded: RawRecording; used: RawRecording | null; meter: string; est: TempoEstimate | null } | null = null;
   selection: string | null = null;
   view: 'page' | 'scroll' = 'page';
   zoom = 40;
@@ -457,9 +463,58 @@ export class App {
     if (usedClock) {
       const bpm = this.clockBpm();
       if (bpm) this.settings.bpm = bpm;
-    }
+    } else this.estimateTempo(this.raw);
     this.retranscribe(true);
     this.flash(`Recorded ${Math.round((stop - rec.startT) / 1000)} s. Transcribed ${this.score?.measures.length ?? 0} bars.`);
+  }
+
+  /** A take without clock gets an estimate from its notes (§6.2), worked out when the inspector first shows it. */
+  private estimateTempo(raw: RawRecording) {
+    this.retime = { recorded: raw, used: null, meter: '', est: null };
+  }
+
+  /**
+   * The estimate for the recorded take in the current meter. Without clock, the take's timing is the BPM setting and
+   * the moment Record was pressed (or the count-in's end); the estimate is offered only when it tells something else.
+   */
+  private tempoOffer(): { est: TempoEstimate; tempo: boolean; bar: boolean } | null {
+    const r = this.retime;
+    if (!r || this.raw !== r.recorded) return null;
+    const meter = meterStr(this.settings.meter);
+    if (r.meter !== meter) {
+      r.meter = meter;
+      r.est = estimateTempo(r.recorded, this.settings.meter, this.channels.filter((c) => c.drum).map((c) => c.channel));
+    }
+    const est = r.est;
+    if (!est) return null;
+    const timing = r.recorded.timing;
+    const beat = beatMs(timing.bpm ?? this.settings.bpm, this.settings.meter);
+    const barMs = beatsOf(this.settings.meter).beats * beat;
+    const shift = (((est.origin - (timing.origin ?? 0)) % barMs) + barMs) % barMs;
+    const tempo = Math.abs(est.bpm - (timing.bpm ?? 0)) > 1;
+    const bar = Math.min(shift, barMs - shift) >= beat / 8;
+    return tempo || bar ? { est, tempo, bar } : null;
+  }
+
+  /** Re-time the take: the notes stay as captured, only where the beat is changes. */
+  private useTempo(bpm: number, origin: number) {
+    const r = this.retime;
+    if (!r) return;
+    this.changeTranscription(() => {
+      r.used = { ...r.recorded, timing: { ...r.recorded.timing, bpm, origin } };
+      this.raw = r.used;
+      this.settings.bpm = bpm;
+    });
+  }
+
+  private useRecordedTiming() {
+    const r = this.retime;
+    if (!r || this.raw !== r.used) return;
+    this.changeTranscription(() => {
+      this.raw = r.recorded;
+      r.used = null;
+      if (r.recorded.timing.bpm) this.settings.bpm = r.recorded.timing.bpm;
+    });
   }
 
   private keyChangeCache: { score: ScoreModel; opening: KeySig; changes: KeyChange[] } | null = null;
@@ -1541,6 +1596,18 @@ export class App {
     if (cands && cands.length === 2 && cands[0].score > 0) {
       const alt = cands.find((c) => c.fifths !== key.fifths || c.mode !== key.mode);
       if (alt) root.append(h('p', { class: 'lbl' }, `Detected: ${keyName(cands[0])} — or `, h('button', { class: 'linkbtn', onclick: () => setKey({ fifths: alt.fifths, mode: alt.mode }) }, `${keyName(alt)}?`)));
+    }
+    const offer = this.tempoOffer();
+    if (offer) {
+      const { est } = offer;
+      // A take can't tell eighths at 72 from quarters at 144: half and double are one click away.
+      const others = est.alternatives.filter((x) => x >= 30 && x <= 300);
+      root.append(h('p', { class: 'suggest' }, `From the notes: ♩ = ${est.bpm}${offer.bar ? ', bar 1 on the first strong beat' : ''}. `,
+        h('button', { class: 'btn', onclick: () => this.useTempo(est.bpm, est.origin) }, 'Use this tempo'),
+        ...others.map((x) => h('button', { class: 'linkbtn', onclick: () => this.useTempo(x, est.origin) }, ` or ♩ = ${x}`))));
+    } else if (this.retime?.used && this.raw === this.retime.used) {
+      root.append(h('p', { class: 'lbl' }, `Timed from the notes (♩ = ${this.retime.used.timing.bpm}). `,
+        h('button', { class: 'linkbtn', onclick: () => this.useRecordedTiming() }, 'Use the recorded timing')));
     }
     // Detected key changes (§6.8) are proposals, as the detected key is: one click applies each. For anything
     // transcribed (a take or a MIDI file); a MusicXML score has its key changes written in it.
