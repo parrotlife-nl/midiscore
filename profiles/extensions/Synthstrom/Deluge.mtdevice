@@ -13,7 +13,18 @@
   },
   "storage": {
     "routes": [
-      { "type": "files", "items": ["song", "sound", "kit"], "level": "read", "notes": ["Songs, synth presets and kit presets are XML files on the SD card, with sample references; the firmware is open source, so the format is visible."] }
+      {
+        "type": "files", "items": ["song", "sound", "kit"], "level": "read",
+        "file_storage_recipes": {
+          "sound": { "folder": "SYNTHS", "file": "SYNT{slot:3}*.XML", "notes": ["Synth preset 171A is SYNT171A.XML: a letter after the number marks a further preset saved on a taken number."] },
+          "kit": { "folder": "KITS", "file": "KIT{slot:3}*.XML", "notes": ["Kit 0A is KIT000A.XML."] },
+          "song": { "folder": "SONGS", "file": "SONG{slot:3}*.XML", "notes": ["A song saved with its media has a folder of the same name (SONG100 next to SONG100.XML) holding copies of its samples; move both."] }
+        },
+        "notes": [
+          "Songs, synth presets and kit presets are XML files on the SD card, with sample references; the firmware is open source, so the format is visible.",
+          "Presets saved under a typed name, and the factory library (e.g. 000 Rich Saw Bass.XML), are named files that these storage recipes do not match."
+        ]
+      }
     ]
   },
   "timing": {
@@ -22,7 +33,8 @@
   },
   "sources": [
     { "about": "controls", "source": "MIDI Guide (profiles/midi-guide/source.json)", "status": "community" },
-    { "about": "storage", "source": "Librarian proposal §7.2", "status": "untested" }
+    { "about": "storage.routes level", "source": "Librarian proposal §7.2", "status": "untested" },
+    { "about": "storage.routes file_storage_recipes", "source": "Synthstrom, The Official Guidebook, Deluge OS 4.1.0 (OLED edition), https://synthstrom-audible-deluge.s3.us-east-2.amazonaws.com/Deluge-Guidebook-4p1-OLED.pdf, read 2026-12-12: PDF p. 18 'File Structure' (KITS, SONGS, SYNTHS), PDF p. 30 saving a synth or kit preset (SYNT171A.XML, KIT000A.XML), PDF p. 157 moving a song (SONG100.XML and folder SONG100)", "status": "documentation" }
   ],
   "notes": [
     "TODO: voices (its kits are user-defined, so likely per setup rather than per model), polyphony, SysEx manufacturer id and Identity Reply.",
