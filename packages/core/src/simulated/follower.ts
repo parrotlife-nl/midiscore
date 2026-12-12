@@ -38,13 +38,20 @@ export interface Follower {
   output: SimulatedOutput;
   /** The follower's notes arrive here. */
   input: SimulatedInput;
+  /** Change the grid, as a user does on the device between runs; it applies from the next pulse. */
+  setPulsesPerNote(pulsesPerNote: number): void;
+}
+
+function checkPulses(n: number) {
+  if (!Number.isInteger(n) || n < 1) throw new RangeError(`follower: pulsesPerNote must be a whole number >= 1 (got ${n})`);
+  return n;
 }
 
 export function createFollower(options: FollowerOptions = {}): Follower {
   const name = options.name ?? 'Follower (simulated)';
   const base = options.id ?? simulatedId('follower');
   const drawOffset = sampler(options.offset ?? 0, seededRandom(options.seed ?? 1));
-  const every = options.pulsesPerNote ?? 6;
+  let every = checkPulses(options.pulsesPerNote ?? 6);
   const lag = options.tempoLagBeats ?? 0;
   const ch = (options.channel ?? 9) & 15;
   const note = options.note ?? 37;
@@ -104,5 +111,11 @@ export function createFollower(options: FollowerOptions = {}): Follower {
     input.emitAt(on + gate, [0x80 | ch, note, 0]);
   }
 
-  return { output, input };
+  return {
+    output,
+    input,
+    setPulsesPerNote(n) {
+      every = checkPulses(n);
+    },
+  };
 }

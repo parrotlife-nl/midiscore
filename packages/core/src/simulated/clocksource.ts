@@ -24,6 +24,11 @@ export interface ClockSourceOptions extends SimulatedPortOptions {
    * pulse numbers. Extras have no pulse number of their own, so `idealTimes` keeps counting the real pulses.
    */
   extra?: { probability?: number; pulses?: number[] };
+  /**
+   * Run by itself like a device whose clock is simply on: Start this many ms after the first listener arrives,
+   * quiet once the last one leaves. A tool written for hardware never calls start(). Default: start() only.
+   */
+  autoStartMs?: number;
 }
 
 export class SimulatedClockSource extends SimulatedInput {
@@ -50,6 +55,7 @@ export class SimulatedClockSource extends SimulatedInput {
     this.eventRng = eventRandom(options.seed ?? 1);
     this.dropSet = new Set(options.drop?.pulses ?? []);
     this.extraSet = new Set(options.extra?.pulses ?? []);
+    if (options.autoStartMs !== undefined && !(options.autoStartMs >= 0)) throw new RangeError(`clock source: autoStartMs must be >= 0 (got ${options.autoStartMs})`);
   }
 
   /** Start (0xFA) at `t`, the first pulse at `t`. */
@@ -70,6 +76,10 @@ export class SimulatedClockSource extends SimulatedInput {
     ++this.gen;
     this.dropQueued((d) => d[0] !== 0xf8);
     this.emitAt(Math.max(t, this.lastSent), [0xfc]);
+  }
+
+  protected active() {
+    if (this.options.autoStartMs !== undefined) this.start(this.clock.now() + this.options.autoStartMs);
   }
 
   protected idle() {
