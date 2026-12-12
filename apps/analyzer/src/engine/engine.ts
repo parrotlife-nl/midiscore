@@ -4,16 +4,25 @@
  * changes under earlier notes (the tempo estimate improves, another clock port is chosen, an option changes),
  * the derived state is rebuilt from the raw notes, so live input and a file give the same results.
  */
-import { FLAM_WINDOW_MS, PULSES_PER_QUARTER, RETRIGGER_FILTER_MS, recogniseChords, STEPS, type SoundingNote } from '@miditools/core';
+import {
+  detectMode,
+  FLAM_WINDOW_MS,
+  PULSES_PER_QUARTER,
+  recogniseChords,
+  RETRIGGER_FILTER_MS,
+  STEPS,
+  voiceTiming,
+  type ModeCandidate,
+  type SoundingNote,
+  type TimedOnset,
+} from '@miditools/core';
 import { clockFigures, NO_CLOCK, type ClockFigures } from './clock';
 import { DRUM_CHANNEL, drumName, relatedDrums } from './drums';
 import { ClockTrack, clockMap, lastAtOrBefore, linearMap, meterMap, type MeterMap, type TimeMap } from './grid';
 import { barQuarters, beatStarts, detectMeter, FOUR_FOUR, meterKey, quartersPerBeat, type MeterOnset } from './meter';
-import { detectMode, type ModeCandidate } from './mode';
 import { loopLength, similarity } from './repeats';
 import { estimateTempo, type Onset } from './tempo';
 import { chordSymbol, keyGuess, keySig, numeral, type Key } from './theory';
-import { voiceTiming, type TimedOnset } from './timing';
 import {
   DEFAULT_OPTIONS,
   type BarFigures,
