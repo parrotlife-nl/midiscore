@@ -535,6 +535,13 @@ export class App {
       markers: this.markers.list,
       viewing: this.viewing?.id ?? null,
       openMarker: (id) => this.openMarker(id),
+      nominalBpm: this.options.nominalBpm,
+      setNominalBpm: (bpm) => {
+        if (bpm === this.options.nominalBpm) return;
+        this.setOptions({ nominalBpm: bpm });
+        // A stopped session shows its whole-session result, which must be recomputed against the new tempo.
+        if (this.transport === 'idle') this.analyzeSession();
+      },
     };
   }
 

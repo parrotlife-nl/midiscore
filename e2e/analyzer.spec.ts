@@ -37,6 +37,17 @@ test('the demo input shows tempo from clock, a key and chords', async ({ page })
   await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([2-9]|\d{2,}):[1-4]$/, { timeout: 15_000 });
   await expect(readout(page, 'key')).not.toHaveText('–', { timeout: 15_000 });
   await expect(readout(page, 'chord')).not.toHaveText('–', { timeout: 15_000 });
+  // Tempo accuracy needs the tempo set on the device; the demo clock runs at 112 BPM.
+  const accuracy = page.locator('#card-tempo .accuracy');
+  await expect(accuracy).toHaveText(/Enter the tempo set on the device/);
+  const deviceBpm = page.getByLabel('Tempo set on the device (BPM)');
+  await deviceBpm.fill('112');
+  await deviceBpm.press('Enter');
+  await expect(accuracy).toHaveText(/^Accuracy .+ · [+-]?\d+ ppm$/, { timeout: 15_000 });
+  // Escape leaves the field, so the shared keys work again.
+  await deviceBpm.press('Escape');
+  await expect(deviceBpm).not.toBeFocused();
+  await expect(deviceBpm).toHaveValue('112');
   // M drops a marker at the current bar.
   await page.keyboard.press('m');
   await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 1');
