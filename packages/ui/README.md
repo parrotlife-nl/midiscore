@@ -93,12 +93,13 @@ roll.destroy();                                          // when the roll leaves
 - Notes are `RollNote { id, track, ch, pitch, vel, start, end }` in ticks. Selection follows `id`, so the host
   decides identity: give an edited note the same id and it stays selected across `setData`; ids that vanish drop out.
 - Click selects a note, Shift or Ctrl+click toggles one, dragging on empty space draws a box (Shift adds), and a
-  click in the name column picks a lane or a row. With the roll focused, Ctrl+A (Cmd+A) selects all notes and Escape
-  selects none. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
+  click in the name column picks a lane or a row. With the roll focused, Ctrl+A (Cmd+A) selects all notes, Delete or
+  Backspace deletes the selection, and Escape cancels the drag under way (nothing is sent, the loop and the selection
+  stay as they were before the press) or, without one, selects none. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
 - Colours are read from the CSS tokens once and again when `prefers-color-scheme` changes; a host that switches
   its theme another way calls `refreshColors()`.
-- `destroy()` disconnects the resize observer, cancels the pending first fit and removes the colour-scheme
-  listener; later `setData` and `draw` calls do nothing.
+- `destroy()` disconnects the resize observer, cancels the pending first fit, cancels a drag under way like Escape
+  and removes the colour-scheme listener; later `setData` and `draw` calls do nothing.
 - Only lanes and notes inside the view are drawn; `lastDrawStats` (`{ lanes, notes }`) and `lastDrawMs` report the
   last frame, for tests and the large-file check.
 - Edits are `RollEdit`s: `{ kind: 'move', id, dt, dp }`, `{ kind: 'resize', id, end }`, `{ kind: 'velocity', id,
@@ -109,7 +110,7 @@ roll.destroy();                                          // when the roll leaves
   drag its right edge to resize the selection (never shorter than a grid step, or a tick with snapping off); Alt
   drags off the grid. The draw tool adds a note where you drag on empty space (at least a grid step, the last
   selected note's velocity, else `drawVelocity`), and removes a drum hit you draw on. In the velocity lane, drag a
-  bar to set that note's velocity, or drag a line to set the velocities of the notes it crosses (the selected ones,
+  bar to set that note's velocity (a selected note's bar sets the whole selection to it, in one edit), or drag a line to set the velocities of the notes it crosses (the selected ones,
   or all when none is selected), clamped 1–127. On the ruler a click seeks (snapped), a drag sets a loop of whole
   bars and dragging a loop edge moves it to another bar line; `roll.loop` shows it until the host sets it.
 - The drag maths are pure functions in `roll/edit.ts` (`moveDelta`, `resizeEnds`, `drawSpan`, `velFromY`,

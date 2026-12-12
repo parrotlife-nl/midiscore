@@ -272,13 +272,40 @@ describe('EditableRoll editing', () => {
     expect(sent()[0]).toEqual([{ kind: 'velocity', id: g4.id, vel: 1 }]);
   });
 
+  it('sets the whole selection by dragging a selected note\'s bar, only that note by an unselected one', () => {
+    const [, e4, g4] = data.notes;
+    roll.select([e4.id, g4.id]);
+    fire('pointerdown', { x: x(g4.start) + 1.5, y: velTop + 40 });
+    fire('pointermove', { x: x(g4.start) + 1.5, y: velTop - 200 });
+    fire('pointerup', { x: x(g4.start) + 1.5, y: velTop - 200 });
+    expect(sent()).toEqual([[{ kind: 'velocity', id: e4.id, vel: 127 }, { kind: 'velocity', id: g4.id, vel: 127 }], 'Change velocity of 2 notes']);
+    edit.mockClear();
+    // E4's bar shares its tick with the snare's; neither is selected, so only the one under the pointer changes
+    const [, , , , snare, , pad] = data.notes;
+    roll.select([pad.id, g4.id]);
+    fire('pointerdown', { x: x(e4.start) + 1.5, y: velTop + 40 });
+    fire('pointermove', { x: x(e4.start) + 1.5, y: velTop - 200 });
+    fire('pointerup', { x: x(e4.start) + 1.5, y: velTop - 200 });
+    const [edits, label] = sent();
+    expect(edits).toHaveLength(1);
+    expect(edits[0]).toMatchObject({ kind: 'velocity', vel: 127 });
+    expect([e4.id, snare.id]).toContain((edits[0] as { id: string }).id);
+    expect(label).toBe('Change velocity');
+  });
+
   it('draws a velocity line over every note it crosses, or only the selected ones', () => {
     const from = { x: x(240), y: velTop + 6 };
     const to = { x: x(1260), y: velTop + 60 };
     drag(from, to);
     const [edits, label] = sent();
     const [c4, e4, g4, , snare, kick2] = data.notes;
-    const expected = velocityLine(data.notes, 240, 127, 1260, 1).map((h) => ({ kind: 'velocity', ...h }));
+    // 127 at tick 240 down to 1 at 1260: 97 at tick 480, 38 at 960
+    const expected = [
+      { kind: 'velocity', id: e4.id, vel: 97 },
+      { kind: 'velocity', id: g4.id, vel: 38 },
+      { kind: 'velocity', id: snare.id, vel: 97 },
+      { kind: 'velocity', id: kick2.id, vel: 38 },
+    ];
     expect(edits.map((e) => e.kind === 'velocity' && e.id).sort()).toEqual([e4.id, g4.id, snare.id, kick2.id].sort());
     expect(edits).toEqual(expected);
     expect(label).toBe('Change velocity of 4 notes');
@@ -308,5 +335,94 @@ describe('EditableRoll editing', () => {
     expect(setLoop).toHaveBeenLastCalledWith([5760, 7680]);
     expect(setLoop).toHaveBeenCalledTimes(3);
     expect(edit).not.toHaveBeenCalled();
+  });
+
+  const key = (k: string, mods: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods });
+    scroller.dispatchEvent(e);
+    return e;
+  };
+
+  it('deletes the selection with Delete or Backspace, and leaves the keys alone without one', () => {
+    roll.focus();
+    expect(key('Delete').defaultPrevented).toBe(false);
+    expect(key('Backspace').defaultPrevented).toBe(false);
+    expect(edit).not.toHaveBeenCalled();
+    roll.select([data.notes[1].id]);
+    expect(key('Delete').defaultPrevented).toBe(true);
+    expect(sent()).toEqual([[{ kind: 'delete', id: data.notes[1].id }], 'Delete note']);
+    edit.mockClear();
+    roll.select([data.notes[1].id, data.notes[2].id]);
+    expect(key('Backspace').defaultPrevented).toBe(true);
+    expect(sent()).toEqual([[{ kind: 'delete', id: data.notes[1].id }, { kind: 'delete', id: data.notes[2].id }], 'Delete 2 notes']);
+  });
+
+  describe('cancelling a drag', () => {
+    let release: ReturnType<typeof vi.fn<(pointerId: number) => void>>;
+    beforeEach(() => {
+      release = vi.fn<(pointerId: number) => void>();
+      scroller.hasPointerCapture = () => true;
+      scroller.releasePointerCapture = release;
+    });
+    /** Presses and moves without releasing, then cancels with `stop` and releases where the pointer is. */
+    const cancelled = (from: { x: number; y: number }, to: { x: number; y: number }, stop: () => void) => {
+      fire('pointerdown', from);
+      fire('pointermove', { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 });
+      fire('pointermove', to);
+      stop();
+      expect(release).toHaveBeenCalledTimes(1);
+      fire('pointerup', to);
+    };
+    const escape = () => expect(key('Escape').defaultPrevented).toBe(false);
+
+    it('Escape cancels a move: nothing sent, the selection as before the press', () => {
+      const [c4, e4] = data.notes;
+      roll.select([c4.id]);
+      const p = inside(e4);
+      cancelled(p, { x: p.x + px(480), y: p.y }, escape);
+      expect(edit).not.toHaveBeenCalled();
+      expect([...roll.selectedIds]).toEqual([c4.id]);
+      // a second Escape, with no drag, selects none
+      key('Escape');
+      expect(roll.selectedIds.size).toBe(0);
+    });
+
+    it('Escape cancels a box select without changing the selection', () => {
+      const [c4] = data.notes;
+      roll.select([c4.id]);
+      cancelled({ x: x(10), y: 40 }, { x: x(1900), y: 590 - 64 }, escape);
+      expect([...roll.selectedIds]).toEqual([c4.id]);
+      expect(edit).not.toHaveBeenCalled();
+    });
+
+    it('Escape cancels a velocity drag', () => {
+      const g4 = data.notes[2];
+      cancelled({ x: x(g4.start) + 1.5, y: velTop + 40 }, { x: x(g4.start) + 1.5, y: velTop - 200 }, escape);
+      expect(edit).not.toHaveBeenCalled();
+    });
+
+    it('Escape cancels a ruler loop drag and restores the loop without setLoop', () => {
+      make(sample(7680));
+      scroller.hasPointerCapture = () => true;
+      scroller.releasePointerCapture = release;
+      roll.loop = [0, 1920];
+      cancelled({ x: x(4000), y: 10 }, { x: x(2000), y: 10 }, escape);
+      expect(roll.loop).toEqual([0, 1920]);
+      expect(setLoop).not.toHaveBeenCalled();
+      expect(seek).not.toHaveBeenCalled();
+    });
+
+    it('destroy during a drag releases the pointer and restores the loop, sending nothing', () => {
+      make(sample(7680));
+      scroller.hasPointerCapture = () => true;
+      scroller.releasePointerCapture = release;
+      cancelled({ x: x(4000), y: 10 }, { x: x(2000), y: 10 }, () => {
+        expect(roll.loop).toEqual([1920, 5760]);
+        roll.destroy();
+      });
+      expect(roll.loop).toBeNull();
+      expect(setLoop).not.toHaveBeenCalled();
+      expect(seek).not.toHaveBeenCalled();
+    });
   });
 });
