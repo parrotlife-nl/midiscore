@@ -101,6 +101,20 @@ export function detectKeyChanges(score: ScoreModel, opening: KeySig, windowBars 
       b = end;
       continue;
     }
+    // Lasting 8 bars is judged on the bars themselves: the first 8 with notes from the change must not fit the old
+    // signature better than the new one. A short move to a neighbouring key, which windows over the old key's
+    // material already read as the new one, fails here, and so does a section that runs into silence.
+    let sounding = 0;
+    let holds = true;
+    for (let y = at; y < n && sounding < windowBars; y++) {
+      if (!sounds[y]) continue;
+      sounding++;
+      if (outside(hists[y], current.fifths) < outside(hists[y], k.fifths)) holds = false;
+    }
+    if (!holds || sounding < windowBars) {
+      b = end;
+      continue;
+    }
     const candidates = detectKey(sum(hists.slice(at, at + windowBars)));
     const key = candidates.find((c) => c.fifths === k.fifths) ?? k;
     changes.push({ measure: at, key: { fifths: key.fifths, mode: key.mode }, candidates });
