@@ -122,6 +122,44 @@ describe('editing (§5.5)', () => {
     // Re-transcribing every bar, edited ones too, keeps the user's tempo change.
     expect(C.mergeRetranscribed(t1, s, 0, 2, true).measures[1].tempo).toBe(80);
   });
+  test('two voices: select, navigate, edit, move between voices', () => {
+    // Bar 1: a held whole-note C4 under moving quarters E4 F4 G4 A4 (two lines); bar 2: one line of quarters.
+    const raw = file(F.smf([
+      { ch: 0, p: 60, on: 0, len: 1900 },
+      ...[64, 65, 67, 69].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 })),
+      ...[72, 71, 69, 67].map((p, i) => ({ ch: 0, p, on: 1920 + i * 480, len: 470 })),
+    ]));
+    const s = transcribe(raw, channelsOf(raw).map((c) => ({ ...c, twoVoices: true })), { ...defaultSettings(), key: { fifths: 0, mode: 'major' } }).score;
+    expect(bar(s, 0, 0)).toBe('E4:4 F4:4 G4:4 A4:4 || C4:1');
+    expect(bar(s, 0, 1)).toBe('C5:4 B4:4 A4:4 G4:4');
+    const lower = s.parts[0].staves[0].measures[0].voices[1].events[0];
+    const upper = (i: number, x = s, mi = 0) => x.parts[0].staves[0].measures[mi].voices[0].events[i];
+    expect(C.locate(s, lower.id)).toMatchObject({ mi: 0, vi: 1, ei: 0 });
+    // Left/right stays in the voice; Alt+down reaches the lower voice from the upper one.
+    expect(C.neighbour(s, upper(0).id, 1)).toBe(upper(1).id);
+    expect(C.neighbour(s, lower.id, 1)).toBeNull();
+    expect(C.staffNeighbour(s, upper(0).id, 1)).toBe(lower.id);
+    // Edits work on the lower voice like any other.
+    expect(bar(C.changePitch(s, lower.id, -1), 0, 0)).toBe('E4:4 F4:4 G4:4 A4:4 || B3:1');
+    // The upper voice is in the way of the whole note, and the other way round.
+    expect(C.moveToVoice(s, lower.id)).toMatch(/upper voice already has a note/);
+    expect(C.moveToVoice(s, upper(0).id)).toMatch(/lower voice already has a note/);
+    // Bar 2 has one voice: moving a note down makes the lower voice, keeps the event (and its id), and back again removes it.
+    const b = upper(1, s, 1);
+    const down = C.moveToVoice(s, b.id) as ScoreModel;
+    expect(bar(down, 0, 1)).toBe('C5:4 r4 A4:4 G4:4 || r4 B4:4 r2');
+    expect(C.locate(down, b.id)).toMatchObject({ mi: 1, vi: 1 });
+    const back = C.moveToVoice(down, b.id) as ScoreModel;
+    expect(bar(back, 0, 1)).toBe('C5:4 B4:4 A4:4 G4:4');
+    expect(back.parts[0].staves[0].measures[1].voices).toHaveLength(1);
+    // Deleting the only note of a lower voice removes the voice.
+    const del = C.deleteNote(down, b.id);
+    expect(del.parts[0].staves[0].measures[1].voices).toHaveLength(1);
+    const drums = run(file(F.drumLoop())).score;
+    const hit = drums.parts[0].staves[0].measures[0].voices[0].events.find((e) => e.kind === 'note')!;
+    expect(C.moveToVoice(drums, hit.id)).toMatch(/drum staff has one voice/);
+  });
+
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
     expect(s.harmony[0].symbol.kind).toBe('maj7');

@@ -946,16 +946,17 @@ export class App {
       const loc = C.locate(s, sel);
       this.edit(C.deleteNote(s, sel));
       if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
-        const ev = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[0].events[loc.ei];
+        const ev = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi]?.events[loc.ei];
         this.setSelection(ev?.id ?? null);
       } else if (loc) this.setSelection(loc.event.id);
     } else if ((k === 'n' || k === 'N') && sel) {
       const loc = C.locate(s, sel);
       this.edit(C.enterNote(s, sel));
-      if (loc) this.setSelection(this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[0].events[loc.ei]?.id ?? null);
+      if (loc) this.setSelection(this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi]?.events[loc.ei]?.id ?? null);
     } else if ((k === 'a' || k === 'A') && sel) this.edit(C.toggleMark(s, sel, 'accent'));
     else if ((k === 's' || k === 'S') && sel) this.edit(C.toggleMark(s, sel, 'staccato'));
     else if ((k === 'g' || k === 'G') && sel) this.edit(C.toggleGhost(s, sel));
+    else if ((k === 'v' || k === 'V') && sel) this.edit(C.moveToVoice(s, sel));
     else handled = false;
     if (handled) e.preventDefault();
   }
@@ -1337,6 +1338,7 @@ export class App {
           h('span', { class: 'ch' }),
           !c.drum && chk('Chords', c.useForChords, (v) => change(() => (c.useForChords = v)), 'Use this voice for chord symbols'),
           !c.drum && chk('Grand', c.grandStaff, (v) => change(() => (c.grandStaff = v)), 'Grand staff: treble and bass, split at middle C'),
+          !c.drum && chk('Two voices', c.twoVoices, (v) => change(() => (c.twoVoices = v)), 'Split independent lines on each staff into an upper and a lower voice'),
           chk('Marks', c.articulations, (v) => change(() => (c.articulations = v)), 'Accents, staccato, ghost notes, slurs'),
           chk('Dyn.', c.dynamics, (v) => change(() => (c.dynamics = v)), 'Dynamics and hairpins'),
         ),
@@ -1626,7 +1628,7 @@ export class App {
       '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
       '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',
       '<kbd>J</kbd> respell · <kbd>Del</kbd> rest · <kbd>N</kbd> note on rest',
-      '<kbd>A</kbd> accent · <kbd>S</kbd> staccato · <kbd>G</kbd> ghost',
+      '<kbd>A</kbd> accent · <kbd>S</kbd> staccato · <kbd>G</kbd> ghost · <kbd>V</kbd> other voice',
       '<kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo',
     ].join('<br>') });
   }
@@ -1644,7 +1646,9 @@ export class App {
     else if (loc.note && e.notes.length > 1) what = `${this.noteName(part.drum, loc.note)} in a chord, ${dname}`;
     else if (e.notes.length > 1) what = `Chord ${e.notes.map((n) => this.noteName(part.drum, n)).join(' ')}, ${dname}`;
     else what = `${this.noteName(part.drum, e.notes[0])}, ${dname}`;
-    box.append(h('h2', {}, 'Selection'), h('p', {}, what), h('p', { class: 'lbl' }, `${part.name} · bar ${loc.mi + 1}, beat ${beat}`));
+    const twoVoices = part.staves[loc.si].measures[loc.mi].voices.length > 1;
+    const voice = twoVoices ? (loc.vi ? ' · lower voice' : ' · upper voice') : '';
+    box.append(h('h2', {}, 'Selection'), h('p', {}, what), h('p', { class: 'lbl' }, `${part.name} · bar ${loc.mi + 1}, beat ${beat}${voice}`));
     const id = this.selection!;
     const b = (label: string, title: string, fn: () => ScoreModel | string, disabled = false) => h('button', { class: 'btn', title, disabled, onclick: () => this.edit(fn()) }, label);
     if (e.kind === 'note') {
@@ -1655,6 +1659,7 @@ export class App {
           !part.drum && b('Oct ↑', 'Octave up (Ctrl+↑)', () => C.changePitch(s, id, 12)),
           !part.drum && b('Oct ↓', 'Octave down (Ctrl+↓)', () => C.changePitch(s, id, -12)),
           !part.drum && b('Respell', 'F♯ ↔ G♭ (J)', () => C.respellNote(s, id)),
+          !part.drum && b(loc.vi ? 'To upper voice' : 'To lower voice', 'Move to the other voice on this staff (V)', () => C.moveToVoice(s, id)),
         ),
       );
     }

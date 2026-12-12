@@ -50,6 +50,40 @@ test('a detected key change is proposed and applied with one click', async ({ pa
   await expectNotation(page);
 });
 
+test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
+  await page.goto('/score/');
+  // Bar 1: a held whole-note C4 under moving quarters; bar 2: one line of quarters.
+  const notes = [
+    { ch: 0, p: 60, on: 0, len: 1900 },
+    ...[64, 65, 67, 69].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 })),
+    ...[72, 71, 69, 67].map((p, i) => ({ ch: 0, p, on: 1920 + i * 480, len: 470 })),
+  ];
+  await page.locator('input[type=file]').setInputFiles({ name: 'lines.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await expectNotation(page);
+  const bar = (n: number) => page.locator('#score g.measure').nth(n);
+  await expect(bar(0).locator('g.layer')).toHaveCount(1);
+  await page.locator('#channels').getByRole('checkbox', { name: 'Two voices' }).check();
+  await expect(bar(0).locator('g.layer')).toHaveCount(2);
+  const inspector = page.locator('#inspector');
+  await bar(0).locator('g.layer').nth(1).locator('g.note').first().dispatchEvent('click');
+  await expect(inspector).toContainText('C4, whole');
+  await expect(inspector).toContainText('lower voice');
+  await page.keyboard.press('ArrowDown');
+  await expect(inspector).toContainText('B3, whole');
+  // The upper voice is busy over the whole bar.
+  await page.keyboard.press('v');
+  await expect(page.locator('#status')).toContainText('The upper voice already has a note there.');
+  // In bar 2, the second quarter goes down to a new lower voice, and comes back with undo.
+  await bar(1).locator('g.note').nth(1).dispatchEvent('click');
+  await expect(inspector).toContainText('B4, quarter');
+  await inspector.getByRole('button', { name: 'To lower voice' }).click();
+  await expect(inspector).toContainText('lower voice');
+  await expect(bar(1).locator('g.layer')).toHaveCount(2);
+  await page.keyboard.press('Control+z');
+  await expect(bar(1).locator('g.layer')).toHaveCount(1);
+  await expectNotation(page);
+});
+
 test('the shared shelf: put the score on it, open it back, delete the saved project', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
