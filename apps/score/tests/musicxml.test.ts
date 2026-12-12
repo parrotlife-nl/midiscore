@@ -43,7 +43,7 @@ describe('opening MusicXML (§5.8)', () => {
 
   // Written by hand, not by our exporter, so the reader is checked against MusicXML as the standard defines it.
   // divisions 4 (a quarter is 4). Bar 1: G major, 4/4, treble over bass; bar 2: B♭ major, 3/4.
-  const HAND = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf-8');
+  const HAND = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8');
 
   test('a hand-written grand staff: pitches, durations, tie, second staff, key and time change', async () => {
     const s = await readMusicXml(enc(HAND));

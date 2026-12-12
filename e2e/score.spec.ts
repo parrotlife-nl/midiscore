@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { bassline } from '../tests/fixtures/build';
 
 // Verovio draws each page as an <svg class="definition-scale"> inside an outer <svg>; a note head proves real engraving.
@@ -70,4 +71,25 @@ test('a score saved as MusicXML opens again as notation', async ({ page }) => {
   await expect(page.locator('#inspector').getByText('Grid', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Export' }).click();
   await expect(page.getByRole('button', { name: 'As played' })).toBeEnabled();
+});
+
+test('a note on the lower staff of a grand staff is clicked and edited', async ({ page }) => {
+  await page.goto('/score/');
+  const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml');
+  await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: xml });
+  await expectNotation(page);
+  await expect(page.locator('#status')).toContainText('2 staves');
+  // Bar 1 of the lower staff holds one note, a whole G2.
+  const lower = page.locator('#score g.measure').first().locator(':scope > g.staff').nth(1);
+  // G2 sits on the bass staff's bottom line, whose path is drawn over the note head and takes a pointer click at its
+  // centre; the click is dispatched on the note head itself, which is what Score's handler resolves.
+  await lower.locator('g.note').first().dispatchEvent('click');
+  const inspector = page.locator('#inspector');
+  await expect(inspector).toContainText('G2, whole');
+  await expect(inspector).toContainText('Lower clef');
+  await page.keyboard.press('ArrowUp');
+  await expect(inspector).not.toContainText('G2, whole');
+  await expect(inspector).toContainText(/(G♯|A♭)2, whole/);
+  await page.keyboard.press('Control+z');
+  await expect(inspector).toContainText('G2, whole');
 });
