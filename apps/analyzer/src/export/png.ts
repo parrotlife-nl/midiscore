@@ -136,8 +136,8 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
 }
 
 /**
- * Draws the shot into `ctx` (already scaled to CSS pixels). Returns the titles of the cards drawn as text only (a
- * picture that failed, or a card whose content is neither a picture nor a big figure), so the user is told.
+ * Draws the shot into `ctx` (already scaled to CSS pixels). Returns the titles of the cards whose picture failed and that
+ * were drawn as text instead, so the user is told; a card that only shows text is drawn as it is and not named.
  */
 export async function paintDashboard(ctx: CanvasRenderingContext2D, shot: DashboardShot, pal: Palette, load: Loader = loadGraphic): Promise<string[]> {
   const textOnly: string[] = [];
@@ -173,7 +173,6 @@ export async function paintDashboard(ctx: CanvasRenderingContext2D, shot: Dashbo
       const x = c.box.x + (c.titleBox.x - c.box.x);
       const y = c.titleBox.y + c.titleBox.h + 8;
       ctx.fillText(fit(ctx, c.readout, c.box.w - 2 * (x - c.box.x)), x, y);
-      if (faithful) textOnly.push(c.title);
     }
   }
   return textOnly;

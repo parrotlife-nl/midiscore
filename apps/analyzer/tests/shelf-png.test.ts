@@ -190,8 +190,8 @@ describe('dashboard PNG', () => {
     const pal: Palette = { bg: '#000', card: '#111', line: '#222', text: '#fff', dim: '#999', font: '13px sans-serif' };
     const img = {} as CanvasImageSource;
     const textOnly = await paintDashboard(ctx, shot, pal, async (g) => (g.el instanceof HTMLCanvasElement ? img : null));
-    // Key has only body text; Groove's picture failed.
-    expect(textOnly).toEqual(['Key', 'Groove']);
+    // Groove's picture failed, so it is named; Key only shows text and is drawn as it is.
+    expect(textOnly).toEqual(['Groove']);
     expect(calls[0]).toEqual(['fillRect', 0, 0, 600, 450]);
     expect(calls.filter((c) => c[0] === 'drawImage')).toEqual([['drawImage', img, 10, 90, 280, 100]]);
     const texts = calls.filter((c) => c[0] === 'fillText').map((c) => c.slice(1, 4));
