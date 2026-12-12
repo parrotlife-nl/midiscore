@@ -20,6 +20,8 @@ import { markerLabel, Markers, NOTE_MAX, type Marker } from './markers';
 import { persistDashboard, type DashboardSaver } from './store';
 import { drawAnalyzerRoll, type RollNote } from './roll';
 import { hasNotes, idleText, noNotesNotice } from './states';
+import { SessionAutosave } from '../project/autosave';
+import { parseSession, sessionText, type SessionState } from '../project/session';
 
 type Transport = 'idle' | 'recording' | 'playing';
 
@@ -41,6 +43,8 @@ const SILENCE_MS = 3000;
 const CLOCK_LOST_MS = 600;
 /** The roll only ever draws recent notes; older ones are off screen anyway. */
 const ROLL_NOTES = 4000;
+/** Largest project file opened; a dense 60-minute take is a few tens of MB as JSON. */
+const PROJECT_MAX_BYTES = 100e6;
 
 function deniedHelp(error: string): string {
   if (/site permission add-on/i.test(error))
@@ -71,9 +75,15 @@ export class App {
     options: () => this.options,
     dashboard: () => this.dashboard.el,
     say: (text, err) => this.flash(text, err),
+    project: () => sessionText(this.sessionState()),
   });
+  /** The last session, kept in browser storage so it can be reopened after a reload. */
+  autosave = new SessionAutosave(undefined, () => this.flash('The session could not be kept in this browser; download it as a project to keep it.', true));
+  /** Port names a reopened session brought along, for ports not plugged in now. */
+  private savedPorts = new Map<string, string>();
+  private reopen = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Reopen last session') as HTMLButtonElement;
   /** Open: a file from disk, or a MIDI file from the shared shelf (Core spec §4.7), through the same path. */
-  openMenu = new Popover('open-panel', 'Open…', 'Open a Standard MIDI File (.mid) from disk or from the shelf to analyse it', () => this.openShelf());
+  openMenu = new Popover('open-panel', 'Open…', 'Open a Standard MIDI File (.mid) or an Analyzer project (.mtproj) from disk or from the shelf to analyse it', () => this.openShelf());
   private shelf: ShelfView | null = null;
   /** The marker whose stored analysis the dashboard and roll show; null = live (or the stopped session's result). */
   viewing: Marker | null = null;
@@ -111,7 +121,7 @@ export class App {
     rollWrap: h('section', { id: 'rollwrap', 'aria-label': 'Piano roll' }),
     roll: h('canvas', { id: 'roll', role: 'img', 'aria-label': 'Piano roll: one lane per voice, chord names above the bars' }) as HTMLCanvasElement,
     status: h('footer', { id: 'status' }),
-    file: h('input', { type: 'file', accept: '.mid,.midi', class: 'sr-only', id: 'file-in', tabindex: '-1', 'aria-label': 'Open a MIDI file' }) as HTMLInputElement,
+    file: h('input', { type: 'file', accept: '.mid,.midi,.mtproj', class: 'sr-only', id: 'file-in', tabindex: '-1', 'aria-label': 'Open a MIDI file or an Analyzer project' }) as HTMLInputElement,
   };
 
   private bar = {
@@ -215,12 +225,13 @@ export class App {
    */
   private async storageCleared() {
     this.dashboard.restore({ layout: defaultLayout(), saved: [] });
+    this.reopen.hidden = true;
     this.layoutNotice = null;
     this.renderBar();
-    if (!this.saver) return;
-    // A queued dashboard write may have started after the delete and would bring the old layouts back: drop what is
-    // still queued, let the write in flight finish, then delete once more so storage ends up empty.
-    await this.saver.discard();
+    // A queued write (dashboard or kept session) may have started after the delete and would bring the old data back:
+    // drop what is still queued, let the writes in flight finish, then delete once more so storage ends up empty.
+    await this.autosave.cleared();
+    if (this.saver) await this.saver.discard();
     await clearNamespace('analyzer');
     this.settings.saved();
   }
@@ -259,13 +270,18 @@ export class App {
       btn.addEventListener('click', () => this.setWindow(w));
       return btn;
     });
-    const pick = h('button', { class: 'btn small', type: 'button' }, 'Choose a MIDI file…');
+    const pick = h('button', { class: 'btn small', type: 'button' }, 'Choose a MIDI file or project…');
+    this.reopen.addEventListener('click', () => {
+      this.openMenu.setOpen(false);
+      this.openMenu.button.focus();
+      void this.reopenLast();
+    });
     pick.addEventListener('click', () => {
       this.openMenu.setOpen(false);
       this.el.file.click();
     });
     this.openMenu.panel.classList.add('open-panel');
-    this.openMenu.panel.append(pick, h('h2', { class: 'pop-title' }, 'From the shelf'), h('div', { class: 'open-shelf' }));
+    this.openMenu.panel.append(pick, this.reopen, h('h2', { class: 'pop-title' }, 'From the shelf'), h('div', { class: 'open-shelf' }));
     this.el.bar.append(
       h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' }, b.rec, b.play, b.stop),
       b.pos,
@@ -545,8 +561,8 @@ export class App {
 
   portName(port: string): string {
     if (port === DEMO) return 'Demo';
-    if (port === 'file') return this.file?.name.replace(/\.midi?$/i, '') || 'File';
-    return port;
+    if (port === 'file') return this.file?.name.replace(/\.(midi?|mtproj)$/i, '') || 'File';
+    return this.savedPorts.get(port) ?? port;
   }
 
   voiceName(voice: string): string {
@@ -679,6 +695,7 @@ export class App {
     this.transport = 'idle';
     this.flash(`Played ${this.file?.name ?? 'the file'} to the end. Showing the whole-session result.`);
     this.afterStop();
+    this.keepSession();
   }
 
   stop() {
@@ -691,6 +708,7 @@ export class App {
     this.open.clear();
     this.flash(was === 'recording' ? `Stopped. ${this.session.length} messages kept; showing the whole-session result.` : 'Stopped.');
     this.afterStop();
+    this.keepSession();
   }
 
   private afterStop() {
@@ -703,9 +721,10 @@ export class App {
 
   /** The shelf list is mounted the first time the panel opens, so the page doesn't touch storage until asked. */
   private openShelf() {
+    void this.autosave.probe().then((has) => (this.reopen.hidden = !has));
     if (this.shelf) return void this.shelf.refresh();
     this.shelf = mountShelf(this.openMenu.panel.querySelector<HTMLElement>('.open-shelf')!, {
-      filter: (e) => /\.midi?$/i.test(e.name),
+      filter: (e) => /\.(midi?|mtproj)$/i.test(e.name),
       onOpen: (entry, data) => {
         this.openMenu.setOpen(false);
         this.openMenu.button.focus();
@@ -715,10 +734,15 @@ export class App {
   }
 
   async openFile(f: File) {
+    if (this.tooLarge(f.name, f.size)) return;
     this.openBytes(f.name, new Uint8Array(await f.arrayBuffer()));
   }
 
   openBytes(name: string, data: Uint8Array) {
+    if (/\.mtproj$/i.test(name)) {
+      if (this.tooLarge(name, data.length)) return;
+      return this.openProject(name, new TextDecoder().decode(data));
+    }
     this.stop();
     let events: EngineInput[];
     try {
@@ -752,6 +776,90 @@ export class App {
     this.afterStop();
   }
 
+  // ------------------------------------------------------------------ project file
+
+  /** What the project file and the kept session hold. */
+  sessionState(): SessionState {
+    const ports = [...new Set(this.session.map((e) => e.port))];
+    return {
+      source: this.source === 'file' ? 'midifile' : 'live',
+      name: this.source === 'file' && this.file ? this.file.name : 'Live session',
+      events: this.session,
+      ports: ports.map((id) => ({ id, name: this.portName(id) })),
+      // The Analyzer has no user-set channel names yet; names come from the ports.
+      voices: [],
+      options: { window: this.options.window, clockPort: this.options.clockPort, harmonyOff: this.options.harmonyOff, nominalBpm: this.options.nominalBpm },
+      layout: this.dashboard.layout,
+      markers: this.markers.list,
+    };
+  }
+
+  /** Keep the session in browser storage; serialised when the write runs, so a burst of changes costs one write. */
+  private keepSession() {
+    // Never during a take: serialising a long take would stall the input; Stop writes it.
+    if (!this.session.length || this.transport === 'recording') return;
+    // Taken now, serialised later: by then the app may already show another session (opening one stops this take).
+    const s = this.sessionState();
+    s.markers = s.markers.map((m) => ({ ...m }));
+    this.autosave.save(() => sessionText(s));
+  }
+
+  /** A project far beyond an hour's take is refused before it is decoded, so a wrong file cannot exhaust memory. */
+  private tooLarge(name: string, bytes: number): boolean {
+    if (!/\.mtproj$/i.test(name) || bytes <= PROJECT_MAX_BYTES) return false;
+    this.flash(`Could not open ${name}: at ${Math.round(bytes / 1e6)} MB it is larger than any Analyzer session (at most ${PROJECT_MAX_BYTES / 1e6} MB).`, true);
+    return true;
+  }
+
+  private async reopenLast() {
+    let text: string | undefined;
+    try {
+      text = await this.autosave.load();
+    } catch {
+      text = undefined;
+    }
+    if (text === undefined) {
+      this.reopen.hidden = true;
+      this.flash('No session is kept in this browser.', true);
+      return;
+    }
+    this.openProject('the last session', text, false);
+  }
+
+  /** A project file: restore its layout, options, names and markers, then analyse the recording again like an opened file. */
+  openProject(name: string, text: string, keep = true) {
+    let s: SessionState;
+    try {
+      s = parseSession(text);
+    } catch (err) {
+      this.flash(`Could not open ${name}: ${err instanceof Error ? err.message : String(err)}`, true);
+      return;
+    }
+    if (!s.events.length) {
+      this.flash(`${name} holds no recording to analyse.`, true);
+      return;
+    }
+    this.stop();
+    this.file = s.source === 'midifile' ? { name: s.name, events: s.events } : null;
+    this.clearSession();
+    this.source = s.source === 'midifile' ? 'file' : 'live';
+    this.savedPorts = new Map(s.ports.map((p) => [p.id, p.name]));
+    this.setOptions(s.options);
+    // A committed change, so the restored layout is also the one the dashboard keeps.
+    this.dashboard.restore({ layout: s.layout, saved: this.dashboard.state().saved });
+    this.dashboard.onChange(this.dashboard.state());
+    for (const e of s.events) {
+      this.session.push(e);
+      this.noteEvent(e);
+    }
+    for (const n of this.open.values()) n.end = s.events[s.events.length - 1].t;
+    this.open.clear();
+    this.markers.restore(s.markers);
+    this.flash(`Opened ${name}${s.markers.length ? ` with ${s.markers.length} marker${s.markers.length > 1 ? 's' : ''}` : ''}. Showing the whole-session result.`);
+    this.afterStop();
+    if (keep) this.keepSession();
+  }
+
   dropMarker() {
     const m = this.markers.drop(this.snap);
     if (!m) return;
@@ -764,6 +872,7 @@ export class App {
     note.setAttribute('aria-label', `Note for ${markerLabel(m)}: Enter saves, Escape skips`);
     note.hidden = false;
     this.flash(`${markerLabel(m)}. Type a note in the field next to the Marker button if you like.`);
+    this.keepSession();
     this.renderSnapshot();
     this.renderBar();
   }
@@ -772,6 +881,7 @@ export class App {
     const m = this.noteFor === null ? undefined : this.markers.setNote(this.noteFor, this.bar.note.value);
     this.closeNote();
     if (m?.note) this.flash(`${markerLabel(m)}: “${m.note}”.`);
+    if (m) this.keepSession();
     this.renderSnapshot();
     this.renderNotice();
   }
