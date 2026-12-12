@@ -36,7 +36,8 @@
           "drum": { "type": "boolean" },
           "visible": { "type": "boolean" },
           "order": { "type": "number" },
-          "grandStaff": { "type": "boolean" }
+          "grandStaff": { "type": "boolean" },
+          "device": { "$ref": "device-extension.schema.json#/$defs/id", "description": "Device profile id; absent means General MIDI." }
         }
       }
     },
