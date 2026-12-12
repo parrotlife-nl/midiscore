@@ -2,14 +2,15 @@
  * A Standard MIDI File as the stream a sequencer playing it would send. Parsed here rather than with core's
  * importMidiFile because each track's port (meta event 0x21) decides its voice (Core spec §4.1, fixture convention).
  */
-import { parseMidi } from 'midi-file';
-import { PULSES_PER_QUARTER } from '@miditools/core';
+import { PULSES_PER_QUARTER, readMidiFile } from '@miditools/core';
 import type { EngineInput } from './types';
 
 export interface FileStreamOptions {
   clock: boolean;
   port?: string;
   startMs?: number;
+  /** What core's reader had to skip in a damaged file, in plain words; the rest is still analysed. */
+  onSkipped?: (skipped: string[]) => void;
 }
 
 interface Timed extends EngineInput {
@@ -20,9 +21,11 @@ interface Timed extends EngineInput {
 }
 
 export function fileToInputs(data: Uint8Array, options: FileStreamOptions): EngineInput[] {
-  const midi = parseMidi(data);
-  const ppq = midi.header.ticksPerBeat;
-  if (!ppq) throw new Error('SMPTE-timed MIDI files are not supported; save it with ticks per quarter note');
+  const { file, skipped } = readMidiFile(data);
+  if (!('ppq' in file.division)) throw new Error('SMPTE-timed MIDI files are not supported; save it with ticks per quarter note');
+  // Notes from core's reader, about damage or about what it repaired (a missing end marker); shown after the refusal check.
+  if (skipped.length) options.onSkipped?.(skipped);
+  const ppq = file.division.ppq;
   const defaultPort = options.port ?? 'file';
   const start = options.startMs ?? 0;
   const tempos: { tick: number; usPerBeat: number }[] = [];
@@ -30,11 +33,9 @@ export function fileToInputs(data: Uint8Array, options: FileStreamOptions): Engi
   let order = 0;
   let endTick = 0;
   const add = (tick: number, port: string, bytes: number[], rank: number) => out.push({ tick, port, bytes, rank, order: order++, t: 0 });
-  for (const track of midi.tracks) {
-    let tick = 0;
+  for (const track of file.tracks) {
     let port = defaultPort;
-    for (const ev of track) {
-      tick += ev.deltaTime;
+    for (const { tick, ev } of track.events) {
       switch (ev.type) {
         case 'portPrefix':
           port = `port${ev.port}`;
@@ -72,7 +73,7 @@ export function fileToInputs(data: Uint8Array, options: FileStreamOptions): Engi
           break;
       }
     }
-    endTick = Math.max(endTick, tick);
+    endTick = Math.max(endTick, track.end);
   }
   tempos.sort((a, b) => a.tick - b.tick);
   if (!tempos.length || tempos[0].tick > 0) tempos.unshift({ tick: 0, usPerBeat: 500000 });
