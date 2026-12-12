@@ -1001,7 +1001,9 @@ export class App {
       const loc = C.locate(s, sel);
       this.edit(C.deleteNote(s, sel));
       if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
-        const ev = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi]?.events[loc.ei];
+        const bar = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi];
+        // The last note of a lower voice takes the voice with it: the selection goes to the upper voice there.
+        const ev = bar.voices[loc.vi]?.events[loc.ei] ?? [...bar.voices[0].events].reverse().find((x) => fracToTicks(x.at) <= fracToTicks(loc.event.at));
         this.setSelection(ev?.id ?? null);
       } else if (loc) this.setSelection(loc.event.id);
     } else if ((k === 'n' || k === 'N') && sel) {
@@ -1011,9 +1013,28 @@ export class App {
     } else if ((k === 'a' || k === 'A') && sel) this.edit(C.toggleMark(s, sel, 'accent'));
     else if ((k === 's' || k === 'S') && sel) this.edit(C.toggleMark(s, sel, 'staccato'));
     else if ((k === 'g' || k === 'G') && sel) this.edit(C.toggleGhost(s, sel));
-    else if ((k === 'v' || k === 'V') && sel) this.edit(C.moveToVoice(s, sel));
+    else if ((k === 'v' || k === 'V') && sel) this.moveVoice(sel);
     else handled = false;
     if (handled) e.preventDefault();
+  }
+
+  /**
+   * Move the selection to the other voice and keep it selected: by its event, or, when it joined a chord there or
+   * was one note of a chord, by its note, drawn on its own as an event when it stands alone.
+   */
+  private moveVoice(id: string) {
+    const before = this.score;
+    const loc = before && C.locate(before, id);
+    if (!before || !loc) return;
+    this.edit(C.moveToVoice(before, id));
+    const now = this.score;
+    if (!now || now === before) return;
+    const notes = loc.event.kind === 'note' ? (loc.note && loc.event.notes.length > 1 ? [loc.note.id] : loc.event.notes.map((n) => n.id)) : [];
+    for (const cand of [id, ...notes]) {
+      const l = C.locate(now, cand);
+      if (l) return this.setSelection(l.event.kind === 'note' && l.event.notes.length === 1 ? l.event.id : cand);
+    }
+    this.setSelection(null);
   }
 
   undo() {
@@ -1726,7 +1747,7 @@ export class App {
           !part.drum && b('Oct ↑', 'Octave up (Ctrl+↑)', () => C.changePitch(s, id, 12)),
           !part.drum && b('Oct ↓', 'Octave down (Ctrl+↓)', () => C.changePitch(s, id, -12)),
           !part.drum && b('Respell', 'F♯ ↔ G♭ (J)', () => C.respellNote(s, id)),
-          !part.drum && b(loc.vi ? 'To upper voice' : 'To lower voice', 'Move to the other voice on this staff (V)', () => C.moveToVoice(s, id)),
+          !part.drum && h('button', { class: 'btn', title: 'Move to the other voice on this staff (V)', onclick: () => this.moveVoice(id) }, loc.vi ? 'To upper voice' : 'To lower voice'),
         ),
       );
     }

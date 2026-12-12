@@ -53,7 +53,7 @@ export function locate(score: ScoreModel, id: string): Loc | null {
 }
 
 /** Linear list of events of one voice of one staff, for navigation; bars without that voice add nothing. */
-export function eventsOf(score: ScoreModel, pi: number, si: number, vi = 0): { mi: number; e: Event }[] {
+export function eventsOf(score: ScoreModel, pi: number, si: number, vi: number): { mi: number; e: Event }[] {
   return score.parts[pi].staves[si].measures.flatMap((m, mi) => (m.voices[vi]?.events ?? []).map((e) => ({ mi, e })));
 }
 
@@ -296,9 +296,10 @@ export function setDuration(score: ScoreModel, id: string, base: number, dots?: 
 
 /**
  * Move a note to the other voice of its staff, at the same place and length (two voices per staff): a single note
- * of a chord goes on its own, otherwise the whole event, which keeps its id so the selection follows. It joins a
- * chord there that starts and ends with it; any other note in the way is the user's to move first. Ties into and
- * out of the moved notes are dropped, since a tie can't cross between voices.
+ * of a chord goes on its own, otherwise the whole event. It joins a chord there that starts and ends with it (note
+ * ids are kept, so a selection by note follows); any other note or a tuplet in the way is the user's to move first,
+ * since filling the bar would drop whatever overlaps. Ties into and out of the moved notes are dropped, since a tie
+ * can't cross between voices.
  */
 export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string {
   const s = clone(score);
@@ -313,13 +314,19 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   const end = start + durTicks(e);
   const dst = sm.voices[to]?.events ?? [];
   const join = dst.find((x) => x.kind === 'note' && fracToTicks(x.at) === start && durTicks(x) === durTicks(e)) as NoteEvent | undefined;
-  const blocked = dst.some((x) => x !== join && x.kind === 'note' && fracToTicks(x.at) < end && fracToTicks(x.at) + durTicks(x) > start);
+  const blocked = dst.some((x) => x !== join && (x.kind === 'note' || x.dur.tuplet) && fracToTicks(x.at) < end && fracToTicks(x.at) + durTicks(x) > start);
   if (blocked) return `The ${to ? 'lower' : 'upper'} voice already has a note there.`;
   const whole = !(loc.note && e.notes.length > 1);
   const moving = whole ? e.notes : [loc.note!];
   const list = eventsOf(s, loc.pi, loc.si, loc.vi);
   const prev = list[list.findIndex((x) => x.e === e) - 1]?.e;
-  if (prev?.kind === 'note') for (const pn of prev.notes) if (moving.some((m) => m.pitch === pn.pitch)) delete pn.tieToNext;
+  const prevAt = list[list.findIndex((x) => x.e === e) - 1];
+  if (prev?.kind === 'note' && prevAt) {
+    for (const pn of prev.notes) if (pn.tieToNext && moving.some((m) => m.pitch === pn.pitch)) {
+      delete pn.tieToNext;
+      markEdited(s, prevAt.mi);
+    }
+  }
   for (const n of moving) delete n.tieToNext;
   const src = sm.voices[loc.vi].events;
   if (whole) src[loc.ei] = { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] };
@@ -327,8 +334,10 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   if (!sm.voices[to]) sm.voices[to] = { events: [] };
   const target = sm.voices[to].events;
   if (join) {
-    join.notes.push(...moving);
+    // A pitch the chord already has sounds once; the moved event's marks come along.
+    join.notes.push(...moving.filter((m) => !join.notes.some((n) => n.pitch === m.pitch)));
     join.notes.sort((a, b) => a.pitch - b.pitch);
+    if (whole) join.marks = [...new Set([...join.marks, ...e.marks])];
   } else target.push(whole ? e : { id: newId('n'), kind: 'note', at: { ...e.at }, dur: { ...e.dur }, marks: [], notes: moving });
   // Fill the target first: when the source is the lower voice and empties, filling it removes it and shifts indexes.
   fillBar(s, loc.pi, loc.si, loc.mi, to);
@@ -422,7 +431,8 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
   }
   for (const [pi, p] of s.parts.entries()) {
     if (p.drum) continue;
-    for (let si = 0; si < p.staves.length; si++) eventsOf(s, pi, si).forEach(({ mi, e }, i, list) => {
+    // Every voice: a lower voice is respelled like the upper one, each along its own line.
+    for (let si = 0; si < p.staves.length; si++) for (let vi = 0; vi < 2; vi++) eventsOf(s, pi, si, vi).forEach(({ mi, e }, i, list) => {
       if (e.kind !== 'note' || mi < from || mi >= to) return;
       const prev = list[i - 1];
       for (const n of e.notes) {
