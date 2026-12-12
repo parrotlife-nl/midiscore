@@ -11,6 +11,7 @@
   --paper: #ffffff;
   --ink: #000000;
   --accent: #e5484d;
+  --data: #4ea1ff;
   --focus: #7aa7ff;
   --s1: 4px;
   --s2: 8px;
@@ -23,5 +24,6 @@
   --fs-body: 13px;
   --fs-title: 15px;
   --fs-big: 22px;
+  --fs-readout: 44px;
   --paper-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
 }
