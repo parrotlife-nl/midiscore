@@ -37,6 +37,12 @@ const LIKELY_SIMPLE = 110;
 const LIKELY_COMPOUND = 70;
 /** Fewer onsets on the tracked grid than this share: no steady beat. */
 const MIN_ON_GRID = 0.7;
+/** The tracker tries starting on each of this many first onsets: a stray early note may sit off the beat. */
+const START_TRIES = 3;
+/** Bar 1 is placed from a line fitted through the on-grid onsets of this many first bars. */
+const FIT_BARS = 2;
+/** An onset this close to that line always counts for it, however tight the others are. */
+const FIT_FLOOR_MS = 5;
 
 interface Onset {
   t: number;
@@ -92,14 +98,14 @@ function pulseOf(on: Onset[]): number | null {
 }
 
 /**
- * Follow the pulse from the first onset: each step expects the next pulse one period on, takes the strongest onset
+ * Follow the pulse from onset `start`: each step expects the next pulse one period on, takes the strongest onset
  * near it and moves halfway towards it, and lets the period follow slowly. Returns the pulse times.
  */
-function track(on: Onset[], period: number): number[] {
-  const times = [on[0].t];
-  let t = on[0].t;
+function track(on: Onset[], period: number, start: number): number[] {
+  const times = [on[start].t];
+  let t = on[start].t;
   let p = period;
-  let i = 1;
+  let i = start + 1;
   const end = on[on.length - 1].t + p / 2;
   while (t + p <= end) {
     const want = t + p;
@@ -150,15 +156,33 @@ function pulsesPerBeat(on: Onset[], slot: number[], pulseMs: number, compound: b
   return groups.reduce((b, g) => (Math.abs(Math.log2(rate / g / likely)) < Math.abs(Math.log2(rate / b / likely)) ? g : b));
 }
 
+/** The least-squares line through (pulse index, time) points, or null for fewer than two distinct indices. */
+function lineOf(pts: number[][]): ((k: number) => number) | null {
+  const n = pts.length;
+  const mk = pts.reduce((s, [k]) => s + k, 0) / n;
+  const mt = pts.reduce((s, [, t]) => s + t, 0) / n;
+  const vk = pts.reduce((s, [k]) => s + (k - mk) ** 2, 0);
+  if (!(vk > 0)) return null;
+  const slope = pts.reduce((s, [k, t]) => s + (k - mk) * (t - mt), 0) / vk;
+  return (k) => mt + (k - mk) * slope;
+}
+
 /** The estimate for a live take without clock, or null when there are too few notes or no steady beat. */
 export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: number[] = [9]): TempoEstimate | null {
   const on = onsetsOf(raw, drumChannels);
   if (on.length < MIN_ONSETS) return null;
   const pulse = pulseOf(on);
   if (!pulse) return null;
-  const grid = track(on, pulse);
-  const slot = slotsOf(on, grid);
-  const onGrid = on.reduce((s, o, i) => s + (slot[i] >= 0 ? o.w : 0), 0) / on.reduce((s, o) => s + o.w, 0);
+  const total = on.reduce((s, o) => s + o.w, 0);
+  let grid: number[] = [];
+  let slot: number[] = [];
+  let onGrid = -1;
+  for (let start = 0; start < Math.min(START_TRIES, on.length); start++) {
+    const g = track(on, pulse, start);
+    const sl = slotsOf(on, g);
+    const share = on.reduce((s, o, i) => s + (sl[i] >= 0 ? o.w : 0), 0) / total;
+    if (share > onGrid) [grid, slot, onGrid] = [g, sl, share];
+  }
   if (onGrid < MIN_ON_GRID || grid.length < 2) return null;
   const avgPulse = (grid[grid.length - 1] - grid[0]) / (grid.length - 1);
   const { beats, len } = beatsOf(meter);
@@ -171,9 +195,20 @@ export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: num
     if (slot[i] >= 0) weight[slot[i] % slots] += o.down + o.w * 0.1;
   });
   const down = weight.indexOf(Math.max(...weight));
+  // The grid starts on one onset's own time, early or late: place bar 1 from a line through the first bars' onsets
+  // instead, fitted again without the ones far off it so that one early note doesn't tilt it.
+  let fit = on.map((o, i) => [slot[i], o.t]).filter(([k]) => k >= 0 && k < down + FIT_BARS * slots);
+  const first = lineOf(fit);
+  let line = first;
+  if (first) {
+    const off = fit.map(([k, t]) => Math.abs(t - first(k)));
+    const limit = Math.max(FIT_FLOOR_MS, 2.5 * [...off].sort((a, b) => a - b)[off.length >> 1]);
+    fit = fit.filter((_, i) => off[i] <= limit);
+    line = lineOf(fit) ?? first;
+  }
   // Bar 1: the first downbeat at or before the first onset, extrapolated before the grid when the take opens on a pickup.
   const barMs = slots * avgPulse;
-  let origin = grid[down];
+  let origin = line ? line(down) : grid[down];
   while (origin > on[0].t + avgPulse / 4) origin -= barMs;
   const bpm = (60000 / (avgPulse * per)) * (len / 480);
   const round = (x: number) => Math.round(x * 10) / 10;

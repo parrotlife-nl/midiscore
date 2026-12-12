@@ -130,6 +130,30 @@ describe('tempo estimation without clock (§6.2, phase 3)', () => {
     expect([e.bpm, ...e.alternatives].some((x) => Math.abs(x - 72) < 1)).toBe(true);
   });
 
+  test('a stray soft note well before the first downbeat: still found, the stray in a pickup bar', () => {
+    const notes = range(16, (bar) => [
+      { beat: bar * 4, p: 40, v: 100 },
+      ...[0, 1, 1.5, 2, 3, 3.5].map((b) => ({ beat: bar * 4 + b, p: 64 + (b * 2) % 7 })),
+    ]);
+    // 96 BPM: the pulse is an eighth of 312 ms; the stray is 400 ms early, off that grid.
+    const e = estimateTempo(take([{ beat: -400 / 625, v: 30 }, ...notes], 96, 5000), FOUR)!;
+    expect(e).not.toBeNull();
+    expect(Math.abs(e.bpm - 96)).toBeLessThan(1);
+    expect(Math.abs(e.origin - (5000 - 4 * 625))).toBeLessThan(20);
+  });
+
+  test('a first note 60 ms early does not move bar 1', () => {
+    const notes = range(16, (bar) => [
+      { beat: bar * 4, p: 40, v: 100 },
+      ...[0, 1, 1.5, 2, 3, 3.5].map((b) => ({ beat: bar * 4 + b, p: 64 + (b * 2) % 7 })),
+    ]);
+    const raw = take(notes, 96, 5000, 0);
+    // The bass and melody of bar 1 beat 1 come together, 60 ms early.
+    raw.events.forEach((e) => { if (e.t < 5001) e.t -= 60; });
+    const e = estimateTempo(raw, FOUR)!;
+    expect(Math.abs(e.origin - 5000)).toBeLessThan(15);
+  });
+
   test('too few notes, or no steady beat: no estimate', () => {
     expect(estimateTempo(take(range(5, (i) => ({ beat: i })), 100, 0), FOUR)).toBeNull();
     const r = jitter(1);
