@@ -76,7 +76,8 @@ export function staffNeighbour(score: ScoreModel, id: string, dir: 1 | -1): stri
   return best?.id ?? null;
 }
 
-function keyAt(score: ScoreModel, mi: number): KeySig {
+/** The key in force at a bar: bar 1's key, or the last change before it. */
+export function keyAt(score: ScoreModel, mi: number): KeySig {
   let k: KeySig = { fifths: 0, mode: 'major' };
   for (let i = 0; i <= mi; i++) if (score.measures[i]?.key) k = score.measures[i].key!;
   return k;
@@ -330,14 +331,28 @@ export function setClef(score: ScoreModel, partId: string, si: number, clef: Cle
 }
 
 /** Key signature override: respells every note that the user did not respell by hand. */
-export function setKey(score: ScoreModel, key: KeySig): ScoreModel {
+const sameKey = (a: KeySig, b: KeySig) => a.fifths === b.fifths && a.mode === b.mode;
+
+/**
+ * Set the key from bar `from` up to the next bar with its own key. Bar 1 always carries a key; elsewhere, choosing
+ * the key already in force removes the change, and a later change to the same key is dropped as redundant.
+ * Notes in the range are respelled for the key, except spellings the user locked.
+ */
+export function setKey(score: ScoreModel, key: KeySig, from = 0): ScoreModel {
   const s = clone(score);
-  s.measures[0].key = key;
-  for (let i = 1; i < s.measures.length; i++) delete s.measures[i].key;
+  if (from > 0 && sameKey(keyAt(s, from - 1), key)) delete s.measures[from].key;
+  else s.measures[from].key = key;
+  let to = from + 1;
+  for (; to < s.measures.length; to++) {
+    const k = s.measures[to].key;
+    if (!k) continue;
+    if (!sameKey(k, key)) break;
+    delete s.measures[to].key;
+  }
   for (const [pi, p] of s.parts.entries()) {
     if (p.drum) continue;
-    for (let si = 0; si < p.staves.length; si++) eventsOf(s, pi, si).forEach(({ e }, i, list) => {
-      if (e.kind !== 'note') return;
+    for (let si = 0; si < p.staves.length; si++) eventsOf(s, pi, si).forEach(({ mi, e }, i, list) => {
+      if (e.kind !== 'note' || mi < from || mi >= to) return;
       for (const n of e.notes) {
         if (n.spellingLocked) continue;
         const nx = list.slice(i + 1).find((x) => x.e.kind === 'note')?.e as NoteEvent | undefined;

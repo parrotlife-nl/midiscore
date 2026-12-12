@@ -60,6 +60,28 @@ describe('editing (§5.5)', () => {
     expect(bar(k)).toBe('Db4:4 Eb4:4 Gb4:4 r4');
     expect(C.setClef(k, k.parts[0].id, 0, 'bass').parts[0].staves[0].clefs[0].clef).toBe('bass');
   });
+  test('key changes: from a bar to the next change; picking the key before removes it', () => {
+    // Three bars of C#/Db; the opening key is D major, so bar 1 reads C#.
+    const s = run(file(F.smf(Array.from({ length: 12 }, (_, i) => ({ ch: 0, p: 61, on: i * 480, len: 470 })))), { key: { fifths: 2, mode: 'major' } }).score;
+    const bars = (x: ScoreModel) => [0, 1, 2].map((mi) => bar(x, 0, mi).split(' ')[0]);
+    const D = { fifths: 2, mode: 'major' } as const;
+    const Db = { fifths: -5, mode: 'major' } as const;
+    expect(bars(s)).toEqual(['C#4:4', 'C#4:4', 'C#4:4']);
+    const k1 = C.setKey(s, Db, 1);
+    expect(k1.measures[1].key).toEqual(Db);
+    expect(bars(k1)).toEqual(['C#4:4', 'Db4:4', 'Db4:4']);
+    const k2 = C.setKey(k1, D, 2);
+    expect(bars(k2)).toEqual(['C#4:4', 'Db4:4', 'C#4:4']);
+    expect(C.keyAt(k2, 2)).toEqual(D);
+    // The opening key leaves later changes alone.
+    const k3 = C.setKey(k2, { fifths: 0, mode: 'major' }, 0);
+    expect([k3.measures[1].key, k3.measures[2].key]).toEqual([Db, D]);
+    expect(bars(k3).slice(1)).toEqual(['Db4:4', 'C#4:4']);
+    // Back to D at bar 2: that change goes, and bar 3's change to D is now redundant.
+    const k4 = C.setKey(k2, D, 1);
+    expect([k4.measures[1].key, k4.measures[2].key]).toEqual([undefined, undefined]);
+    expect(bars(k4)).toEqual(['C#4:4', 'C#4:4', 'C#4:4']);
+  });
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
     expect(s.harmony[0].symbol.kind).toBe('maj7');
