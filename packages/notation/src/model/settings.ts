@@ -16,6 +16,8 @@ export interface ChannelSettings {
   useForChords: boolean;
   dynamics: boolean;
   articulations: boolean;
+  /** Device profile id of the instrument this channel plays on (Score proposal §5.2); absent means General MIDI. */
+  device?: string;
 }
 
 export interface BarRangeOverride {
