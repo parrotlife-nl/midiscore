@@ -23,11 +23,12 @@ The rules every piece of UI follows. Source: proposal §5.9. Review on screensho
 | `--paper` | `#ffffff` | Score paper |
 | `--ink` | `#000000` | Score ink |
 | `--accent` | `#e5484d` | **Only** record and "active" (record button, armed, playing cursor, selected note) |
+| `--data` | `#4ea1ff` | The one data colour: charts, meters, readouts, piano-roll notes in tools |
 | `--focus` | `#7aa7ff` | Keyboard focus ring (accessibility, not decoration) |
 
 - Spacing scale: 4, 8, 12, 16, 24, 32 px (`--s1` … `--s6`). Nothing else.
 - Radius: 3 px (controls) and 0 (paper, panels). Shadow: one, under the paper only.
-- Font sizes: 12 (labels), 13 (body), 15 (section titles), 22 (big numbers in the transport). Weights 400 and 600.
+- Font sizes: 12 (labels), 13 (body), 15 (section titles), 22 (big numbers in the transport), 44 (`--fs-readout`: one large readout per card or report, such as BPM or a verdict figure). Weights 400 and 600.
 - Score stays black on white in every theme, identical to the PDF.
 
 ## Layout
