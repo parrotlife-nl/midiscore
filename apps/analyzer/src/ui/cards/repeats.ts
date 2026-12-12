@@ -28,6 +28,10 @@ export const repeatsCard: CardModule = {
             h('div', { class: 'stat', title: 'The shortest stretch that repeats.' }, h('span', { class: 'big2 num' }, bars(d.loopBars)), h('span', { class: 'dim' }, 'loop')),
             h('div', { class: 'stat', title: 'Share of bars identical to the bar one loop earlier.' }, h('span', { class: 'big2 num' }, pct(d.identical)), h('span', { class: 'dim' }, 'identical')),
             h('div', { class: 'stat', title: 'How many bars before the chords repeat.' }, h('span', { class: 'big2 num' }, bars(d.chordCycleBars)), h('span', { class: 'dim' }, 'chord cycle')),
+            // Only when it tells something new: drums that loop with everything else need no second number.
+            d.drumLoopBars !== null && d.drumLoopBars !== d.loopBars
+              ? h('div', { class: 'stat', title: 'The shortest stretch the drums repeat on their own.' }, h('span', { class: 'big2 num' }, bars(d.drumLoopBars)), h('span', { class: 'dim' }, 'drum loop'))
+              : '',
           ),
         );
         if (views.show === 'map') {
@@ -83,6 +87,7 @@ export const repeatsCard: CardModule = {
       },
       (s: Snapshot) => ({
         loopBars: s.repeats.loopBars,
+        drumLoopBars: s.repeats.drumLoopBars,
         identical: s.repeats.identical,
         chordCycleBars: s.repeats.chordCycleBars,
         similarity: s.repeats.similarity.map((r) => r.map((v) => Math.round(v * 100) / 100)),
