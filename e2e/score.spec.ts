@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { bassline } from '../tests/fixtures/build';
+import { bassline, drumLoop } from '../tests/fixtures/build';
 
 // Verovio draws each page as an <svg class="definition-scale"> inside an outer <svg>; a note head proves real engraving.
 async function expectNotation(page: Page) {
@@ -92,4 +92,25 @@ test('a note on the lower staff of a grand staff is clicked and edited', async (
   await expect(inspector).toContainText(/(G♯|A♭)2, whole/);
   await page.keyboard.press('Control+z');
   await expect(inspector).toContainText('G2, whole');
+});
+
+test('a voice’s device gives its drum sounds their names (§5.2)', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'drums.mid', mimeType: 'audio/midi', buffer: Buffer.from(drumLoop()) });
+  await expectNotation(page);
+  // The drum map is folded away by default, so its inputs are found by label attribute rather than by role.
+  const names = page.locator('#channels input[aria-label="Instrument name"]');
+  await expect(names.first()).toHaveValue('Kick');
+  const device = page.getByLabel('Device on channel 10');
+  // The published devices arrive after the page; the TR-8S is one of them.
+  await expect(device.locator('option[value="tr8s"]')).toBeAttached();
+  // The profile the page loads is the one to compare with: one instrument per TR-8S drum voice, in note order,
+  // named as in that profile.
+  const loaded = page.waitForResponse((r) => r.url().endsWith('/tr8s.json'));
+  await device.selectOption('tr8s');
+  const tr8s = (await (await loaded).json()) as { voices: Record<string, { name: string; note: number | null }> };
+  const expected = Object.values(tr8s.voices).filter((v) => v.note !== null).sort((a, b) => a.note! - b.note!).map((v) => v.name);
+  await expect(names).toHaveCount(expected.length);
+  for (const [i, name] of expected.entries()) await expect(names.nth(i)).toHaveValue(name);
+  await expectNotation(page);
 });
