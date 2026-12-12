@@ -44,7 +44,7 @@ describe('tempo estimation without clock (§6.2, phase 3)', () => {
     expect(e.bpm).toBeGreaterThan(95);
     expect(e.bpm).toBeLessThan(97);
     expect(Math.abs(e.origin - 5000)).toBeLessThan(20);
-    expect(e.alternatives).toEqual([48, 192]);
+    expect(e.alternatives).toEqual([48, 192, 64]);
   });
 
   test('the take starts with a pickup: bar 1 is the kick, not the first note', () => {
@@ -122,6 +122,36 @@ describe('tempo estimation without clock (§6.2, phase 3)', () => {
   test('swung eighths at 120 come out as 120, not 90 or 180', () => {
     const notes = range(16 * 4, (i) => [{ beat: i, p: i % 4 === 0 ? 40 : 64, v: i % 4 === 0 ? 110 : 85 }, { beat: i + 2 / 3, p: 62, v: 70 }]);
     expect(Math.abs(estimateTempo(take(notes, 120, 1500, 8), FOUR)!.bpm - 120)).toBeLessThan(1.5);
+  });
+
+  test('triplet eighths at 100 with the beat note a little louder come out as 100, not 150', () => {
+    const notes = range(12 * 12, (i) => ({ beat: i / 3, p: 60 + (i % 5), v: i % 3 === 0 ? 96 : 78 }));
+    const e = estimateTempo(take(notes, 100, 1000, 6), FOUR)!;
+    expect(Math.abs(e.bpm - 100)).toBeLessThan(1);
+    expect(Math.abs(e.origin - 1000)).toBeLessThan(20);
+  });
+
+  test('triplet eighths at 100 over a bass on each beat come out as 100', () => {
+    const notes = range(12 * 12, (i) => [
+      { beat: i / 3, p: 64 + (i % 5) },
+      ...(i % 3 === 0 ? [{ beat: i / 3, p: 40 }] : []),
+    ]);
+    expect(Math.abs(estimateTempo(take(notes, 100, 1000, 6), FOUR)!.bpm - 100)).toBeLessThan(1);
+  });
+
+  test('evenly played triplets at 100 sound like eighths at 150: 150, with 100 offered', () => {
+    // Nothing in the notes groups them in threes rather than twos, so the likelier tempo wins.
+    const notes = range(12 * 12, (i) => ({ beat: i / 3, p: 60 + (i % 5) }));
+    const e = estimateTempo(take(notes, 100, 1000, 6), FOUR)!;
+    expect(Math.abs(e.bpm - 150)).toBeLessThan(1.5);
+    expect(e.alternatives.some((x) => Math.abs(x - 100) < 1)).toBe(true);
+  });
+
+  test('straight eighths at 150 stay 150, 16ths at 100 stay 100', () => {
+    const eighths = range(12 * 8, (i) => ({ beat: i / 2, p: 60 + (i % 5), v: i % 2 === 0 ? 96 : 78 }));
+    expect(Math.abs(estimateTempo(take(eighths, 150, 1000, 6), FOUR)!.bpm - 150)).toBeLessThan(1);
+    const sixteenths = range(12 * 16, (i) => ({ beat: i / 4, p: 60 + (i % 5), v: i % 4 === 0 ? 96 : 78 }));
+    expect(Math.abs(estimateTempo(take(sixteenths, 100, 1000, 6), FOUR)!.bpm - 100)).toBeLessThan(1);
   });
 
   test('eighths at 72 may read as 144: half and double are offered', () => {
