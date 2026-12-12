@@ -11,7 +11,7 @@ import {
   musicianLine,
   pairBeats,
 } from '../src/analysis';
-import { inputGridMs, inputPrecision } from '../src/analysis/selftest';
+import { inputPrecision } from '../src/analysis/selftest';
 import type { ClockRaw, FollowRaw, PingRaw } from '../src/types';
 
 const PULSE = 60000 / (120 * 24);
@@ -238,27 +238,18 @@ describe('follow offsets', () => {
   });
 });
 
-describe('input grid', () => {
-  const PULSE_120 = 60000 / (120 * 24);
-  test('pulses timestamped in whole ms with a drifting fraction (Windows) show a 1 ms grid', () => {
-    // True times with ±0.4 ms wobble, handed over as whole ms plus a fraction drifting from 0.0 to 0.3 (as in Chrome).
-    const pulses = Array.from({ length: 1440 }, (_, i) => {
-      const t = 1000 + i * PULSE_120 + Math.sin(i * 1.7) * 0.4;
-      return Math.floor(t) + Math.round((i / 1440) * 3) / 10;
-    });
-    expect(inputGridMs(pulses)).toBe(1);
-    const r = inputPrecision([1.03, 2.51, 3.77], pulses);
+describe('input precision', () => {
+  /** A self-test burst: 64 stamps a few ms apart. */
+  const burst = (at: (ms: number) => number) => Array.from({ length: 64 }, (_, i) => at(1000 + i * 3 + (i % 3)));
+
+  test('Windows stamps (whole ms plus a fixed fraction) give a 1 ms floor, through core', () => {
+    const r = inputPrecision(burst((ms) => ms + 0.2));
     expect(r.floorMs).toBe(1);
-    expect(r.inputQuantumMs).toBe(1);
+    expect(r.inputGridOffsetMs).toBeCloseTo(0.2, 6);
   });
 
-  test('free timestamps, too few pulses, and a tempo whose pulse gap is whole ms: no grid', () => {
-    const free = Array.from({ length: 1440 }, (_, i) => 1000 + i * PULSE_120 + Math.sin(i * 1.7) * 0.4);
-    expect(inputGridMs(free)).toBeUndefined();
-    expect(inputGridMs(free.slice(0, 40).map(Math.floor))).toBeUndefined();
-    const at125 = Array.from({ length: 1440 }, (_, i) => Math.floor(1000 + i * 20 + Math.sin(i * 1.7) * 0.4));
-    expect(inputGridMs(at125)).toBeUndefined();
-    expect(inputPrecision([1.03, 2.51, 3.77], free).floorMs).toBeLessThan(1);
+  test('free stamps keep a fine floor', () => {
+    expect(inputPrecision(burst((ms) => ms + ((ms * 0.137) % 1))).floorMs).toBeLessThan(1);
   });
 });
 
