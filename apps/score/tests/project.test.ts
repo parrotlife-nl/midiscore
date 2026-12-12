@@ -5,6 +5,7 @@ import { schemaProblems } from '@miditools/core';
 import { defaultSettings } from '@miditools/notation';
 import { installFakeIndexedDB } from '../../../tests/fake-indexeddb';
 import { autosave, loadAutosave, makeProject, parseProject, type Project } from '../src/project';
+import type { ScoreChannel } from '../src/devices';
 
 function project(): Project {
   const raw = file(F.smf([60, 64, 67].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 }))));
@@ -29,6 +30,15 @@ describe('.mtproj project file', () => {
     expect(parseProject(JSON.stringify(p))).toEqual(JSON.parse(JSON.stringify(p)));
     const empty = makeProject(null, [], defaultSettings(), false, null);
     expect(parseProject(JSON.stringify(empty))).toEqual(JSON.parse(JSON.stringify(empty)));
+  });
+
+  test('a voice’s device (§5.2) passes the schema and survives saving and opening', () => {
+    const p = project();
+    const channels: ScoreChannel[] = p.channels;
+    channels[0].device = 'tr8s';
+    const json = JSON.stringify(p);
+    expect(schemaProblems(JSON.parse(json), 'mtproj.schema.json')).toEqual([]);
+    expect((parseProject(json).channels as ScoreChannel[])[0].device).toBe('tr8s');
   });
 
   test('refuses other kinds, versions and old formats with a clear message', () => {

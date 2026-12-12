@@ -13,7 +13,9 @@ import {
   download,
   extractNotes,
   fracToTicks,
+  GENERAL_MIDI_ID,
   noteExport,
+  profileLoader,
   rawFromMidiFile,
   readMidiFile,
   keyName,
@@ -48,6 +50,7 @@ import {
 } from '@miditools/notation';
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
+import { deviceOf, drumMapFor, setDevice, type ScoreChannel } from './devices';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -121,7 +124,7 @@ export class App {
   engraverError = '';
 
   raw: RawRecording | null = null;
-  channels: ChannelSettings[] = [];
+  channels: ScoreChannel[] = [];
   settings: TranscriptionSettings = defaultSettings();
   history: C.History | null = null;
   info: TranscriptionInfo | null = null;
@@ -170,6 +173,9 @@ export class App {
     reminder: h('div'),
   };
   private storageView?: StorageView;
+  private profiles = profileLoader();
+  /** Devices to pick per voice: General MIDI until the published index has loaded (or when it can't be). */
+  private devices: [string, string][] = [[GENERAL_MIDI_ID, 'General MIDI']];
   private reminder?: ExportReminderBanner;
 
   async init(root: HTMLElement) {
@@ -189,6 +195,13 @@ export class App {
     document.addEventListener('keydown', (e) => this.onKey(e));
     this.setupDrop();
     mountShelf(this.el.shelf, { onOpen: (entry, data) => this.openMidi(data, entry.name) });
+    this.profiles
+      .index()
+      .then((idx) => {
+        this.devices = [[GENERAL_MIDI_ID, 'General MIDI'], ...idx.profiles.filter((p) => p.id !== GENERAL_MIDI_ID).map((p): [string, string] => [p.id, `${p.manufacturer} ${p.model}`])];
+        this.renderChannels();
+      })
+      .catch(() => undefined);
     this.storageView = mountStorageView(this.el.storage, { ns: 'score', onDeleted: (ns) => ns === 'score' && this.forgetSaved() });
     this.reminder = exportReminderBanner(this.el.reminder, 'score', () => this.downloadProject());
     this.el.score.addEventListener('click', (e) => this.onScoreClick(e as MouseEvent));
@@ -1301,8 +1314,12 @@ export class App {
         ),
         h('div', { class: 'row' },
           h('span', { class: 'ch' }),
+          select(this.devices, deviceOf(c), (id) => void this.pickDevice(c, id), { class: 'device', 'aria-label': `Device on channel ${c.channel + 1}`, title: 'The device that plays this voice: its drum sounds and names' }),
+        ),
+        h('div', { class: 'row' },
+          h('span', { class: 'ch' }),
           abbrIn,
-          chk('Drums', c.drum, (v) => change(() => (c.drum = v))),
+          chk('Drums', c.drum, (v) => void this.setDrum(c, v)),
           chk('Show', c.visible, (v) => change(() => (c.visible = v))),
         ),
         h('div', { class: 'row' },
@@ -1315,6 +1332,44 @@ export class App {
       );
       if (c.drum) row.append(this.drumMapEditor(c));
       root.append(row);
+    });
+  }
+
+  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
+  /** The latest device pick per voice, so a profile that loads late can't overwrite a newer pick. */
+  private devicePicks = new WeakMap<ScoreChannel, number>();
+
+  private async pickDevice(c: ScoreChannel, id: string) {
+    const pick = (this.devicePicks.get(c) ?? 0) + 1;
+    this.devicePicks.set(c, pick);
+    try {
+      const p = await this.profiles.profile(id);
+      if (this.devicePicks.get(c) !== pick) return;
+      // Only a drum voice's notation depends on the device; a melodic voice just records it.
+      if (c.drum) this.changeTranscription(() => setDevice(c, p));
+      else {
+        setDevice(c, p);
+        this.queueSave();
+      }
+    } catch (e) {
+      this.flash(`Could not load the device: ${(e as Error).message}`, true);
+      this.renderChannels();
+    }
+  }
+
+  /** Marks a voice as drums or not; a voice becoming drums takes its device's drum sounds. */
+  private async setDrum(c: ScoreChannel, drum: boolean) {
+    let map = c.drumMap;
+    if (drum) {
+      try {
+        map = drumMapFor(await this.profiles.profile(deviceOf(c)));
+      } catch {
+        /* the device can't be loaded: keep the map the voice has */
+      }
+    }
+    this.changeTranscription(() => {
+      c.drum = drum;
+      c.drumMap = map;
     });
   }
 
