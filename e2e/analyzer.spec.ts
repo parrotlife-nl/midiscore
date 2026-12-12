@@ -317,3 +317,40 @@ test('put the demo session on the shelf, open it from there, and save the dashbo
   await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
   await expect(readout(page, 'key')).not.toHaveText('–');
 });
+
+test('save the session as a project, reload, open it: the markers and the layout come back', async ({ page }) => {
+  await page.goto('/analyzer/');
+  await page.getByRole('complementary', { name: 'Card library' }).getByRole('button', { name: 'Add Markers' }).click();
+  await recordDemo(page);
+  await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([3-9]|\d{2,}):[1-4]$/, { timeout: 20_000 });
+  await page.keyboard.press('m');
+  const note = page.getByLabel(/^Note for Marker 1 · bar \d+/);
+  await note.fill('here');
+  await note.press('Enter');
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('#status')).toContainText('Stopped.');
+
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Export' });
+  const [dl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Session as project (.mtproj)' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^analyzer-\d{4}-\d\d-\d\d-\d{4}\.mtproj$/);
+  const text = readFileSync((await dl.path())!, 'utf8');
+  expect(JSON.parse(text)).toMatchObject({ app: 'miditools', kind: 'analyzer-session', schemaVersion: 1, markers: [{ id: 1, note: 'here' }] });
+
+  await expect(page.locator('html')).toHaveAttribute('data-dashboard-saved', 'yes');
+  await page.reload();
+  // The kept session is offered; the Markers card is removed so the file has to bring the layout back.
+  await page.getByRole('button', { name: 'Open…', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reopen last session' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await card(page, 'markers').getByRole('button', { name: 'Remove Markers' }).click();
+  await expect(card(page, 'markers')).toHaveCount(0);
+
+  await page.locator('input[type=file]').setInputFiles({ name: dl.suggestedFilename(), mimeType: 'application/json', buffer: Buffer.from(text) });
+  await expect(page.locator('#status')).toContainText(`Opened ${dl.suggestedFilename()} with 1 marker.`);
+  await expect(page.getByRole('button', { name: 'Drop marker' })).toHaveText('Marker · 1');
+  await expect(card(page, 'markers').locator('.mk-pin')).toHaveAttribute('aria-label', /^Marker 1 · bar \d+, here$/);
+  await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
+  await expect(readout(page, 'key')).not.toHaveText('–');
+  await expect(readout(page, 'chord')).not.toHaveText('–');
+});

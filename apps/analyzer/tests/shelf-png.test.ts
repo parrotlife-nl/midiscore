@@ -40,6 +40,7 @@ function source(markers: Marker[] = [marker(1, 2), marker(2, 3), marker(3, 4)]):
     options: () => ({ window: '16', clockPort: null, precisionFloorMs: 0.1, harmonyOff: [], nominalBpm: null }),
     dashboard: () => document.createElement('div'),
     say: () => {},
+    project: () => '{}',
   };
 }
 
