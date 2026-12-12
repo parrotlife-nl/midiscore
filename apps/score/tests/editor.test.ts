@@ -82,6 +82,24 @@ describe('editing (§5.5)', () => {
     expect([k4.measures[1].key, k4.measures[2].key]).toEqual([undefined, undefined]);
     expect(bars(k4)).toEqual(['C#4:4', 'C#4:4', 'C#4:4']);
   });
+  test('key changes count as edits, survive re-transcription and keep a tied note under one name', () => {
+    const notes = Array.from({ length: 12 }, (_, i) => ({ ch: 0, p: 61, on: i * 480, len: 470 }));
+    // The last note of bar 1 is tied into bar 2.
+    notes[3] = { ch: 0, p: 61, on: 1440, len: 950 };
+    notes.splice(4, 1);
+    const s = run(file(F.smf(notes)), { key: { fifths: 2, mode: 'major' } }).score;
+    expect(bar(s, 0, 0)).toMatch(/C#4~:4$/);
+    const Db = { fifths: -5, mode: 'major' } as const;
+    const k = C.setKey(s, Db, 1);
+    expect(k.measures[1].edited).toBe(true);
+    const b2 = bar(k, 0, 1).split(' ');
+    expect(b2[0]).toBe('C#4:4');
+    expect(b2[1]).toBe('Db4:4');
+    // A full re-transcription that overwrites edited bars still keeps the user's key change and spells under it.
+    const merged = C.mergeRetranscribed(k, s, 0, 2, true);
+    expect(merged.measures[1].key).toEqual(Db);
+    expect(bar(merged, 0, 2).split(' ')[0]).toBe('Db4:4');
+  });
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
     expect(s.harmony[0].symbol.kind).toBe('maj7');

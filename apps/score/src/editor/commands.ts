@@ -330,16 +330,26 @@ export function setClef(score: ScoreModel, partId: string, si: number, clef: Cle
   return s;
 }
 
-/** Key signature override: respells every note that the user did not respell by hand. */
 const sameKey = (a: KeySig, b: KeySig) => a.fifths === b.fifths && a.mode === b.mode;
 
 /**
  * Set the key from bar `from` up to the next bar with its own key. Bar 1 always carries a key; elsewhere, choosing
  * the key already in force removes the change, and a later change to the same key is dropped as redundant.
- * Notes in the range are respelled for the key, except spellings the user locked.
+ * A change from bar 2 on marks its bar edited, so re-transcribing warns before it is lost and a range
+ * re-transcription keeps it.
  */
 export function setKey(score: ScoreModel, key: KeySig, from = 0): ScoreModel {
   const s = clone(score);
+  applyKey(s, key, from);
+  if (from > 0) markEdited(s, from);
+  return s;
+}
+
+/**
+ * Write the key into `s` and respell the notes up to the next change, except spellings the user locked. A note tied
+ * across the start of the range keeps the spelling it is tied from: one sound, one name.
+ */
+function applyKey(s: ScoreModel, key: KeySig, from: number) {
   if (from > 0 && sameKey(keyAt(s, from - 1), key)) delete s.measures[from].key;
   else s.measures[from].key = key;
   let to = from + 1;
@@ -353,8 +363,14 @@ export function setKey(score: ScoreModel, key: KeySig, from = 0): ScoreModel {
     if (p.drum) continue;
     for (let si = 0; si < p.staves.length; si++) eventsOf(s, pi, si).forEach(({ mi, e }, i, list) => {
       if (e.kind !== 'note' || mi < from || mi >= to) return;
+      const prev = list[i - 1];
       for (const n of e.notes) {
         if (n.spellingLocked) continue;
+        const tiedFrom = prev && prev.mi < from && prev.e.kind === 'note' ? prev.e.notes.find((x) => x.tieToNext && x.pitch === n.pitch) : undefined;
+        if (tiedFrom) {
+          n.spelling = { ...tiedFrom.spelling };
+          continue;
+        }
         const nx = list.slice(i + 1).find((x) => x.e.kind === 'note')?.e as NoteEvent | undefined;
         const step = nx ? nx.notes[0].pitch - n.pitch : 0;
         const dir = Math.abs(step) <= 2 ? Math.sign(step) : 0;
@@ -362,7 +378,6 @@ export function setKey(score: ScoreModel, key: KeySig, from = 0): ScoreModel {
       }
     });
   }
-  return s;
 }
 
 /** Add, change (text) or delete (null/empty) the chord symbol at a position. */
@@ -447,6 +462,10 @@ export function mergeRetranscribed(old: ScoreModel, fresh: ScoreModel, from: num
     s.harmony = s.harmony.filter((h) => h.measure !== mi).concat(old.harmony.filter((h) => h.measure === mi));
   }
   s.harmony.sort((a, b) => a.measure - b.measure || fracToTicks(a.at) - fracToTicks(b.at));
+  // Transcription sets only the opening key; the user's key changes carry over and respell the fresh bars after them.
+  old.measures.forEach((m, mi) => {
+    if (mi > 0 && m.key) applyKey(s, m.key, mi);
+  });
   s.meta = { ...old.meta, swing: s.meta.swing };
   return s;
 }
