@@ -5,13 +5,11 @@
  * adds the ports to its MidiHub, which lists them after the hardware ports.
  */
 import {
+  createClockSource,
   createFollower,
   createLoopback,
   DIN_BYTE_MS,
-  SimulatedClockSource,
-  type Follower,
   type MidiInputPort,
-  type MidiMessageListener,
   type MidiOutputPort,
   type MidiPortInfo,
   type TimerClock,
@@ -47,73 +45,14 @@ export const SIMULATED_PORT_NAMES = {
   coarse: 'Simulated coarse loopback (1 ms)',
 } as const;
 
-/**
- * A master that is simply running: Start 50 ms after the first listener arrives, quiet once the last one leaves.
- * Local because core's clock source only starts on start(), which a runner (written for hardware) never calls.
- */
-export class RunningClockSource extends SimulatedClockSource {
-  protected active() {
-    this.start(this.clock.now() + 50);
-  }
-}
-
-/**
- * Core's follower plays a fixed grid; the rig's follower changes grid between runs (16ths or beats). These stable
- * ports stand in front of a core follower that setPulsesPerNote() replaces. Sends pass their timestamp straight
- * through, so the device still receives every message at its scheduled time.
- */
-function switchableFollower(make: (pulsesPerNote: number) => Follower, id: string, name: string) {
-  let pulsesPerNote = 6;
-  let device = make(pulsesPerNote);
-  const listeners = new Set<MidiMessageListener>();
-  const relay: MidiMessageListener = (m) => {
-    for (const fn of [...listeners]) fn(m);
-  };
-  let unhook: (() => void) | null = null;
-  const info = { kind: 'simulated', manufacturer: 'Miditools', state: 'connected', name } as const;
-  const input: MidiInputPort = {
-    ...info,
-    id: `${id}-in`,
-    direction: 'input',
-    addListener(fn) {
-      listeners.add(fn);
-      unhook ??= device.input.addListener(relay);
-      return () => {
-        if (listeners.delete(fn) && !listeners.size) {
-          unhook?.();
-          unhook = null;
-        }
-      };
-    },
-  };
-  const output: MidiOutputPort = {
-    ...info,
-    id: `${id}-out`,
-    direction: 'output',
-    send: (data, timestamp) => device.output.send(data, timestamp),
-    clear: () => device.output.clear(),
-  };
-  return {
-    input,
-    output,
-    setPulsesPerNote(p: number) {
-      if (p === pulsesPerNote) return;
-      pulsesPerNote = p;
-      device.output.clear();
-      const listening = !!unhook;
-      unhook?.();
-      device = make(p);
-      unhook = listening ? device.input.addListener(relay) : null;
-    },
-  };
-}
-
 export function createSimulatedRig(clock: TimerClock, options: SimulatedRigOptions = {}): SimulatedRig {
   const bpm = options.bpm ?? 120;
   const seed = options.seed ?? 1;
-  // A decent master: 30 ppm slow, 0.15 ms phase jitter.
-  const master = new RunningClockSource({
+  // A decent master: 30 ppm slow, 0.15 ms phase jitter; simply running, as a device whose clock is on (runners,
+  // written for hardware, never start it).
+  const master = createClockSource({
     clock,
+    autoStartMs: 50,
     id: 'sim-clock',
     name: SIMULATED_PORT_NAMES.clock,
     bpm,
@@ -133,21 +72,16 @@ export function createSimulatedRig(clock: TimerClock, options: SimulatedRigOptio
   });
   // A drum machine slaved to clock: 6 ms late, tight, its first note no earlier than 8 ms after Start, two beats to
   // settle after a tempo change.
-  const follower = switchableFollower(
-    (pulsesPerNote) =>
-      createFollower({
-        clock,
-        id: 'sim-follower-device',
-        name: SIMULATED_PORT_NAMES.follower,
-        offset: { kind: 'normal', mean: 6, sd: 0.3 },
-        pulsesPerNote,
-        startResponseMs: 8,
-        tempoLagBeats: 2,
-        seed: seed + 2,
-      }),
-    'sim-follower',
-    SIMULATED_PORT_NAMES.follower,
-  );
+  const follower = createFollower({
+    clock,
+    id: 'sim-follower',
+    name: SIMULATED_PORT_NAMES.follower,
+    offset: { kind: 'normal', mean: 6, sd: 0.3 },
+    pulsesPerNote: 6,
+    startResponseMs: 8,
+    tempoLagBeats: 2,
+    seed: seed + 2,
+  });
   // Two devices: 1 ms and 2.5 ms late on a shared clock; free-running, B is 50 ppm slow (3 ms per minute at any tempo).
   const drift = createDriftPair({
     clock,

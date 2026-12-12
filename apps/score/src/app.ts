@@ -50,7 +50,7 @@ import {
 } from '@miditools/notation';
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
-import { deviceOf, drumMapFor, setDevice, type ScoreChannel } from './devices';
+import { deviceOf, drumMapFor, setDevice } from './devices';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -124,7 +124,7 @@ export class App {
   engraverError = '';
 
   raw: RawRecording | null = null;
-  channels: ScoreChannel[] = [];
+  channels: ChannelSettings[] = [];
   settings: TranscriptionSettings = defaultSettings();
   history: C.History | null = null;
   info: TranscriptionInfo | null = null;
@@ -1335,11 +1335,11 @@ export class App {
     });
   }
 
-  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
   /** The latest device pick per voice, so a profile that loads late can't overwrite a newer pick. */
-  private devicePicks = new WeakMap<ScoreChannel, number>();
+  private devicePicks = new WeakMap<ChannelSettings, number>();
 
-  private async pickDevice(c: ScoreChannel, id: string) {
+  /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
+  private async pickDevice(c: ChannelSettings, id: string) {
     const pick = (this.devicePicks.get(c) ?? 0) + 1;
     this.devicePicks.set(c, pick);
     try {
@@ -1358,7 +1358,7 @@ export class App {
   }
 
   /** Marks a voice as drums or not; a voice becoming drums takes its device's drum sounds. */
-  private async setDrum(c: ScoreChannel, drum: boolean) {
+  private async setDrum(c: ChannelSettings, drum: boolean) {
     let map = c.drumMap;
     if (drum) {
       try {
