@@ -1,7 +1,17 @@
 /** Names in the fixture convention: ASCII tonic and chord spellings, Roman numerals relative to the key's own scale. */
 import { spell, TEMPLATES, vocabulary, type KeySig, type Spelling } from '@miditools/core';
-import { MODE_STEPS } from './mode';
 import type { KeyGuess, ModeName } from './types';
+
+const MODE_IDS: ModeName[] = ['major', 'minor', 'aeolian', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian', 'harmonic_minor'];
+
+/** Scale steps per mode, from the shared vocabulary (Core spec §4.5, §5.4), for numerals and key signatures. */
+export const MODE_STEPS = Object.fromEntries(
+  MODE_IDS.map((id) => {
+    const mode = vocabulary().modes[id];
+    if (!mode) throw new Error(`The vocabulary has no mode "${id}"`);
+    return [id, mode.intervals];
+  }),
+) as Record<ModeName, number[]>;
 
 /** Major-key fifths for a tonic pitch class (F# over Gb, Db over C#), as core spells keys. */
 const MAJOR_FIFTHS_BY_PC = [0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5];

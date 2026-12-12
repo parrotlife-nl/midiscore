@@ -127,7 +127,7 @@ const CHECKS: Record<string, (want: unknown, c: Ctx) => string[]> = {
     Object.entries(w as Record<string, string>).flatMap(([key, grid]) => {
       const spec = (c.exp.voices as Record<string, { channel: number; port?: number }>)[key];
       const row = voiceRow(c.snap, key, spec);
-      return row?.swingGrid === grid ? [] : [`${key}: swing grid ${row?.swingGrid}`];
+      return sameGrid(grid, row) ? [] : [`${key}: swing grid ${row?.swingGrid}`];
     }),
   offkey: (w, c) => {
     const o = w as { notes: Record<string, number>; share_pct: number };
@@ -192,6 +192,15 @@ const CHECKS: Record<string, (want: unknown, c: Ctx) => string[]> = {
   drum_loop_bars: (w, c) => (c.snap.repeats.drumLoopBars === w ? [] : [`drum loop ${c.snap.repeats.drumLoopBars}`]),
 };
 
+/**
+ * The fixtures write `16th` for every straight voice; core names a straight voice by what it plays, so off-beat 8ths
+ * alone read `8th`. Straight 8th and 16th pairs have the same grid points, so for a straight voice only the label differs.
+ */
+function sameGrid(want: unknown, row: { swingGrid: string | null; swingPct: number | null } | undefined): boolean {
+  if (row?.swingGrid === want) return true;
+  return want === '16th' && row?.swingGrid === '8th' && row.swingPct === 50;
+}
+
 const sortKeys = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).sort());
 const sdOf = (a: number[]) => {
   const m = a.reduce((x, y) => x + y, 0) / a.length;
@@ -234,7 +243,7 @@ function sectionChecks(sections: Record<string, unknown>[], c: Ctx): string[] {
       const vspec = (c.exp.voices as Record<string, { channel: number; port?: number }>)[key];
       const row = voiceRow(snap, key, vspec);
       if (spec.swing_pct !== undefined && !near(spec.swing_pct, row?.swingPct)) out.push(`${tag} ${key}: swing ${row?.swingPct?.toFixed(2)}`);
-      if (spec.swing_grid !== undefined && row?.swingGrid !== spec.swing_grid) out.push(`${tag} ${key}: grid ${row?.swingGrid}`);
+      if (spec.swing_grid !== undefined && !sameGrid(spec.swing_grid, row)) out.push(`${tag} ${key}: grid ${row?.swingGrid}`);
     }
     if (s.applied_ms) {
       // Spread per instrument against the SD of the offsets the renderer applied in this section (last 4 bars).
