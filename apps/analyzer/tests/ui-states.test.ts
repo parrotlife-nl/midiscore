@@ -127,3 +127,24 @@ describe('a damaged MIDI file', () => {
     expect(() => fileToInputs(new Uint8Array([1, 2, 3, 4]), { clock: false })).toThrow(/not a MIDI file/);
   });
 });
+
+describe('repeats card: drum loop', () => {
+  const snap = (loop: number, drums: number | null) => {
+    const s = emptySnapshot();
+    s.repeats.loopBars = loop;
+    s.repeats.drumLoopBars = drums;
+    return s;
+  };
+  const labels = (el: HTMLElement) => [...el.querySelectorAll('.stat .dim')].map((x) => x.textContent);
+
+  test('shows the drums\' own loop when it differs from the whole loop', () => {
+    const el = render('repeats', snap(4, 1));
+    expect(labels(el)).toContain('drum loop');
+    expect(el.textContent).toContain('1 bar');
+  });
+
+  test('no second number when the drums loop with everything, or there are no drums', () => {
+    expect(labels(render('repeats', snap(4, 4)))).not.toContain('drum loop');
+    expect(labels(render('repeats', snap(4, null)))).not.toContain('drum loop');
+  });
+});
