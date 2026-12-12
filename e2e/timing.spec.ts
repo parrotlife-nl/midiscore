@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import JSZip from 'jszip';
 
 test('the start page links to Timing', async ({ page }) => {
   await page.goto('/');
@@ -48,6 +49,16 @@ test('self-test and clock stability on simulated ports', async ({ page }) => {
   await expect(card.locator('table.data').first()).toBeVisible();
   await expect(card.locator('.details')).toContainText('Tempo per 10 s window');
   await expect(card.locator('.details')).toContainText(/Start, Stop and Continue|No Start, Stop or Continue/);
+
+  // Every run of the setup in one .zip (GitHub refuses .mtrun attachments): the self-test and the clock run.
+  await page.locator('#export-menu summary').click();
+  const [zipped] = await Promise.all([page.waitForEvent('download'), page.locator('#export-zip').click()]);
+  expect(zipped.suggestedFilename()).toMatch(/^Timing My setup 2 runs\.zip$/);
+  const zip = await JSZip.loadAsync(readFileSync(await zipped.path()));
+  const names = Object.keys(zip.files).sort();
+  expect(names).toHaveLength(2);
+  expect(names.every((n) => n.endsWith('.mtrun'))).toBe(true);
+  expect(JSON.parse(await zip.file(names[0]!)!.async('string'))).toMatchObject({ app: 'miditools', kind: 'timing-run' });
 
   // The setup's description is the user's own words and is kept.
   await page.locator('#setup-description').fill('Scarlett 18i8, 1 m DIN cables, no hub');

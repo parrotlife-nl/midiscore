@@ -45,6 +45,7 @@ import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
 import { workerAnalyser } from './analysis/analyser';
 import { importedSetup, runChange, timingEdits } from './setup';
+import { uniqueNames, zipFiles } from './zip';
 
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
 type View = 'test' | 'runs' | 'compare';
@@ -459,6 +460,7 @@ export class App {
             h('ul', {}, ...columns.map((c) => h('li', {}, c))),
           ),
         item('export-print', cmp ? 'Printable comparison' : 'Printable report', () => window.print(), !has),
+        item('export-zip', 'All runs of this setup (.zip)', () => void this.exportZip(), this.runIndex.length === 0),
         h('div', { class: 'menu-sep', role: 'separator' }),
         h('label', { for: 'import-file', class: 'menu-item', role: 'menuitem', tabindex: 0, onkeydown: ((e: KeyboardEvent) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -496,6 +498,21 @@ export class App {
     const doc = runs.length > 1 ? comparisonFile(runs) : runFile(runs[0]!);
     download(JSON.stringify(doc), `${this.fileBase(runs)}${MTRUN_EXT}`, 'application/json');
     this.message = `Exported ${runs.length > 1 ? 'the comparison' : 'the run'}`;
+    this.renderStatus();
+  }
+
+  /** Every run of the current setup as .mtrun files in one ZIP: GitHub and some mail take a .zip, not an .mtrun. */
+  private async exportZip(): Promise<void> {
+    const runs: Run[] = [];
+    for (const s of this.runIndex) {
+      const run = await this.getRun(s.id);
+      if (run) runs.push(run);
+    }
+    if (runs.length === 0) return;
+    const names = uniqueNames(runs.map((r) => `${this.fileBase([r])}${MTRUN_EXT}`));
+    const zip = await zipFiles(runs.map((r, i) => ({ name: names[i]!, text: JSON.stringify(runFile(r)) })));
+    download(zip, safeName(`Timing ${this.setup.name} ${runs.length} runs`) + '.zip', 'application/zip');
+    this.message = `Exported ${runs.length} run${runs.length === 1 ? '' : 's'} as a .zip`;
     this.renderStatus();
   }
 
