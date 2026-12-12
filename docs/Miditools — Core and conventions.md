@@ -196,7 +196,7 @@ One data file in `profiles/vocabulary/`: scale and mode names with intervals (Mu
 ## 7. Design
 
 - **`DESIGN.md` is the only source** for tokens and rules. Score uses the light paper variant; all other tools the dark studio variant.
-- System UI and monospace fonts, no web fonts. One data colour (blue) and one accent (amber) for recording, writing to a device and anything needing attention; never colour alone.
+- System UI and monospace fonts, no web fonts. One data colour (`--data`, blue) and one accent (`--accent`, red) for recording, writing to a device and anything needing attention; never colour alone. Token values live in DESIGN.md only.
 - **Shared keys:** Space play/stop, R record, M marker, L loop, Ctrl/Cmd+Z undo, arrows move the selection or change the selected value (pitch, step). A tool may add keys, never reassign these.
 - Musician language; every statistic has a one-line explanation.
 - **Shared designed states:** no MIDI device, permission denied (MIDI or SysEx), Web MIDI not available (Safari, iOS), device unplugged, clock lost, nothing coming in, storage nearly full. Tools that work without Web MIDI (Toolbox, browsing in Profiles) stay usable in Safari and say which features need another browser.
