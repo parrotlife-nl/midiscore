@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** The Tempo card's "tempo set on the device" field: it sets EngineOptions.nominalBpm, the only reference for tempo accuracy. */
 import { describe, expect, test, vi } from 'vitest';
+import { PULSES_PER_QUARTER, tempoAccuracy } from '@miditools/core';
 import { emptySnapshot, type Snapshot } from '../src/engine';
 import type { CardEnv } from '../src/ui/cards/card';
 import { ACCURACY_EXPLAINED, ACCURACY_NEEDS_TEMPO, deviceBpm, tempoCard, USE_A_POINT } from '../src/ui/cards/tempo';
@@ -172,5 +173,12 @@ describe('tempo set on the device', () => {
     body.update(clockSnap(null), { spark: 'tempo' }, env);
     expect(body.el.querySelector<HTMLInputElement>('input.device-bpm')!.value).toBe('121.5');
     vi.unstubAllGlobals();
+  });
+
+  test('the explanation gives the sign core counts: a clock slower than the field reads +', () => {
+    // 24 pulses a beat at 120 BPM, judged against 126 set in the field: the pulses come 5 % too far apart.
+    const times = Array.from({ length: 24 * 16 }, (_, i) => (i * 60000) / (120 * PULSES_PER_QUARTER));
+    expect(tempoAccuracy(times, 126).ppm).toBeCloseTo(50000, -2);
+    expect(ACCURACY_EXPLAINED).toContain('slow (+)');
   });
 });
