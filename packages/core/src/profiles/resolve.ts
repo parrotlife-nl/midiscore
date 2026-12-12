@@ -4,6 +4,7 @@
  */
 import { parseMidiGuideControls, parseMidiGuideTriggers } from './csv';
 import { ProfileError, schemaProblems, validateFile } from './schema';
+import { storageRecipeProblems } from './storage';
 import type { Attribution, DeviceExtension, DeviceProfile, ProfileIndex, MidiGuideControl, MidiGuidePin, MidiGuideTrigger, ResolvedVoice } from './types';
 
 export const PROFILE_SCHEMA_VERSION = 1;
@@ -19,13 +20,17 @@ export function validateExtension(value: unknown, what = 'Device extension'): De
   for (const [id, v] of Object.entries(ext.voices ?? {})) {
     if (v.trigger !== undefined && v.note !== undefined) problems.push(`voice ${id}: give trigger or note, not both`);
   }
+  problems.push(...storageRecipeProblems(ext.storage));
   if (problems.length) throw new ProfileError(`${what} is refused`, problems);
   return ext;
 }
 
 /** Checks a resolved profile (a published file, General MIDI, or one resolved in the browser). */
 export function validateProfile(value: unknown, what = 'Device profile'): DeviceProfile {
-  return validateFile<DeviceProfile>(value, 'device-profile.schema.json', ['device-profile'], what);
+  const profile = validateFile<DeviceProfile>(value, 'device-profile.schema.json', ['device-profile'], what);
+  const problems = storageRecipeProblems(profile.storage);
+  if (problems.length) throw new ProfileError(`${what} is refused`, problems);
+  return profile;
 }
 
 const BY_SA = { licence: 'CC BY-SA 4.0', licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/' };

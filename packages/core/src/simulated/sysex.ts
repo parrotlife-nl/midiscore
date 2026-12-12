@@ -1,8 +1,11 @@
 /**
- * A simulated SysEx device (Librarian, Profiles): answers requests from a table, typically loaded from fixtures.
- * Without a table it answers the Universal Identity Request, the common first exchange with a device.
+ * A simulated SysEx device (Librarian, Profiles): answers requests from a table, typically loaded from fixtures, and
+ * dump requests for the items it stores, as a storage recipe describes them. Without a table it answers the
+ * Universal Identity Request, the common first exchange with a device.
  */
 import { parseBytes } from '../midi/bytes';
+import { buildStorageDump, fillStorageRequest } from '../profiles/storage';
+import type { SysexStorageRecipe } from '../profiles/types';
 import { simulatedId, SimulatedInput, SimulatedOutput, type SimulatedPortOptions } from './port';
 import { sampler, seededRandom, type Distribution } from './random';
 
@@ -18,6 +21,13 @@ export interface SysexRule {
   reply: Bytes | Bytes[] | ((request: Uint8Array) => Bytes[]);
 }
 
+/** Items a simulated device holds for one storage recipe; it answers their dump requests with packed, checksummed dumps. */
+export interface SimulatedStorage {
+  recipe: SysexStorageRecipe;
+  /** Unpacked item data per 0-based slot (and bank). */
+  items: { slot: number; bank?: number; data: ArrayLike<number> }[];
+}
+
 export interface SysexDeviceOptions extends SimulatedPortOptions {
   /** Checked in order; the first match answers. Default: an Identity Reply for `identity`. */
   rules?: SysexRule[];
@@ -25,6 +35,10 @@ export interface SysexDeviceOptions extends SimulatedPortOptions {
   identity?: { manufacturer: number[]; family: number; model: number; version: number[] };
   /** SysEx device id this device answers to (0x7F, "all", always matches). Default 0x10. */
   deviceId?: number;
+  /** MIDI channel 1–16, for storage recipes with {channel}. Default 1. */
+  channel?: number;
+  /** Stored items, answered after `rules`. */
+  storage?: SimulatedStorage[];
   /** From receiving a request to the reply leaving, ms. Default 5. */
   replyDelay?: Distribution;
   /** Pause between the messages of a multi-message reply, ms. Default 0. */
@@ -79,6 +93,14 @@ export function createSysexDevice(options: SysexDeviceOptions = {}): SysexDevice
     },
   ];
   const compiled = rules.map((r) => ({ test: matcher(r.match), reply: r.reply }));
+  const channel = options.channel ?? 1;
+  for (const { recipe, items } of options.storage ?? []) {
+    for (const item of items) {
+      const params = { slot: item.slot, bank: item.bank, deviceId, channel };
+      const request = fillStorageRequest(recipe, params);
+      compiled.push({ test: matcher(request), reply: buildStorageDump(recipe, params, item.data) });
+    }
+  }
   const drawDelay = sampler(options.replyDelay ?? 5, seededRandom(options.seed ?? 1));
   const gap = options.gapMs ?? 0;
   const input = new SimulatedInput({ ...options, id: `${base}-in`, name });

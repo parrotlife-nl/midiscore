@@ -26,6 +26,11 @@ from one input never step back while it settles.
 
 Use several inputs and outputs at once; a voice is a port plus a channel. Recognise devices by `port.name`.
 
+**SysEx request and answer** (`exchangeSysex(ports, request, { accept, count, timeoutMs, paceMs, clock })`): sends
+`request` on `ports.output` and resolves with the `count` SysEx messages on `ports.input` that `accept(data, index)`
+takes (default 1, timeout 2000 ms from sending or the last part). Too slow: `SysexTimeoutError` with `received`.
+`paceMs` is the least time between two requests on the same output, kept across calls. Storage recipes read through it.
+
 ### Scheduler (`src/scheduler/`)
 
 One scheduler for all tools. Events within the look-ahead (200 ms) go to the port with their timestamp; a worker
@@ -64,8 +69,9 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 - `createLoopback({ delay, loss, byteMs, queueLimitBytes })`: `{ output, input, sent, lost, overflowed }`; what is
   sent comes back, respecting send timestamps. `byteMs: DIN_BYTE_MS` (0.32) makes it a DIN cable: messages queue on
   the wire, and with `queueLimitBytes` a message sent while more bytes wait is lost (`overflowed`, apart from `lost`).
-- `createSysexDevice({ rules, replyDelay })`: answers requests from a table (hex text, `??` wildcards); Identity
-  Reply by default.
+- `createSysexDevice({ rules, replyDelay, gapMs, deviceId, channel, storage })`: answers requests from a table (hex
+  text, `??` wildcards); Identity Reply by default. `storage: [{ recipe, items: [{ slot, bank?, data }] }]` makes it
+  answer a storage recipe's dump requests with packed, checksummed dumps (`buildStorageDump`) of the unpacked `data`.
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
   inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
@@ -185,6 +191,35 @@ for MIDI Guide rows; absent when no fact states one.
 
 **Identity** (`matchIdentity`, `findByIdentity`): matches an Identity Reply against `identity.identity_reply`. The
 index carries no patterns, so `findByIdentity` takes loaded profiles.
+
+**Storage recipes** (`src/profiles/storage.ts`): how a device gives up and takes back one item type, in the
+profile's `storage.routes[]`: `sysex_storage_recipes` (sysex and receive_only routes) and `file_storage_recipes`
+(files routes), each keyed by item type. Profiles' SysEx sandbox and the Librarian use these functions and write no
+recipe logic of their own; "storage recipe" always, never just "recipe" (Toolbox has `.mtrecipe`).
+
+```ts
+const recipe = profile.storage.routes[0].sysex_storage_recipes.program;
+fillStorageRequest(recipe, { slot: 300, channel: 1 });      // F0 42 30 00 01 51 1C 2C 02 F7
+const item = await readStorageItem({ input, output }, recipe, 300, { channel: 1 }); // paced; SysexTimeoutError
+item.messages; item.data; item.name; item.problems;          // unpacked data; wrong lengths and checksums listed
+matchStorageResponse(recipe, msg, { slot: 300, channel: 1 }); checkStorageLength(recipe, msgs);
+verifyStorageChecksum(recipe, msg); storageChecksum('roland', bytes);
+pack7bit(data, '7bit-msb-first'); unpack7bit(packed);         // also '7bit-msb-first-reversed', 'none'
+decodeStorageItem(recipe, msgs); decodeStorageName(recipe, data);
+buildStorageDump(recipe, params, data);                      // what the device sends (tests, the simulated device)
+fillStorageWrite(recipe, params, data);                      // the store message; writing itself is the tools' (Librarian §11)
+storageFilePath(fileRecipe, { slot, bank, name }); matchStorageFile(fileRecipe, 'ROLAND/BACKUP/PTN_1_05.PRM');
+```
+
+SysEx templates are hex bytes and placeholders: `{device}`, `{channel}` (0-based nibble, from `channel` 1–16),
+`{bank}`, `{slot}` (0-based), `{message}` (responses: index within the item); each takes `+offset` (decimal or
+`0x` hex) and `:width` in 7-bit bytes, most significant first or `:lsb` (`{slot:2:lsb}`). `{data}` is the packed
+item data (exactly once in a response, where it is the run of any length; at most once in a write), `{checksum}` one
+byte over `checksum.from` up to itself (`roland`, `sum7`, `xor7`); `xx` any byte in responses. A placeholder
+without a value matches any byte; a value that doesn't fit throws `StorageRecipeError`. File patterns are text with
+`{slot}`, `{bank}` (`+offset`, `:width` zero-padded digits), `{name}` and `*`, matched without regard to case.
+`validateExtension` and `validateProfile` also run `storageRecipeProblems` (route type, items, templates,
+checksum placement, per-message lengths). The byte pattern code of `identity_reply` is shared: `matchBytePattern`.
 
 **Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
 extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
