@@ -195,7 +195,7 @@ describe('editing (§5.5)', () => {
       { id: 'tn', kind: 'note' as const, at: { n: 1, d: 4 }, dur: { base: 4, dots: 0 }, marks: [], notes: [{ id: 'tnn', pitch: 48, vel: 80, spelling: { step: 'C', alter: 0, octave: 3 } }] },
       { id: 'tr', kind: 'rest' as const, at: { n: 1, d: 2 }, dur: { base: 2, dots: 0 }, marks: [] },
     ] };
-    expect(C.moveToVoice(t, t.parts[0].staves[0].measures[0].voices[0].events[0].id)).toMatch(/lower voice already has a note/);
+    expect(C.moveToVoice(t, t.parts[0].staves[0].measures[0].voices[0].events[0].id)).toMatch(/lower voice has a tuplet there/);
   });
 
   test('chord symbols: add, change, delete, reject', () => {
