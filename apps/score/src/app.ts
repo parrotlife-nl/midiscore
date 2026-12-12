@@ -612,8 +612,9 @@ export class App {
   /** Opens a MusicXML score: it becomes the score model directly, with no recording behind it. */
   async openMusicXml(buf: Uint8Array, fileName: string) {
     let score: ScoreModel;
+    let report: string[];
     try {
-      score = await readMusicXml(buf);
+      ({ score, report } = await readMusicXml(buf));
     } catch (err) {
       return this.flash(`Could not open ${fileName}: ${(err as Error).message}`, true);
     }
@@ -637,7 +638,9 @@ export class App {
     this.side = 'inspect';
     this.renderAll();
     this.queueSave();
-    this.flash(`Opened ${fileName}: ${score.parts.length} part${score.parts.length === 1 ? '' : 's'}, ${score.measures.length} bars.`);
+    const opened = `Opened ${fileName}: ${score.parts.length} part${score.parts.length === 1 ? '' : 's'}, ${score.measures.length} bars.`;
+    // Like a MIDI file's skipped parts: what the score cannot show or edit is said, not dropped silently.
+    this.flash(report.length ? `${opened} ${report.join(' ')}` : opened, report.length > 0);
   }
 
   async downloadProject() {
