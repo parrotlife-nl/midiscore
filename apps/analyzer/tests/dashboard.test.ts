@@ -533,6 +533,8 @@ const envFor = (data: boolean, snap: Snapshot): CardEnv => ({
   markers: data ? [{ id: 1, bar: 3, beat: 1, t: 0, note: 'chorus', snapshot: snap }] : [],
   viewing: null,
   openMarker: () => {},
+  nominalBpm: null,
+  setNominalBpm: () => {},
 });
 
 /** 8 bars in C major with bass, chords, kick and hats: enough for every card to show its answer. */
