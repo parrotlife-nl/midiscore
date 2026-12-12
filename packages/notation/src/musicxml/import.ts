@@ -1,6 +1,7 @@
 /**
- * MusicXML reader for the subset Score writes. Phase 3 grows this into the full importer with extras and an
- * import report (proposal §5.8); in phase 2 it backs the round-trip tests (§7.1). Uses the browser DOMParser.
+ * MusicXML reader (proposal §5.8). It reads what Score writes, keeps elements Score does not edit but can write back
+ * in place (lyrics, barlines other than the final one) as extras, and reports everything it leaves out, so a file
+ * from another editor opens with a plain account of what was lost. Uses the browser DOMParser.
  */
 import { frac, modeFromMusicXml, spellingPitch, ticksToFrac } from '@miditools/core';
 import {
@@ -30,7 +31,32 @@ function clefFrom(el: Element): ClefName {
   return oct > 0 ? 'treble8va' : oct < 0 ? 'treble8vb' : 'treble';
 }
 
+/** What an import kept as is and left out, one plain line per element kind. */
+export interface MusicXmlImport {
+  score: ScoreModel;
+  report: string[];
+}
+
+// Read into the model, or recomputed by Score from it (stems, accidentals, durations, voices), so never reported.
+const NOTE_READ = new Set(['chord', 'grace', 'pitch', 'unpitched', 'rest', 'duration', 'voice', 'type', 'dot', 'time-modification', 'notations', 'tie', 'notehead', 'staff', 'beam', 'instrument', 'stem', 'accidental']);
+const NOTATIONS_READ = new Set(['articulations', 'technical', 'slur', 'tuplet', 'tied']);
+const MEASURE_READ = new Set(['attributes', 'direction', 'harmony', 'backup', 'forward', 'note', 'barline']);
+const ATTRIBUTES_READ = new Set(['divisions', 'key', 'time', 'staves', 'clef']);
+
+/** The score only; Score's file open uses `importMusicXmlReport` to show what was left out. */
 export function importMusicXml(xml: string): ScoreModel {
+  return importMusicXmlReport(xml).score;
+}
+
+export function importMusicXmlReport(xml: string): MusicXmlImport {
+  const left = new Map<string, number>();
+  const kept = new Map<string, number>();
+  const leave = (name: string) => left.set(name, (left.get(name) ?? 0) + 1);
+  const keep = (name: string) => kept.set(name, (kept.get(name) ?? 0) + 1);
+  const extra = (el: Element) => {
+    keep(el.localName);
+    return { format: 'musicxml' as const, element: el.localName, xml: new XMLSerializer().serializeToString(el).replace(/ xmlns="[^"]*"/g, '') };
+  };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const root = doc.documentElement;
   if (root.localName !== 'score-partwise') throw new Error('Only partwise MusicXML is supported');
@@ -75,8 +101,16 @@ export function importMusicXml(xml: string): ScoreModel {
       let pos = 0;
       let last: Event | null = null;
       for (const el of Array.from(xm.children)) {
+        if (!MEASURE_READ.has(el.localName)) leave(el.localName);
         switch (el.localName) {
+          case 'barline': {
+            // The final light-heavy bar is the score's own end barline; any other barline is kept as written.
+            const isEnd = mi === kids(xp, 'measure').length - 1 && el.getAttribute('location') === 'right' && txt(el, 'bar-style') === 'light-heavy' && el.children.length === 1;
+            if (!isEnd) (smAt(0, mi).extras ??= []).push(extra(el));
+            break;
+          }
           case 'attributes': {
+            for (const a of Array.from(el.children)) if (!ATTRIBUTES_READ.has(a.localName)) leave(a.localName);
             const d = txt(el, 'divisions');
             if (d) divisions = Number(d);
             const key = kid(el, 'key');
@@ -105,6 +139,12 @@ export function importMusicXml(xml: string): ScoreModel {
             if (snd?.getAttribute('tempo') && pi === 0) measures[mi].tempo = Number(snd.getAttribute('tempo'));
             const words = txt(dt, 'words');
             if (words && /^Swing (\d+)%$/.test(words)) swing = Number(/(\d+)/.exec(words)![1]) / 100;
+            else if (words) leave('words');
+            for (const t of kids(el, 'direction-type')) for (const c of Array.from(t.children)) {
+              // A metronome mark shows the tempo its <sound> sets; without one the tempo would be lost.
+              const read = ['words', 'dynamics', 'wedge'].includes(c.localName) || (c.localName === 'metronome' && !!snd?.getAttribute('tempo'));
+              if (!read) leave(c.localName);
+            }
             const sm = smAt(staffOf(el), mi);
             const dyn = kid(dt, 'dynamics');
             if (dyn?.children[0]) (sm.dynamics ??= []).push({ at, mark: dyn.children[0].localName });
@@ -144,6 +184,9 @@ export function importMusicXml(xml: string): ScoreModel {
             pos += Number(txt(el, 'duration')) * (480 / divisions);
             break;
           case 'note': {
+            for (const c of Array.from(el.children)) if (!NOTE_READ.has(c.localName) && c.localName !== 'lyric') leave(c.localName);
+            const notations = kid(el, 'notations');
+            if (notations) for (const c of Array.from(notations.children)) if (!NOTATIONS_READ.has(c.localName)) leave(c.localName);
             const isChord = !!kid(el, 'chord');
             const dur = Number(txt(el, 'duration') ?? 0) * (480 / divisions);
             if (isChord && last && last.kind === 'note') {
@@ -183,6 +226,8 @@ export function importMusicXml(xml: string): ScoreModel {
                 slurOpen.delete(num);
               }
             }
+            const lyrics = kids(el, 'lyric');
+            if (lyrics.length) e.extras = lyrics.map(extra);
             smAt(staffOf(el), mi).voices[0].events.push(e);
             last = e;
             pos += dur;
@@ -247,12 +292,19 @@ export function importMusicXml(xml: string): ScoreModel {
     });
   });
   if (measures.length) measures[measures.length - 1].barline = 'end';
+  const count = (m: Map<string, number>) => [...m].sort(([a], [b]) => a.localeCompare(b)).map(([name, n]) => `<${name}>${n > 1 ? ` (${n})` : ''}`).join(', ');
+  const report: string[] = [];
+  if (kept.size) report.push(`Kept as written: ${count(kept)}.`);
+  if (left.size) report.push(`Not imported: ${count(left)}.`);
   return {
-    schemaVersion: SCHEMA_VERSION,
-    meta: { title, composer, pageSize: 'A4', chordStyle: 'standard', swing },
-    measures,
-    parts,
-    harmony,
+    score: {
+      schemaVersion: SCHEMA_VERSION,
+      meta: { title, composer, pageSize: 'A4', chordStyle: 'standard', swing },
+      measures,
+      parts,
+      harmony,
+    },
+    report,
   };
 }
 
