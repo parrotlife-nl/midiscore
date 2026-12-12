@@ -88,7 +88,7 @@ export function exportMusicXml(score: ScoreModel): string {
     o.push(`<part id="${p.id}">`);
     const multi = p.staves.length > 1;
     // Ties and slurs are followed per staff: a grand staff's hands are separate lines.
-    const track = p.staves.map(() => ({ tied: [new Set<number>()], slurNum: new Map<string, number>() }));
+    const track = p.staves.map(() => ({ tied: [new Set<number>()], trilled: [] as Set<number>[], slurNum: new Map<string, number>() }));
     let nextSlur = 1;
     score.measures.forEach((info, mi) => {
       const prev = score.measures[mi - 1];
@@ -160,7 +160,7 @@ export function exportMusicXml(score: ScoreModel): string {
               return;
             }
             e.notes.forEach((n, ni) => {
-              o.push(noteXml(p, e, n, ni, len, voice, staffXml, tied, track[k].slurNum, () => nextSlur++, beamLevels[ei], tupletStart && ni === 0, tupletStop && ni === 0, stem));
+              o.push(noteXml(p, e, n, ni, len, voice, staffXml, tied, (track[k].trilled[vi] ??= new Set()), track[k].slurNum, () => nextSlur++, beamLevels[ei], tupletStart && ni === 0, tupletStop && ni === 0, stem));
             });
           });
           forward(barTicks(info.meter));
@@ -204,6 +204,7 @@ function noteXml(
   voice: number,
   staffXml: string,
   tied: Set<number>,
+  trilled: Set<number>,
   slurNum: Map<string, number>,
   newSlur: () => number,
   beams: string[] | undefined,
@@ -242,10 +243,19 @@ function noteXml(
     }
     if (tStart) nots.push('<tuplet type="start" number="1"/>');
     if (tStop) nots.push('<tuplet type="stop" number="1"/>');
-    const arts = e.marks.filter((m) => m !== 'open').map((m) => (m === 'accent' ? '<accent/>' : m === 'staccato' ? '<staccato/>' : '<tenuto/>'));
+    const arts = e.marks.filter((m) => m !== 'open' && m !== 'trill').map((m) => (m === 'accent' ? '<accent/>' : m === 'staccato' ? '<staccato/>' : '<tenuto/>'));
     if (arts.length) nots.push(`<articulations>${arts.join('')}</articulations>`);
     if (e.marks.includes('open')) nots.push('<technical><open/></technical>');
   }
+  // A tied trill gets a wavy line from its first to its last note; `trilled` holds pitches inside such a chain.
+  const trill = ni === 0 && e.marks.includes('trill');
+  const wavyStop = tieStop && !n.tieToNext && trilled.has(n.pitch);
+  if (trill || wavyStop) {
+    const orn = [trill ? '<trill-mark/>' : '', trill && n.tieToNext ? '<wavy-line type="start" number="1"/>' : '', wavyStop ? '<wavy-line type="stop" number="1"/>' : ''];
+    nots.push(`<ornaments>${orn.join('')}</ornaments>`);
+  }
+  if (trill && n.tieToNext) trilled.add(n.pitch);
+  else if (!n.tieToNext) trilled.delete(n.pitch);
   if (nots.length) parts.push(`<notations>${nots.join('')}</notations>`);
   for (const x of n === e.notes[0] ? e.extras ?? [] : []) parts.push(x.xml);
   parts.push('</note>');
