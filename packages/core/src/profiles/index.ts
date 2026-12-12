@@ -5,5 +5,7 @@ export { ProfileError, schemaProblems } from './schema';
 export * from './resolve';
 export * from './lookup';
 export * from './identity';
+export { matchBytePattern } from './pattern';
+export * from './storage';
 export * from './search';
 export * from './vocabulary';

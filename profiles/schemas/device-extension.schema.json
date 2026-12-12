@@ -127,6 +127,18 @@
               "type": { "enum": ["sysex", "files", "receive_only"] },
               "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/itemType" } },
               "level": { "enum": ["keep", "read"] },
+              "sysex_storage_recipes": {
+                "type": "object",
+                "description": "sysex and receive_only routes: one SysEx storage recipe per item type of the route.",
+                "propertyNames": { "$ref": "#/$defs/itemType" },
+                "additionalProperties": { "$ref": "#/$defs/sysexStorageRecipe" }
+              },
+              "file_storage_recipes": {
+                "type": "object",
+                "description": "files routes: one file storage recipe per item type of the route.",
+                "propertyNames": { "$ref": "#/$defs/itemType" },
+                "additionalProperties": { "$ref": "#/$defs/fileStorageRecipe" }
+              },
               "notes": { "$ref": "#/$defs/notes" }
             }
           }
@@ -146,6 +158,59 @@
           }
         },
         "checklist": { "$ref": "#/$defs/notes", "description": "Before you start: device settings for a dump or restore." }
+      }
+    },
+    "storageName": {
+      "type": "object",
+      "required": ["offset", "length"],
+      "additionalProperties": false,
+      "properties": {
+        "offset": { "type": "integer", "minimum": 0, "description": "Bytes from the start of the unpacked data (SysEx) or of the file." },
+        "length": { "type": "integer", "minimum": 1 },
+        "encoding": { "enum": ["ascii"], "description": "Default ascii." }
+      }
+    },
+    "sysexStorageRecipe": {
+      "type": "object",
+      "description": "Reading and writing one item type over SysEx. Templates are hex bytes and placeholders: {device}, {channel} (0-based), {bank}, {slot} (0-based), {message} (response only: message index within the item), each with an optional +offset (decimal or 0x hex) and :width in 7-bit bytes (most significant first, :lsb for least significant first); {data} (the packed item data) and {checksum}.",
+      "additionalProperties": false,
+      "properties": {
+        "request": { "type": "string", "pattern": "^(F0|f0)( ([0-9A-Fa-f]{2}|\\{(device|channel|bank|slot)(\\+(0x[0-9A-Fa-f]+|[0-9]+))?(:[1-4](:(msb|lsb))?)?\\}|\\{checksum\\}))* (F7|f7)$", "description": "Dump request template." },
+        "response": { "type": "string", "pattern": "^(F0|f0)( ([0-9A-Fa-f]{2}|xx|\\{(device|channel|bank|slot|message)(\\+(0x[0-9A-Fa-f]+|[0-9]+))?(:[1-4](:(msb|lsb))?)?\\}|\\{data\\}|\\{checksum\\}))* (F7|f7)$", "description": "Each dump message, with exactly one {data}; xx matches any byte." },
+        "length": {
+          "anyOf": [
+            { "type": "integer", "minimum": 3 },
+            { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 3 } }
+          ],
+          "description": "Expected bytes per message: one number for every message, or one per message."
+        },
+        "messages": { "type": "integer", "minimum": 1, "description": "Messages per item. Default 1." },
+        "packing": { "enum": ["none", "7bit-msb-first", "7bit-msb-first-reversed"], "description": "7bit-msb-first: a byte of top bits (bit 0 for the first) before each group of up to 7 bytes (KORG, Sequential); -reversed: bit 6 for the first (Elektron). Default none." },
+        "checksum": {
+          "type": "object",
+          "required": ["type", "from"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["roland", "sum7", "xor7"], "description": "roland: 128 - (sum mod 128), mod 128; sum7: sum mod 128; xor7: XOR of the bytes, low 7 bits." },
+            "from": { "type": "integer", "minimum": 1, "description": "Offset of the first byte covered; coverage ends right before {checksum}." }
+          }
+        },
+        "pace_ms": { "type": "number", "minimum": 0, "description": "Least time between two requests or two sent messages." },
+        "write": { "type": "string", "pattern": "^(F0|f0)( ([0-9A-Fa-f]{2}|\\{(device|channel|bank|slot)(\\+(0x[0-9A-Fa-f]+|[0-9]+))?(:[1-4](:(msb|lsb))?)?\\}|\\{data\\}|\\{checksum\\}))* (F7|f7)$", "description": "Store (or single-message write) template." },
+        "name": { "$ref": "#/$defs/storageName", "description": "Offset in the unpacked data." },
+        "notes": { "$ref": "#/$defs/notes" }
+      }
+    },
+    "fileStorageRecipe": {
+      "type": "object",
+      "required": ["folder", "file"],
+      "description": "Where one item type sits on a card or drive. Name patterns are text with {slot} and {bank} (0-based, optional +offset and :width zero-padded digits), {name} (the item name) and * (any text); matched without regard to case.",
+      "additionalProperties": false,
+      "properties": {
+        "folder": { "type": "string", "pattern": "^[^/\\\\]+(/[^/\\\\]+)*$", "description": "From the card or drive root, / separated." },
+        "file": { "type": "string", "pattern": "^[^/\\\\]+$", "description": "File name pattern; without {slot} one file holds every item." },
+        "name": { "$ref": "#/$defs/storageName", "description": "Offset in the file." },
+        "notes": { "$ref": "#/$defs/notes" }
       }
     },
     "itemType": { "enum": ["sound", "program", "kit", "pattern", "song", "project", "system"] },

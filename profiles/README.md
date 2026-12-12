@@ -15,6 +15,20 @@ Manufacturer and device names (folder and file names, `identity.manufacturer` an
 
 **Resolving** runs at build time (`scripts/profiles.ts`, called by the Vite plugin): MIDI Guide + extension + overrides → one JSON per device at `/data/profiles/<version>/<id>.json`, plus `index.json`. `<version>` is the repository version in `package.json` (Profiles proposal §9). A voice or CC type pointing at a MIDI Guide row that isn't there fails the build. Every resolved profile and `index.json` carry an `attribution` list (work, creator, licence, link, changes), and MIDI Guide's licence text is published next to them as `LICENSE-midi-guide.txt`, as CC BY-SA 4.0 asks of shared adapted data.
 
+**Storage recipes.** An extension's `storage.routes[]` say how the Librarian reaches each item type: `sysex_storage_recipes` on sysex and receive_only routes, `file_storage_recipes` on files routes, each keyed by item type (schema: `sysexStorageRecipe`, `fileStorageRecipe` in `device-extension.schema.json`; template syntax and the functions that use them in `packages/core/README.md`). Write them from the maker's MIDI implementation, cite it in `sources`, and test them in Profiles' SysEx sandbox. A made-up example (not a real device):
+
+```json
+{ "type": "sysex", "items": ["program"], "level": "keep",
+  "sysex_storage_recipes": { "program": {
+    "request": "F0 42 {channel+0x30} 00 01 51 1C {slot:2:lsb} F7",
+    "response": "F0 42 {channel+0x30} 00 01 51 4C {slot:2:lsb} {data} F7",
+    "length": 47, "messages": 1, "packing": "7bit-msb-first", "pace_ms": 50,
+    "write": "F0 42 {channel+0x30} 00 01 51 11 {slot:2:lsb} F7",
+    "name": { "offset": 4, "length": 12, "encoding": "ascii" } } } }
+```
+
+A Roland-style recipe adds `"checksum": { "type": "roland", "from": 7 }` and a `{checksum}` byte before F7; a files route has e.g. `"file_storage_recipes": { "pattern": { "folder": "BACKUP", "file": "PTN{slot+1:2}.PRM" } }`.
+
 **Facts and sources.** Every extension lists its `sources` with a verification status (`hardware`, `documentation`, `community`, `untested`). Data not yet sourced is not guessed: it is a `notes` line starting with `TODO`.
 
 **Rule:** if MIDI Guide has a column for it, it goes upstream to MIDI Guide (via an override until merged), never into an extension.

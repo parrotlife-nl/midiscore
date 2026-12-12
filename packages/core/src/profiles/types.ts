@@ -86,8 +86,75 @@ export interface ProfileSequencer {
   tracks?: number;
 }
 
+/**
+ * How data in a SysEx storage recipe is packed into 7-bit bytes. `7bit-msb-first`: each group of up to 7 bytes is
+ * preceded by one byte holding their top bits, bit 0 for the first byte (KORG, Sequential). `7bit-msb-first-reversed`:
+ * the same with bit 6 for the first byte (Elektron).
+ */
+export type StoragePacking = 'none' | '7bit-msb-first' | '7bit-msb-first-reversed';
+
+/**
+ * `roland`: 128 − (sum mod 128), mod 128. `sum7`: sum mod 128 (Access, Waldorf). `xor7`: all bytes XORed, low 7 bits.
+ * `from` is the offset of the first byte covered; the coverage ends right before the `{checksum}` byte.
+ */
+export interface StorageChecksum {
+  type: 'roland' | 'sum7' | 'xor7';
+  from: number;
+}
+
+/** Where an item's name sits: byte offset in the unpacked data (SysEx) or in the file, length, encoding. */
+export interface StorageNameLocation {
+  offset: number;
+  length: number;
+  encoding?: 'ascii';
+}
+
+/** Reading and writing one item type over SysEx (templates: see packages/core/README.md, storage recipes). */
+export interface SysexStorageRecipe {
+  /** Dump request template, e.g. "F0 42 {channel+0x30} 00 01 51 1C {slot:2:lsb} F7". */
+  request?: string;
+  /** What each dump message looks like, with exactly one {data}; `xx` for any byte. */
+  response?: string;
+  /** Expected bytes per message: one number for all, or one per message. */
+  length?: number | number[];
+  /** Messages per item. Default 1. */
+  messages?: number;
+  /** Default none. */
+  packing?: StoragePacking;
+  checksum?: StorageChecksum;
+  /** Least time between two requests (or two sent messages), ms. */
+  pace_ms?: number;
+  /** The store (or single-message write) message template; may carry {data} and {checksum}. */
+  write?: string;
+  name?: StorageNameLocation;
+  notes?: string[];
+}
+
+/** Where one item type sits on a card or drive (templates: see packages/core/README.md, storage recipes). */
+export interface FileStorageRecipe {
+  /** Folder from the card or drive root, "/" separated, e.g. "ROLAND/TR-8S/BACKUP". */
+  folder: string;
+  /** File name pattern, e.g. "PTN{slot+1:2}.PRM"; a pattern without {slot} names one file holding every item. */
+  file: string;
+  name?: StorageNameLocation;
+  notes?: string[];
+}
+
+export type StorageRouteType = 'sysex' | 'files' | 'receive_only';
+
+export interface StorageRoute {
+  type: StorageRouteType;
+  items: StorageItemType[];
+  level: 'keep' | 'read';
+  /** sysex and receive_only routes, per item type. */
+  sysex_storage_recipes?: Partial<Record<StorageItemType, SysexStorageRecipe>>;
+  /** files routes, per item type. */
+  file_storage_recipes?: Partial<Record<StorageItemType, FileStorageRecipe>>;
+  notes?: string[];
+}
+
 export interface ProfileStorage {
-  routes?: { type: 'sysex' | 'files' | 'receive_only'; items: StorageItemType[]; level: 'keep' | 'read'; notes?: string[] }[];
+  routes?: StorageRoute[];
   item_types?: { type: StorageItemType; banks?: string[]; slots?: number; slot_naming?: string }[];
   checklist?: string[];
 }
