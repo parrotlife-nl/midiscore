@@ -91,7 +91,7 @@ export async function reanalyse(run: Run, analyser: Analyser = inlineAnalyser): 
   if (!run.raw) return run;
   let again: Analysed | null;
   try {
-    again = await analyser(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly, deviceName: run.ports.input?.name });
+    again = await analyser(run.test, run.raw, { settings: run.settings, floor: run.floor, stoppedEarly: run.stoppedEarly });
   } catch (err) {
     // Well-formed but impossible data is a damaged file to the user; the console keeps the cause, which may be a bug in the analysis.
     console.error('Timing: re-analysing an imported run failed', err);
