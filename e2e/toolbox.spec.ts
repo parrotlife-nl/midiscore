@@ -214,9 +214,9 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await expect(steps.getByRole('listitem')).toHaveCount(2);
 
   // A hand edit can be switched off like any step.
-  await page.getByRole('checkbox', { name: /^Step 2 Louder/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^Step 2 (Louder|Change velocity)/ }).uncheck();
   await expect(steps.getByRole('listitem').nth(1)).toContainText('off');
-  await page.getByRole('checkbox', { name: /^Step 2 Louder/ }).check();
+  await page.getByRole('checkbox', { name: /^Step 2 (Louder|Change velocity)/ }).check();
 
   const state = page.getByRole('status', { name: 'Playback state' });
   await page.locator('.mt-roll-scroll').focus();
