@@ -1492,7 +1492,18 @@ export class App {
       this.settings.key = k;
       this.edit(C.setKey(this.score!, k));
     };
-    root.append(h('div', { class: 'kv' }, h('span', {}, 'Key'), select(keyOpts, `${key.fifths}${key.mode}`, (v) => setKey({ fifths: parseInt(v, 10), mode: v.endsWith('minor') ? 'minor' : 'major' }))));
+    const keyOf = (v: string): KeySig => ({ fifths: parseInt(v, 10), mode: v.endsWith('minor') ? 'minor' : 'major' });
+    root.append(h('div', { class: 'kv' }, h('span', {}, 'Key'), select(keyOpts, `${key.fifths}${key.mode}`, (v) => setKey(keyOf(v)), { 'aria-label': 'Key' })));
+    // A key change starts at the selected bar and runs to the next change; picking the key before it removes it.
+    if (loc && loc.mi > 0) {
+      const here = C.keyAt(s, loc.mi);
+      const label = `Key from bar ${loc.mi + 1}`;
+      root.append(h('div', { class: 'kv' }, h('span', {}, label), select(keyOpts, `${here.fifths}${here.mode}`, (v) => this.edit(C.setKey(this.score!, keyOf(v), loc.mi)), { 'aria-label': label, title: 'Key change at the selected bar, up to the next change' })));
+      if (s.measures[loc.mi].key) {
+        const before = C.keyAt(s, loc.mi - 1);
+        root.append(h('p', { class: 'lbl' }, `Key changes here. `, h('button', { class: 'linkbtn', onclick: () => this.edit(C.setKey(this.score!, before, loc.mi)) }, `Back to ${keyName(before)}`)));
+      }
+    }
     const cands = this.info?.keyCandidates;
     if (cands && cands.length === 2 && cands[0].score > 0) {
       const alt = cands.find((c) => c.fifths !== key.fifths || c.mode !== key.mode);

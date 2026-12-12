@@ -94,6 +94,36 @@ test('a note on the lower staff of a grand staff is clicked and edited', async (
   await expect(inspector).toContainText('G2, whole');
 });
 
+test('a key change is set from the selected bar and removed again', async ({ page }) => {
+  await page.goto('/score/');
+  // The fixture opens in G major and changes to B♭ major at bar 2.
+  const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml');
+  await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: xml });
+  await expectNotation(page);
+  const inspector = page.locator('#inspector');
+  const lowerBar2 = page.locator('#score g.measure').nth(1).locator(':scope > g.staff').nth(1);
+  await lowerBar2.locator('g.note').first().dispatchEvent('click');
+  await expect(inspector).toContainText('B♭2, quarter');
+  const opening = inspector.getByLabel('Key', { exact: true });
+  const fromBar2 = inspector.getByLabel('Key from bar 2');
+  await expect(opening).toHaveValue('1major');
+  await expect(fromBar2).toHaveValue('-2major');
+  await expect(inspector).toContainText('Key changes here.');
+  // Changing the opening key keeps the change at bar 2.
+  await opening.selectOption('0major');
+  await expect(inspector.getByLabel('Key', { exact: true })).toHaveValue('0major');
+  await expect(inspector.getByLabel('Key from bar 2')).toHaveValue('-2major');
+  await inspector.getByRole('button', { name: 'Back to C major' }).click();
+  await expect(inspector.getByLabel('Key from bar 2')).toHaveValue('0major');
+  await expect(inspector).not.toContainText('Key changes here.');
+  // And a new change from bar 2, undone with Ctrl+Z.
+  await inspector.getByLabel('Key from bar 2').selectOption('3major');
+  await expect(inspector).toContainText('Key changes here.');
+  await page.keyboard.press('Control+z');
+  await expect(inspector).not.toContainText('Key changes here.');
+  await expectNotation(page);
+});
+
 test('opening MusicXML says what the score keeps as written or leaves out', async ({ page }) => {
   await page.goto('/score/');
   const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8')
