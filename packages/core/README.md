@@ -58,7 +58,7 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
 `{ kind: 'normal', mean, sd }`, `uniform`, `lognormal` (`{ mu, sigma }`), `list` or `mixture` (for heavy tails).
 
 - `DemoSequencer`: a sequencer input (Start, clock, a 4-bar pattern).
-- `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop, extra })`: clock with Start/Stop.
+- `createClockSource({ bpm, tempoErrorPpm, jitter, driftPpmPerMinute, drop, extra, autoStartMs })`: clock with Start/Stop; with `autoStartMs` it starts by itself that long after the first listener arrives.
   `drop` and `extra` take `{ probability?, pulses? }`; an extra pulse goes halfway after pulse k. `dropped` and
   `extras` list the pulse numbers; `idealTimes` the true pulse times.
 - `createLoopback({ delay, loss, byteMs, queueLimitBytes })`: `{ output, input, sent, lost, overflowed }`; what is
@@ -68,7 +68,7 @@ Same interface as hardware, deterministic with a `seed`. Delays and jitter take 
   Reply by default.
 - `createFollower({ offset, pulsesPerNote, startResponseMs, tempoLagBeats })`: follows clock sent to its output,
   plays notes on its input. `startResponseMs`: first note no earlier than that after Start. `tempoLagBeats`: notes
-  inside a beat keep the old tempo for that many beats after a tempo change.
+  inside a beat keep the old tempo for that many beats after a tempo change. `setPulsesPerNote(n)` changes the grid between runs.
 - `createFreeRunner({ bpm, tempoErrorPpm, jitter, startAt, channel, note })`: a device on its own clock, a note every
   beat from `start(t)` (or `startAt` once someone listens); no clock input. Two drift apart by their ppm difference.
 

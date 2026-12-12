@@ -32,6 +32,9 @@ export interface CardEnv {
   viewing: number | null;
   /** Show the dashboard and the roll as they were at this marker. */
   openMarker(id: number): void;
+  /** Tempo set on the device sending clock (BPM); tempo accuracy is judged only against it. Null: unknown. */
+  nominalBpm: number | null;
+  setNominalBpm(bpm: number | null): void;
 }
 
 export interface CardBody {

@@ -36,6 +36,8 @@ function env(over: Partial<CardEnv> = {}): CardEnv & { links: (Link | null)[]; o
     markers: [],
     viewing: null,
     openMarker: (id) => opened.push(id),
+    nominalBpm: null,
+    setNominalBpm: () => {},
     ...over,
     links,
     opened,
