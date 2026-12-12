@@ -14,6 +14,7 @@ import {
   notesAtLabel, notesInBox, pitchAt, laneAt, laneOf, rollBars, rollLanes, rowName, rowY, snapTo, tickToX, xToTick,
   type DrumNamer, type RollBar, type RollData, type RollLane, type RollLayout, type RollNote,
 } from './model';
+import { applyEdits, nudgeEdits, rollKeyAction, type NudgeKind, type NudgeTotal, type RollKeyAction } from './keys';
 import './roll.css';
 
 const MIN_PPB = 2;
@@ -22,10 +23,21 @@ const MAX_PPB = 480;
 const CLICK_SLOP = 3;
 /** Pixels around a loop edge on the ruler that grab it. */
 const EDGE_GRAB = 6;
-const HINT = 'Click a note to select it, Shift or Ctrl+click to add one, drag on empty space to select several. Drag notes to move them, their right edge to resize; Alt drags off the grid. Click the ruler to seek, drag along it to loop.';
+/** Milliseconds between arrow-key nudges of one kind that still merge into one undo step. */
+const NUDGE_PAUSE = 1000;
+const HINT = 'Click a note to select it, Shift or Ctrl+click to add one, drag on empty space to select several. Drag notes to move them, their right edge to resize; Alt drags off the grid. Arrow keys nudge the selection, Ctrl+arrows resize it. Click the ruler to seek, drag along it to loop.';
 
 /** Pointer tools of the roll: `draw` adds a note where you drag on empty space. */
 export type RollTool = 'select' | 'draw';
+
+/**
+ * Arrow-key nudges in a row share `key`. With `replaces`, the edits restate the whole run from the notes as they were
+ * before it: undo your previous step (the one sent with this key) and apply these in its place, as one step.
+ */
+export interface RollMerge {
+  key: string;
+  replaces: boolean;
+}
 
 /** Options of an editable roll. */
 export interface RollOptions {
@@ -37,8 +49,9 @@ export interface RollOptions {
    * Called once per finished gesture with what the user changed and a short label for undo ("Move 3 notes"). The
    * host applies the edits and calls `setData`; keep the ids of moved and changed notes so they stay selected. To
    * select notes an `add` created, return their ids (after `setData`, or the roll selects them at the next one).
+   * `merge` comes with arrow-key nudges; see `RollMerge`.
    */
-  edit?: (edits: RollEdit[], label: string) => Iterable<string> | void;
+  edit?: (edits: RollEdit[], label: string, merge?: RollMerge) => Iterable<string> | void;
   /** A click on the ruler: move the playhead here. */
   seek?: (tick: number) => void;
   /** A loop of whole bars set or moved on the ruler. */
@@ -63,6 +76,29 @@ type Drag =
   /** On the ruler: a click seeks, a drag sets a loop of whole bars, dragging a loop edge moves it. */
   | { kind: 'ruler'; x0: number; edge: 0 | 1 | null; moved: boolean; before: [number, number] | null };
 
+/** A run of arrow-key nudges of one kind, all restated from `base`, the selection before the first. */
+interface NudgeRun {
+  kind: NudgeKind;
+  key: string;
+  base: RollNote[];
+  /** Drum lane rows as they were before the first nudge, by `track:ch`; rows of emptied pitches disappear later. */
+  drumRows: Map<string, number[]>;
+  total: NudgeTotal;
+  at: number;
+  /** Every note as the data should look after the last nudge; anything else means another edit came in between. */
+  expect: Map<string, string>;
+}
+
+/** A copied note, its start relative to the first copied note. */
+interface ClipNote {
+  track: number;
+  ch: number;
+  pitch: number;
+  vel: number;
+  dt: number;
+  len: number;
+}
+
 interface Colors {
   frame0: string;
   frame1: string;
@@ -77,6 +113,7 @@ interface Colors {
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const laneKey = (n: { track: number; ch: number }) => `${n.track}:${n.ch}`;
 const ghostKey = (n: RollNote) => `${n.track}:${n.ch}:${n.pitch}:${n.start}:${n.end}:${n.vel}`;
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((k) => b.has(k));
 
@@ -107,6 +144,9 @@ export class EditableRoll {
   private onScheme = () => this.refreshColors();
   private fitFrame = 0;
   private destroyed = false;
+  private clip: ClipNote[] = [];
+  private run: NudgeRun | null = null;
+  private runs = 0;
 
   tool: RollTool = 'select';
   grid = '1/16';
@@ -239,10 +279,11 @@ export class EditableRoll {
     if (ids.length) this.send(ids.map((id) => ({ kind: 'delete', id })), `Delete ${notesWord(ids.length)}`);
   }
 
-  private send(edits: RollEdit[], label: string) {
-    const added = this.opts.edit?.(edits, label);
-    if (!added) return;
-    const ids = [...added];
+  private send(edits: RollEdit[], label: string, merge?: RollMerge) {
+    if (!merge) this.run = null;
+    const added = merge ? this.opts.edit?.(edits, label, merge) : this.opts.edit?.(edits, label);
+    const ids = added ? [...added] : [];
+    if (!ids.length) return;
     if (ids.every((id) => this.byId.has(id))) this.setSelection(new Set(ids));
     else this.pendingSelect = ids;
   }
@@ -673,11 +714,94 @@ export class EditableRoll {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
+  /** Keys reach the roll only on its focused scroll area, so typing in the toolbar's controls never edits notes. */
   private onKey(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
-      e.preventDefault();
+    if (e.target !== this.scroller || this.drag) return;
+    const a = rollKeyAction(e);
+    if (a && this.act(a)) e.preventDefault();
+  }
+
+  /** Does what a key asks; false when it doesn't apply (no selection, empty clipboard), so the key stays the page's. */
+  private act(a: RollKeyAction): boolean {
+    const sel = this.selectedNotes();
+    if (a.do === 'selectAll') {
       this.selectAll();
-    } else if (e.key === 'Escape') this.selectNone();
+      return true;
+    }
+    if (a.do === 'paste') {
+      if (!this.clip.length) return false;
+      this.pasteAt(Math.max(0, snapTo(this.playhead, this.step)), this.clip, 'Paste');
+      return true;
+    }
+    if (!sel.length) return false;
+    switch (a.do) {
+      case 'selectNone':
+        this.selectNone();
+        break;
+      case 'delete':
+        this.deleteSelected();
+        break;
+      case 'copy':
+        this.clip = toClip(sel);
+        break;
+      case 'cut':
+        this.clip = toClip(sel);
+        this.send(sel.map((n) => ({ kind: 'delete', id: n.id })), `Cut ${notesWord(sel.length)}`);
+        break;
+      case 'duplicate': {
+        const [, end] = this.selectionRange()!;
+        const step = this.step;
+        this.pasteAt(step ? Math.ceil(end / step - 1e-9) * step : end, toClip(sel), 'Duplicate');
+        break;
+      }
+      case 'nudge': {
+        const step = a.fine ? 1 : this.step || this.data.ppq / 4;
+        this.nudge(a.kind, a.kind === 'pitch' ? a.dir * (a.octave ? 12 : 1) : a.dir * step, a.dir);
+        break;
+      }
+    }
+    return true;
+  }
+
+  private pasteAt(at: number, clip: ClipNote[], verb: string) {
+    const edits: RollEdit[] = clip.map((c) => ({ kind: 'add', track: c.track, ch: c.ch, pitch: c.pitch, vel: c.vel, start: at + c.dt, end: at + c.dt + c.len }));
+    this.send(edits, `${verb} ${notesWord(edits.length)}`);
+  }
+
+  /**
+   * One arrow-key step. Steps of one kind in a quick row, on the same selection and with nothing else changing the
+   * notes in between, restate the run from the notes before its first step, so the host keeps one undo step for it.
+   */
+  private nudge(kind: NudgeKind, by: number, rowDir: number) {
+    const now = performance.now();
+    const sel = this.selectedNotes();
+    const prev = this.run;
+    const run = prev && prev.kind === kind && now - prev.at < NUDGE_PAUSE && this.untouchedSince(prev) ? prev : null;
+    const base = run ? run.base : sel;
+    const drumRows = run ? run.drumRows : new Map(this.lanes.filter((l) => l.drum).map((l) => [laneKey(l), l.rows]));
+    const from = run ? run.total : { by: 0, rows: 0 };
+    const min = this.step || 1;
+    const { edits, total } = nudgeEdits(base, kind, { by: from.by + by, rows: from.rows + rowDir }, min, (n) => (n.ch === 9 ? drumRows.get(laneKey(n)) : undefined));
+    if (run) run.at = now;
+    if (total.by === from.by && total.rows === from.rows) return;
+    const key = run ? run.key : `nudge-${++this.runs}`;
+    const n = base.length;
+    const label = kind === 'time' ? `Move ${notesWord(n)} ${total.by < 0 ? 'earlier' : 'later'}`
+      : kind === 'pitch' ? `Move ${notesWord(n)} ${total.by + total.rows < 0 ? 'down' : 'up'}`
+      : `Resize ${notesWord(n)}`;
+    // What the data should hold once the host has applied this step: checked at the next press.
+    const moved = new Map(base.map((b) => [b.id, applyEdits(b, edits)]));
+    const expect = new Map(this.data.notes.map((d) => [d.id, ghostKey(moved.get(d.id) ?? d)]));
+    this.run = { kind, key, base, drumRows, total, at: now, expect };
+    this.send(edits, label, { key, replaces: !!run });
+  }
+
+  /** Whether the notes are exactly as the run's last step left them and the selection is still the run's notes. */
+  private untouchedSince(run: NudgeRun): boolean {
+    const notes = this.data.notes;
+    if (notes.length !== run.expect.size || this.selected.size !== run.base.length) return false;
+    if (!run.base.every((b) => this.selected.has(b.id))) return false;
+    return notes.every((n) => run.expect.get(n.id) === ghostKey(n));
   }
 
   private onWheel(e: WheelEvent) {
@@ -865,6 +989,11 @@ export class EditableRoll {
     if (r && r.w >= 10 && x >= r.x + r.w - 5) return 'ew-resize';
     return hit ? 'move' : '';
   }
+}
+
+function toClip(sel: readonly RollNote[]): ClipNote[] {
+  const t0 = Math.min(...sel.map((n) => n.start));
+  return sel.map((n) => ({ track: n.track, ch: n.ch, pitch: n.pitch, vel: n.vel, dt: n.start - t0, len: n.end - n.start }));
 }
 
 function fitText(g: CanvasRenderingContext2D, s: string, max: number): string {
