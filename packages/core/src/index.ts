@@ -14,6 +14,7 @@ export * from './timeline/timing';
 export * from './timeline/bars';
 export * from './timeline/tempo';
 export * from './theory/spelling';
+export * from './theory/modes';
 export * from './theory/chords';
 export * from './theory/quantize';
 export * from './sound/synth';
