@@ -1,12 +1,17 @@
 /**
  * Editable piano roll (Toolbox proposal §6): one lane per track and channel, drum lanes with voice names, a
  * velocity lane below, a bar ruler on top. The roll never changes the host's data: it draws what `setData` gives
- * it and reports what the user selected, by the host's note ids.
+ * it, reports what the user selected by the host's note ids, and sends every edit to the host as a list of
+ * `RollEdit`s, once per gesture.
  */
 import { h, select } from '../dom';
 import {
+  drawSpan, loopFromDrag, moveDelta, moveLoopEdge, notesWord, resizeEnds, velBarAt, velFromY, velocityLine,
+  type RollEdit,
+} from './edit';
+import {
   HEADER_H, LABEL_W, ROLL_GRIDS, RULER_H, VEL_H, bbt, firstVisible, gridTicks, isBlackKey, laneTop, noteAt, noteRect,
-  notesAtLabel, notesInBox, rollBars, rollLanes, rowName, rowY, tickToX, xToTick,
+  notesAtLabel, notesInBox, pitchAt, laneAt, laneOf, rollBars, rollLanes, rowName, rowY, snapTo, tickToX, xToTick,
   type DrumNamer, type RollBar, type RollData, type RollLane, type RollLayout, type RollNote,
 } from './model';
 import './roll.css';
@@ -15,10 +20,12 @@ const MIN_PPB = 2;
 const MAX_PPB = 480;
 /** Pointer travel, in pixels, below which a press counts as a click. */
 const CLICK_SLOP = 3;
-const HINT = 'Click a note to select it; Shift or Ctrl+click adds or removes one; drag on empty space to select several.';
+/** Pixels around a loop edge on the ruler that grab it. */
+const EDGE_GRAB = 6;
+const HINT = 'Click a note to select it, Shift or Ctrl+click to add one, drag on empty space to select several. Drag notes to move them, their right edge to resize; Alt drags off the grid. Click the ruler to seek, drag along it to loop.';
 
-/** Pointer tools of the roll. */
-export type RollTool = 'select';
+/** Pointer tools of the roll: `draw` adds a note where you drag on empty space. */
+export type RollTool = 'select' | 'draw';
 
 /** Options of an editable roll. */
 export interface RollOptions {
@@ -26,13 +33,35 @@ export interface RollOptions {
   drumName?: DrumNamer;
   /** Called once after every change of the selection, with the selected note ids. */
   selectionChanged?: (ids: ReadonlySet<string>) => void;
+  /**
+   * Called once per finished gesture with what the user changed and a short label for undo ("Move 3 notes"). The
+   * host applies the edits and calls `setData`; keep the ids of moved and changed notes so they stay selected. To
+   * select notes an `add` created, return their ids (after `setData`, or the roll selects them at the next one).
+   */
+  edit?: (edits: RollEdit[], label: string) => Iterable<string> | void;
+  /** A click on the ruler: move the playhead here. */
+  seek?: (tick: number) => void;
+  /** A loop of whole bars set or moved on the ruler. */
+  setLoop?: (range: [number, number]) => void;
+  /** Velocity of drawn notes when nothing is selected; with a selection they take the last selected note's. */
+  drawVelocity?: number;
 }
 
 type Drag =
-  /** On a note: a click without travel narrows a group selection to this note. */
-  | { kind: 'press'; id: string; x0: number; y0: number; collapse: boolean; moved: boolean }
+  /** On a note: drags the selection; a click without travel narrows a group selection to this note. */
+  | { kind: 'move'; anchor: RollNote; x0: number; y0: number; collapse: boolean; moved: boolean; dt: number; dp: number }
+  /** On a note's right edge: changes the ends of the selection. */
+  | { kind: 'resize'; anchor: RollNote; x0: number; moved: boolean; ends: number[] }
+  /** With the draw tool on empty space: a new note in a lane's row. */
+  | { kind: 'draw'; lane: RollLane; pitch: number; from: number; start: number; end: number; vel: number }
   /** On empty space: a rubber band adding to `base`. */
-  | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; base: Set<string> };
+  | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; base: Set<string> }
+  /** On a velocity bar: that note's velocity. */
+  | { kind: 'velbar'; note: RollNote; vel: number }
+  /** On empty velocity lane: a line whose height sets the velocities it crosses. */
+  | { kind: 'velline'; x0: number; v0: number; x1: number; v1: number }
+  /** On the ruler: a click seeks, a drag sets a loop of whole bars, dragging a loop edge moves it. */
+  | { kind: 'ruler'; x0: number; edge: 0 | 1 | null; moved: boolean; before: [number, number] | null };
 
 interface Colors {
   frame0: string;
@@ -70,6 +99,9 @@ export class EditableRoll {
   private fitted = false;
   private drag: Drag | null = null;
   private colors: Colors | null = null;
+  /** Ids the host returned for added notes, selected once they appear in the data. */
+  private pendingSelect: string[] | null = null;
+  private toolBtns: Record<RollTool, HTMLButtonElement>;
 
   tool: RollTool = 'select';
   grid = '1/16';
@@ -93,7 +125,14 @@ export class EditableRoll {
       this.overlay = overlay.checked;
       this.draw();
     });
+    const toolBtn = (t: RollTool, label: string, title: string) => {
+      const b = btn(label, title, () => this.setTool(t));
+      b.setAttribute('aria-pressed', String(t === this.tool));
+      return b;
+    };
+    this.toolBtns = { select: toolBtn('select', 'Select', 'Select and move notes'), draw: toolBtn('draw', 'Draw', 'Draw notes on empty space') };
     const tools = h('div', { class: 'mt-roll-tools', role: 'toolbar', 'aria-label': 'Piano roll tools' },
+      this.toolBtns.select, this.toolBtns.draw,
       h('label', {}, 'Grid ', gridSel),
       btn('−', 'Zoom out (Ctrl+wheel)', () => this.zoom(1 / 1.5)),
       btn('+', 'Zoom in (Ctrl+wheel)', () => this.zoom(1.5)),
@@ -112,6 +151,8 @@ export class EditableRoll {
     this.scroller.addEventListener('pointermove', (e) => this.onMove(e));
     this.scroller.addEventListener('pointerup', (e) => this.onUp(e));
     this.scroller.addEventListener('pointercancel', () => {
+      // A cancelled ruler drag leaves the loop as it was, not half-dragged and out of step with playback.
+      if (this.drag?.kind === 'ruler') this.loop = this.drag.before;
       this.drag = null;
       this.preview = null;
       this.draw();
@@ -127,6 +168,12 @@ export class EditableRoll {
     return document.activeElement === this.scroller;
   }
 
+  setTool(t: RollTool) {
+    this.tool = t;
+    for (const [k, b] of Object.entries(this.toolBtns)) b.setAttribute('aria-pressed', String(k === t));
+    this.scroller.classList.toggle('drawing', t === 'draw');
+  }
+
   // ── data ──
 
   /** Shows new data; selected ids that still exist stay selected. */
@@ -136,7 +183,8 @@ export class EditableRoll {
     this.bars = rollBars(d.meters, d.ppq, d.length);
     this.byId = new Map(d.notes.map((n) => [n.id, n]));
     this.ghostKeys = new Set((d.ghost ?? []).map(ghostKey));
-    const kept = new Set([...this.selected].filter((id) => this.byId.has(id)));
+    const kept = new Set([...(this.pendingSelect ?? this.selected)].filter((id) => this.byId.has(id)));
+    this.pendingSelect = null;
     if (!this.fitted) {
       this.fitted = true;
       requestAnimationFrame(() => this.fit(true));
@@ -148,6 +196,35 @@ export class EditableRoll {
   /** Bars of the current data, for positions and loops. */
   get barList(): readonly RollBar[] {
     return this.bars;
+  }
+
+  // ── editing ──
+
+  /** Asks the host to delete the selected notes; does nothing without a selection. */
+  deleteSelected() {
+    const ids = [...this.selected].filter((id) => this.byId.has(id));
+    if (ids.length) this.send(ids.map((id) => ({ kind: 'delete', id })), `Delete ${notesWord(ids.length)}`);
+  }
+
+  private send(edits: RollEdit[], label: string) {
+    const added = this.opts.edit?.(edits, label);
+    if (!added) return;
+    const ids = [...added];
+    if (ids.every((id) => this.byId.has(id))) this.setSelection(new Set(ids));
+    else this.pendingSelect = ids;
+  }
+
+  private get step() {
+    return gridTicks(this.grid, this.data.ppq);
+  }
+
+  /** Which loop edge is under x on the ruler, if any. */
+  private loopEdgeAt(x: number): 0 | 1 | null {
+    if (!this.loop) return null;
+    const v = this.geometry();
+    if (Math.abs(x - tickToX(v, this.loop[0])) <= EDGE_GRAB) return 0;
+    if (Math.abs(x - tickToX(v, this.loop[1])) <= EDGE_GRAB) return 1;
+    return null;
   }
 
   // ── selection ──
@@ -375,6 +452,9 @@ export class EditableRoll {
       g.globalAlpha = 1;
     }
     // notes; selected ones also get an outline, so selection never rests on colour alone
+    const d = this.drag;
+    // While a move or resize is under way the selection stays faint where it was and shows solid where it goes.
+    const moving = (d?.kind === 'move' || d?.kind === 'resize') && d.moved;
     for (const l of this.lanes) {
       if (!onScreen(l)) continue;
       for (let i = firstVisible(l, tA); i < l.notes.length; i++) {
@@ -384,11 +464,11 @@ export class EditableRoll {
         const r = noteRect(v, n);
         if (!r) continue;
         const on = sel.has(n.id);
-        g.globalAlpha = on ? 1 : 0.45 + (n.vel / 127) * 0.55;
+        g.globalAlpha = on ? (moving ? 0.25 : 1) : 0.45 + (n.vel / 127) * 0.55;
         g.fillStyle = on ? c.accent : c.data;
         g.fillRect(r.x, r.y, r.w, r.h);
         g.globalAlpha = 1;
-        if (on) {
+        if (on && !moving) {
           g.strokeStyle = c.text;
           g.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
         } else if (ghost && !this.ghostKeys.has(ghostKey(n))) {
@@ -397,7 +477,24 @@ export class EditableRoll {
         }
       }
     }
-    const d = this.drag;
+    if (moving) {
+      const ns = this.selectedNotes();
+      g.fillStyle = c.accent;
+      g.strokeStyle = c.text;
+      ns.forEach((n, i) => {
+        const r = noteRect(v, d.kind === 'move' ? { ...n, start: n.start + d.dt, end: n.end + d.dt, pitch: n.pitch + d.dp } : { ...n, end: d.ends[i] ?? n.end });
+        if (!r) return;
+        g.fillRect(r.x, r.y, r.w, r.h);
+        g.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      });
+    }
+    if (d?.kind === 'draw') {
+      const r = noteRect(v, { track: d.lane.track, ch: d.lane.ch, pitch: d.pitch, start: d.start, end: d.end });
+      if (r) {
+        g.fillStyle = c.accent;
+        g.fillRect(r.x, r.y, r.w, r.h);
+      }
+    }
     if (d?.kind === 'box') {
       g.strokeStyle = c.focus;
       g.setLineDash([4, 3]);
@@ -504,13 +601,20 @@ export class EditableRoll {
         const n = l.notes[i];
         if (n.start > tB) break;
         if (n.start < tA) continue;
-        const bh = (n.vel / 127) * vh;
+        const bh = ((d?.kind === 'velbar' && d.note.id === n.id ? d.vel : n.vel) / 127) * vh;
         const on = sel.has(n.id);
         g.fillStyle = on ? c.accent : c.data;
         g.globalAlpha = on ? 1 : 0.6;
         g.fillRect(Math.round(X(n.start)), base - bh, on ? 4 : 3, bh);
       }
     g.globalAlpha = 1;
+    if (d?.kind === 'velline') {
+      g.strokeStyle = c.focus;
+      g.beginPath();
+      g.moveTo(d.x0, base - (d.v0 / 127) * vh);
+      g.lineTo(d.x1, base - (d.v1 / 127) * vh);
+      g.stroke();
+    }
     g.restore();
 
     // playhead
@@ -542,10 +646,23 @@ export class EditableRoll {
     if (x > this.w || y > this.h) return; // on a scrollbar
     this.scroller.focus();
     e.preventDefault();
-    // The ruler and the velocity lane only show things for now; their gestures come with editing.
-    if (y < RULER_H || y > this.h - VEL_H) return;
-    this.scroller.setPointerCapture(e.pointerId);
     const v = this.geometry();
+    if (y < RULER_H) {
+      if (x < LABEL_W) return;
+      this.scroller.setPointerCapture(e.pointerId);
+      this.drag = { kind: 'ruler', x0: x, edge: this.loopEdgeAt(x), moved: false, before: this.loop };
+      return;
+    }
+    if (y > this.h - VEL_H) {
+      if (x < LABEL_W) return;
+      this.scroller.setPointerCapture(e.pointerId);
+      const vel = velFromY(y, this.h - VEL_H);
+      const bar = velBarAt(v, x, this.selected);
+      this.drag = bar ? { kind: 'velbar', note: bar, vel } : { kind: 'velline', x0: x, v0: vel, x1: x, v1: vel };
+      this.draw();
+      return;
+    }
+    this.scroller.setPointerCapture(e.pointerId);
     const add = e.shiftKey || e.ctrlKey || e.metaKey;
     if (x < LABEL_W) {
       const ids = notesAtLabel(v, y).map((n) => n.id);
@@ -553,6 +670,12 @@ export class EditableRoll {
       return;
     }
     const hit = noteAt(v, x, y);
+    const drawing = this.tool === 'draw';
+    if (hit && drawing && hit.ch === 9) {
+      // Drum lanes work like a step grid: drawing on a hit removes it.
+      this.send([{ kind: 'delete', id: hit.id }], 'Delete note');
+      return;
+    }
     if (hit) {
       if (add) {
         const next = new Set(this.selected);
@@ -563,7 +686,20 @@ export class EditableRoll {
       // Pressing a note that is already part of the selection keeps the group, so a drag can carry all of it.
       const collapse = this.selected.has(hit.id);
       if (!collapse) this.setSelection(new Set([hit.id]));
-      this.drag = { kind: 'press', id: hit.id, x0: x, y0: y, collapse, moved: false };
+      const r = noteRect(v, hit);
+      this.drag = r && r.w >= 10 && x >= r.x + r.w - 5
+        ? { kind: 'resize', anchor: hit, x0: x, moved: false, ends: [] }
+        : { kind: 'move', anchor: hit, x0: x, y0: y, collapse, moved: false, dt: 0, dp: 0 };
+      return;
+    }
+    const l = laneAt(v, y);
+    if (drawing && l && y - laneTop(v, l) >= HEADER_H) {
+      const from = xToTick(v, x);
+      const [start, end] = drawSpan(from, undefined, this.step, e.altKey, this.data.ppq);
+      const last = [...this.selected].pop();
+      const vel = (last && this.byId.get(last)?.vel) || this.opts.drawVelocity || 100;
+      this.drag = { kind: 'draw', lane: l, pitch: pitchAt(v, l, y), from, start, end, vel };
+      this.draw();
       return;
     }
     const base = add ? new Set(this.selected) : new Set<string>();
@@ -574,17 +710,55 @@ export class EditableRoll {
 
   private onMove(e: PointerEvent) {
     const d = this.drag;
-    if (!d) return;
     const { x, y } = this.local(e);
-    if (d.kind === 'press') {
-      if (Math.abs(x - d.x0) >= CLICK_SLOP || Math.abs(y - d.y0) >= CLICK_SLOP) d.moved = true;
+    if (!d) {
+      this.scroller.style.cursor = this.cursorAt(x, y);
       return;
     }
-    d.x1 = x;
-    d.y1 = y;
-    const preview = new Set(d.base);
-    if (Math.abs(d.x1 - d.x0) > 2 || Math.abs(d.y1 - d.y0) > 2) for (const n of notesInBox(this.geometry(), d.x0, d.y0, d.x1, d.y1)) preview.add(n.id);
-    this.preview = preview;
+    const v = this.geometry();
+    const free = e.altKey;
+    switch (d.kind) {
+      case 'ruler': {
+        if (!d.moved && Math.abs(x - d.x0) < CLICK_SLOP + 1) return;
+        d.moved = true;
+        if (d.edge !== null && this.loop) {
+          const next = moveLoopEdge(this.bars, this.loop, d.edge, xToTick(v, x));
+          this.loop = next.loop;
+          d.edge = next.edge;
+        } else this.loop = loopFromDrag(this.bars, xToTick(v, d.x0), xToTick(v, x));
+        break;
+      }
+      case 'move': {
+        if (!d.moved && Math.abs(x - d.x0) < CLICK_SLOP && Math.abs(y - d.y0) < CLICK_SLOP) return;
+        d.moved = true;
+        const l = laneOf(v, d.anchor);
+        const pitch = l ? pitchAt(v, l, y) : d.anchor.pitch;
+        Object.assign(d, moveDelta(d.anchor, this.selectedNotes(), (x - d.x0) / v.ppt, pitch, this.step, free));
+        break;
+      }
+      case 'resize':
+        d.moved ||= Math.abs(x - d.x0) >= 2;
+        d.ends = resizeEnds(d.anchor, this.selectedNotes(), (x - d.x0) / v.ppt, this.step, free);
+        break;
+      case 'draw':
+        [d.start, d.end] = drawSpan(d.from, xToTick(v, x), this.step, free, this.data.ppq);
+        break;
+      case 'velbar':
+        d.vel = velFromY(y, this.h - VEL_H);
+        break;
+      case 'velline':
+        d.x1 = x;
+        d.v1 = velFromY(y, this.h - VEL_H);
+        break;
+      case 'box': {
+        d.x1 = x;
+        d.y1 = y;
+        const preview = new Set(d.base);
+        if (Math.abs(d.x1 - d.x0) > 2 || Math.abs(d.y1 - d.y0) > 2) for (const n of notesInBox(v, d.x0, d.y0, d.x1, d.y1)) preview.add(n.id);
+        this.preview = preview;
+        break;
+      }
+    }
     this.draw();
   }
 
@@ -593,13 +767,57 @@ export class EditableRoll {
     this.drag = null;
     if (!d) return;
     if (this.scroller.hasPointerCapture(e.pointerId)) this.scroller.releasePointerCapture(e.pointerId);
-    if (d.kind === 'press') {
-      if (d.collapse && !d.moved) this.setSelection(new Set([d.id]));
-      return;
+    const v = this.geometry();
+    const sel = this.selectedNotes();
+    switch (d.kind) {
+      case 'ruler':
+        if (d.moved && this.loop) this.opts.setLoop?.(this.loop);
+        else this.opts.seek?.(Math.max(0, e.altKey ? Math.round(xToTick(v, d.x0)) : snapTo(xToTick(v, d.x0), this.step)));
+        break;
+      case 'move':
+        if (!d.moved) {
+          if (d.collapse) this.setSelection(new Set([d.anchor.id]));
+        } else if (d.dt || d.dp) this.send(sel.map((n) => ({ kind: 'move', id: n.id, dt: d.dt, dp: d.dp })), `Move ${notesWord(sel.length)}`);
+        break;
+      case 'resize': {
+        const edits: RollEdit[] = [];
+        if (d.moved) sel.forEach((n, i) => d.ends[i] !== undefined && d.ends[i] !== n.end && edits.push({ kind: 'resize', id: n.id, end: d.ends[i] }));
+        if (edits.length) this.send(edits, `Resize ${notesWord(edits.length)}`);
+        break;
+      }
+      case 'draw':
+        this.send([{ kind: 'add', track: d.lane.track, ch: d.lane.ch, pitch: d.pitch, vel: d.vel, start: d.start, end: d.end }], 'Draw note');
+        break;
+      case 'velbar':
+        if (d.vel !== d.note.vel) this.send([{ kind: 'velocity', id: d.note.id, vel: d.vel }], 'Change velocity');
+        break;
+      case 'velline': {
+        if (Math.abs(d.x1 - d.x0) < CLICK_SLOP) break;
+        const pool = sel.length ? sel : this.data.notes;
+        const hits = velocityLine(pool, xToTick(v, d.x0), d.v0, xToTick(v, d.x1), d.v1);
+        if (hits.length) this.send(hits.map((hv) => ({ kind: 'velocity', ...hv })), `Change velocity of ${notesWord(hits.length)}`);
+        break;
+      }
+      case 'box': {
+        const next = this.preview ?? d.base;
+        this.preview = null;
+        this.setSelection(next);
+        return;
+      }
     }
-    const next = this.preview ?? d.base;
-    this.preview = null;
-    this.setSelection(next);
+    this.draw();
+  }
+
+  /** The pointer shape that says what a press would do here. */
+  private cursorAt(x: number, y: number): string {
+    if (x < LABEL_W) return '';
+    if (y < RULER_H) return this.loopEdgeAt(x) !== null ? 'ew-resize' : 'pointer';
+    if (y > this.h - VEL_H) return 'ns-resize';
+    const v = this.geometry();
+    const hit = noteAt(v, x, y);
+    const r = hit && noteRect(v, hit);
+    if (r && r.w >= 10 && x >= r.x + r.w - 5) return 'ew-resize';
+    return hit ? 'move' : '';
   }
 }
 

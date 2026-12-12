@@ -61,8 +61,9 @@ putOnShelfButton(headerEl, make, { label: 'Put on shelf', say: (text, error) => 
 
 ## Editable piano roll (`src/roll/`)
 
-One lane per track and channel, drum lanes (channel 10) with voice names, a bar ruler, a velocity lane (read-only
-for now) and a playhead. The roll draws what it is given and reports the selection; it never changes the data.
+One lane per track and channel, drum lanes (channel 10) with voice names, a bar ruler, a velocity lane and a
+playhead. The roll draws what it is given, reports the selection, and sends the user's edits to the host; it never
+changes the data itself.
 
 ```ts
 import { EditableRoll } from '@miditools/ui';
@@ -70,12 +71,21 @@ import { EditableRoll } from '@miditools/ui';
 const roll = new EditableRoll({
   drumName: (pitch, ch) => profile.voices?.[pitch],      // optional; unnamed rows show the note name
   selectionChanged: (ids) => updateScope(ids),           // once per change
+  edit: (edits, label) => {                              // once per gesture, on release
+    const added = history.apply(edits, label);           // your undo step; keep ids of changed notes
+    roll.setData(currentData());
+    return added;                                        // ids of notes `add` created, to select them
+  },
+  seek: (tick) => transport.seek(tick),                  // ruler click
+  setLoop: (range) => transport.loop(range),             // ruler drag: whole bars
+  drawVelocity: 100,                                     // drawn notes with nothing selected
 });
 host.append(roll.el);
 roll.setData({ notes, ppq, meters: [{ tick: 0, count: 4, unit: 4 }], length, trackNames, ghost: original });
 roll.playhead = tick; roll.playing = true; roll.follow(); roll.draw();
 roll.selectedNotes(); roll.selectionRange();             // [startTick, endTick] or null
 roll.select(ids); roll.selectAll(); roll.selectNone();
+roll.setTool('draw'); roll.deleteSelected();
 ```
 
 - Notes are `RollNote { id, track, ch, pitch, vel, start, end }` in ticks. Selection follows `id`, so the host
@@ -83,6 +93,19 @@ roll.select(ids); roll.selectAll(); roll.selectNone();
 - Click selects a note, Shift or Ctrl+click toggles one, dragging on empty space draws a box (Shift adds), and a
   click in the name column picks a lane or a row. Notes are drawn in `--data`; selected notes in `--accent` with an
   outline.
+- Edits are `RollEdit`s: `{ kind: 'move', id, dt, dp }`, `{ kind: 'resize', id, end }`, `{ kind: 'velocity', id,
+  vel }`, `{ kind: 'delete', id }` and `{ kind: 'add', track, ch, pitch, vel, start, end }`, with a short label
+  ("Move 3 notes", "Draw note"). During a drag the roll shows a preview; the list arrives once, on release. Return
+  the ids of added notes from `edit` to select them (right away if `setData` already ran, else at the next one).
+- Drag a note to move the selection (time on the grid, pitch by rows; drum hits only onto the lane's drum rows),
+  drag its right edge to resize the selection (never shorter than a grid step, or a tick with snapping off); Alt
+  drags off the grid. The draw tool adds a note where you drag on empty space (at least a grid step, the last
+  selected note's velocity, else `drawVelocity`), and removes a drum hit you draw on. In the velocity lane, drag a
+  bar to set that note's velocity, or drag a line to set the velocities of the notes it crosses (the selected ones,
+  or all when none is selected), clamped 1–127. On the ruler a click seeks (snapped), a drag sets a loop of whole
+  bars and dragging a loop edge moves it to another bar line; `roll.loop` shows it until the host sets it.
+- The drag maths are pure functions in `roll/edit.ts` (`moveDelta`, `resizeEnds`, `drawSpan`, `velFromY`,
+  `velBarAt`, `velocityLine`, `loopFromDrag`, `moveLoopEdge`, `barEdgeNear`).
 - The layout and hit-testing are pure functions in `roll/model.ts` (`rollLanes`, `rollBars`, `noteAt`,
   `notesInBox`, `gridTicks`, `snapTo`, `bbt`, `barRange`); `roll.geometry()` gives the current `RollLayout` to feed
   them.
