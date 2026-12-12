@@ -29,8 +29,6 @@ export interface AnalyseContext {
   settings: TestSettings;
   floor: SetupFloor;
   stoppedEarly: boolean;
-  /** Input port name, for advice lines. */
-  deviceName?: string;
 }
 
 /** Re-analyse raw data. Null for the self-test, whose input part needs event timestamps that are not kept as raw. */
@@ -44,7 +42,7 @@ export function analyse(test: TestId, raw: RawData, ctx: AnalyseContext): { resu
     case 'pings':
       return analyzePings(raw, { floorMs, stoppedEarly });
     case 'follow':
-      return analyzeFollow(raw, { floorMs, stoppedEarly, deviceName: ctx.deviceName });
+      return analyzeFollow(raw, { floorMs, stoppedEarly });
     case 'drift':
       return analyzeDrift(raw, { bpm: ctx.settings.bpm ?? 120, floorMs, stoppedEarly });
   }
