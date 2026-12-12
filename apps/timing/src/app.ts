@@ -17,6 +17,7 @@ import {
   setCurrentSetup,
   SetupError,
   updateSetup,
+  zipFiles,
   type MidiInputPort,
   type MidiOutputPort,
   type MidiStatus,
@@ -45,7 +46,6 @@ import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
 import { workerAnalyser } from './analysis/analyser';
 import { importedSetup, runChange, timingEdits } from './setup';
-import { uniqueNames, zipFiles } from './zip';
 
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
 type View = 'test' | 'runs' | 'compare';
@@ -509,8 +509,7 @@ export class App {
       if (run) runs.push(run);
     }
     if (runs.length === 0) return;
-    const names = uniqueNames(runs.map((r) => `${this.fileBase([r])}${MTRUN_EXT}`));
-    const zip = await zipFiles(runs.map((r, i) => ({ name: names[i]!, text: JSON.stringify(runFile(r)) })));
+    const zip = await zipFiles(runs.map((r) => ({ name: `${this.fileBase([r])}${MTRUN_EXT}`, data: JSON.stringify(runFile(r)) })));
     download(zip, safeName(`Timing ${this.setup.name} ${runs.length} runs`) + '.zip', 'application/zip');
     this.message = `Exported ${runs.length} run${runs.length === 1 ? '' : 's'} as a .zip`;
     this.renderStatus();
