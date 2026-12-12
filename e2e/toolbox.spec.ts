@@ -536,3 +536,27 @@ test('the shelf: a file put on it can be removed again', async ({ page }) => {
   await expect(shelf.locator('.mt-shelf-row')).toHaveCount(0);
   await expect(shelf).toContainText('The shelf is empty');
 });
+
+test('a cancelled drag on the ruler leaves no loop behind', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
+  const roll = page.locator('.rollscroll');
+  const box = (await roll.boundingBox())!;
+  await page.mouse.move(box.x + 140, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 400, box.y + 10, { steps: 6 });
+  await roll.dispatchEvent('pointercancel');
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'false');
+  // Nothing drawn either: the ruler pixel inside the dragged range is not the loop's colour.
+  const canvas = page.locator('canvas#roll');
+  const tinted = await canvas.evaluate((c: HTMLCanvasElement) => {
+    const [r, g, b] = c.getContext('2d')!.getImageData(Math.round(200 * devicePixelRatio), Math.round(10 * devicePixelRatio), 1, 1).data;
+    return [r, g, b];
+  });
+  const plain = await canvas.evaluate((c: HTMLCanvasElement) => {
+    const [r, g, b] = c.getContext('2d')!.getImageData(Math.round((c.clientWidth - 20) * devicePixelRatio), Math.round(10 * devicePixelRatio), 1, 1).data;
+    return [r, g, b];
+  });
+  expect(tinted).toEqual(plain);
+});
