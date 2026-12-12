@@ -25,6 +25,8 @@ export interface SysexExchangeOptions {
   paceMs?: number;
   /** Default performance.now() and setTimeout; tests pass the simulated ports' VirtualClock. */
   clock?: TimerClock;
+  /** Cancels the exchange while it is queued or waiting for its answer. */
+  signal?: AbortSignal;
 }
 
 /** No complete answer in time; `received` holds the parts that did arrive. */
@@ -35,52 +37,86 @@ export class SysexTimeoutError extends Error {
   }
 }
 
-const lastSent = new WeakMap<MidiOutputPort, number>();
+interface PortState {
+  /** When the last request on this output went out. */
+  sent?: number;
+  /** The exchange in progress or queued last; the next one starts after it settles. */
+  tail: Promise<unknown>;
+}
 
-/** Sends `request` (once the pace allows) and resolves with the accepted replies, in arrival order. */
-export function exchangeSysex(ports: SysexPorts, request: ArrayLike<number>, options: SysexExchangeOptions = {}): Promise<MidiMessage[]> {
+const ports = new WeakMap<MidiOutputPort, PortState>();
+
+const abortError = (signal: AbortSignal): Error =>
+  signal.reason instanceof Error ? signal.reason : new DOMException('The SysEx exchange was aborted', 'AbortError');
+
+/**
+ * Sends `request` and resolves with the accepted replies, in arrival order. Exchanges on one output run one after
+ * another: replies carry no request id, so two requests in flight on one device could take each other's answers.
+ * `signal` aborts a queued or waiting exchange; an aborted one never sends once it is aborted, and the queue goes on.
+ */
+export function exchangeSysex(
+  io: SysexPorts, request: ArrayLike<number>, options: SysexExchangeOptions = {},
+): Promise<MidiMessage[]> {
   const clock = options.clock ?? performanceClock;
   const count = options.count ?? 1;
   const timeoutMs = options.timeoutMs ?? 2000;
   const accept = options.accept ?? (() => true);
+  const { signal } = options;
   const data = Uint8Array.from(request);
-  const previous = lastSent.get(ports.output);
-  const due = Math.max(clock.now(), previous === undefined ? -Infinity : previous + (options.paceMs ?? 0));
-  // Reserve the slot now, so a second call made before this one sends still waits its turn.
-  lastSent.set(ports.output, due);
+  let state = ports.get(io.output);
+  if (!state) ports.set(io.output, (state = { tail: Promise.resolve() }));
+  const port = state;
 
-  return new Promise((resolve, reject) => {
-    const got: MidiMessage[] = [];
-    let cancelTimer = () => {};
-    let unlisten = () => {};
-    const finish = (err?: Error) => {
-      cancelTimer();
-      unlisten();
-      if (err) reject(err);
-      else resolve(got);
-    };
-    const arm = () => {
-      cancelTimer();
-      cancelTimer = clock.at(clock.now() + timeoutMs, () => finish(new SysexTimeoutError(got, count)));
-    };
-    clock.at(due, () => {
-      if (count > 0) {
-        // Listen before sending: a fast device can answer before send() returns.
-        unlisten = ports.input.addListener((msg) => {
-          if (msg.data[0] !== 0xf0 || !accept(msg.data, got.length)) return;
-          got.push(msg);
-          if (got.length >= count) finish();
-          else arm();
-        });
-      }
-      try {
-        ports.output.send(data);
-      } catch (err) {
-        finish(err as Error);
-        return;
-      }
-      if (count > 0) arm();
-      else finish();
+  const run = () =>
+    new Promise<MidiMessage[]>((resolve, reject) => {
+      const got: MidiMessage[] = [];
+      let cancelTimer = () => {};
+      let cancelStart = () => {};
+      let unlisten = () => {};
+      let done = false;
+      const finish = (err?: Error) => {
+        if (done) return;
+        done = true;
+        cancelStart();
+        cancelTimer();
+        unlisten();
+        signal?.removeEventListener('abort', onAbort);
+        if (err) reject(err);
+        else resolve(got);
+      };
+      const onAbort = () => finish(abortError(signal!));
+      if (signal?.aborted) return onAbort();
+      signal?.addEventListener('abort', onAbort);
+      const arm = () => {
+        cancelTimer();
+        cancelTimer = clock.at(clock.now() + timeoutMs, () => finish(new SysexTimeoutError(got, count)));
+      };
+      const due = Math.max(clock.now(), port.sent === undefined ? -Infinity : port.sent + (options.paceMs ?? 0));
+      cancelStart = clock.at(due, () => {
+        cancelStart = () => {};
+        if (done) return;
+        if (count > 0) {
+          // Listen before sending: a fast device can answer before send() returns.
+          unlisten = io.input.addListener((msg) => {
+            if (msg.data[0] !== 0xf0 || !accept(msg.data, got.length)) return;
+            got.push(msg);
+            if (got.length >= count) finish();
+            else arm();
+          });
+        }
+        port.sent = clock.now();
+        try {
+          io.output.send(data);
+        } catch (err) {
+          finish(err as Error);
+          return;
+        }
+        if (count > 0) arm();
+        else finish();
+      });
     });
-  });
+
+  const result = port.tail.then(run, run);
+  port.tail = result.catch(() => undefined);
+  return result;
 }

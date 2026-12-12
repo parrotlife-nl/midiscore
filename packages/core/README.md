@@ -26,7 +26,7 @@ from one input never step back while it settles.
 
 Use several inputs and outputs at once; a voice is a port plus a channel. Recognise devices by `port.name`.
 
-**SysEx request and answer** (`exchangeSysex(ports, request, { accept, count, timeoutMs, paceMs, clock })`): sends
+**SysEx request and answer** (`exchangeSysex(ports, request, { accept, count, timeoutMs, paceMs, clock, signal })`): exchanges on one output run one at a time, because replies carry no request id; `signal` cancels one while it is queued or waiting. It sends
 `request` on `ports.output` and resolves with the `count` SysEx messages on `ports.input` that `accept(data, index)`
 takes (default 1, timeout 2000 ms from sending or the last part). Too slow: `SysexTimeoutError` with `received`.
 `paceMs` is the least time between two requests on the same output, kept across calls. Storage recipes read through it.
