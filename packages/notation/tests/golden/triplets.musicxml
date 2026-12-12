@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+<work><work-title>Untitled</work-title></work>
+<identification>
+<encoding><software>Miditools Score</software></encoding></identification>
+<part-list>
+<score-part id="p1"><part-name>Lead</part-name><part-abbreviation>Lead</part-abbreviation>
+<score-instrument id="p1-I1"><instrument-name>Lead</instrument-name></score-instrument>
+<midi-instrument id="p1-I1"><midi-channel>1</midi-channel></midi-instrument>
+</score-part>
+</part-list>
+<part id="p1">
+<measure number="1">
+<attributes><divisions>480</divisions><key><fifths>4</fifths><mode>minor</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo="100"/></direction>
+<note dynamics="88.89"><pitch><step>B</step><alter>1</alter><octave>3</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><accidental>sharp</accidental><beam number="1">begin</beam><notations><tuplet type="start" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">continue</beam></note>
+<note dynamics="88.89"><pitch><step>C</step><alter>2</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><accidental>double-sharp</accidental><beam number="1">end</beam><notations><tuplet type="stop" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>D</step><alter>1</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">begin</beam><notations><tuplet type="start" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>E</step><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">continue</beam></note>
+<note dynamics="88.89"><pitch><step>B</step><alter>1</alter><octave>3</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">end</beam><notations><tuplet type="stop" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><accidental>sharp</accidental><beam number="1">begin</beam><notations><tuplet type="start" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>C</step><alter>2</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><accidental>double-sharp</accidental><beam number="1">continue</beam></note>
+<note dynamics="88.89"><pitch><step>D</step><alter>1</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">end</beam><notations><tuplet type="stop" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>E</step><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">begin</beam><notations><tuplet type="start" number="1"/></notations></note>
+<note dynamics="88.89"><pitch><step>B</step><alter>1</alter><octave>3</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">continue</beam></note>
+<note dynamics="88.89"><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>160</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><accidental>sharp</accidental><beam number="1">end</beam><notations><tuplet type="stop" number="1"/></notations></note>
+<barline location="right"><bar-style>light-heavy</bar-style></barline>
+</measure>
+</part>
+</score-partwise>

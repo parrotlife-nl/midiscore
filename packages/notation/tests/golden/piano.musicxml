@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+<work><work-title>Untitled</work-title></work>
+<identification>
+<encoding><software>Miditools Score</software></encoding></identification>
+<part-list>
+<score-part id="p1"><part-name>Piano</part-name><part-abbreviation>Pia.</part-abbreviation>
+<score-instrument id="p1-I1"><instrument-name>Piano</instrument-name></score-instrument>
+<midi-instrument id="p1-I1"><midi-channel>1</midi-channel></midi-instrument>
+</score-part>
+</part-list>
+<part id="p1">
+<measure number="1">
+<attributes><divisions>480</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome></direction-type><sound tempo="120"/></direction>
+<note dynamics="100.00"><pitch><step>C</step><octave>3</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type></note>
+<note dynamics="100.00"><pitch><step>F</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+<note dynamics="100.00"><pitch><step>G</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><pitch><step>A</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+<note dynamics="100.00"><pitch><step>G</step><octave>2</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type></note>
+<note dynamics="100.00"><pitch><step>A</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+<note dynamics="100.00"><pitch><step>G</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><pitch><step>F</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+</measure>
+<measure number="2">
+<note dynamics="100.00"><pitch><step>F</step><octave>2</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type></note>
+<note dynamics="100.00"><pitch><step>F</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+<note dynamics="100.00"><pitch><step>G</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><pitch><step>A</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+<note dynamics="100.00"><pitch><step>B</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><pitch><step>A</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+<note dynamics="100.00"><pitch><step>G</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+<note dynamics="100.00"><pitch><step>F</step><octave>4</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+</measure>
+<measure number="3">
+<note dynamics="100.00"><pitch><step>C</step><octave>3</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><pitch><step>D</step><octave>3</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><chord/><pitch><step>F</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><pitch><step>E</step><octave>3</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><pitch><step>F</step><octave>3</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+<note dynamics="100.00"><chord/><pitch><step>A</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+</measure>
+<measure number="4">
+<note dynamics="100.00"><pitch><step>C</step><octave>5</octave></pitch><duration>960</duration><voice>1</voice><type>half</type></note>
+<note><rest/><duration>960</duration><voice>1</voice><type>half</type></note>
+<barline location="right"><bar-style>light-heavy</bar-style></barline>
+</measure>
+</part>
+</score-partwise>

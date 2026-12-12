@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+<meiHead><fileDesc><titleStmt>
+<title>Untitled</title>
+</titleStmt><pubStmt/></fileDesc></meiHead>
+<music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" key.sig="0" key.mode="major">
+<staffGrp bar.thru="false">
+<staffDef n="1" lines="5" clef.shape="G" clef.line="2"><label>Sax</label><labelAbbr>Sax</labelAbbr></staffDef>
+</staffGrp></scoreDef><section>
+<measure n="1" xml:id="m1">
+<staff n="1"><layer n="1">
+<beam><note xml:id="nhs002" pname="c" oct="4" dur="8"></note><note xml:id="nhs004" pname="d" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs006" pname="e" oct="4" dur="8"></note><note xml:id="nhs008" pname="f" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00a" pname="g" oct="4" dur="8"></note><note xml:id="nhs00c" pname="f" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00e" pname="e" oct="4" dur="8"></note><note xml:id="nhs00g" pname="d" oct="4" dur="8"></note></beam>
+</layer></staff>
+<tempo staff="1" tstamp="1" midi.bpm="120" place="above" type="plain">    = 120</tempo>
+<dir staff="1" tstamp="1" place="above">Swing 64%</dir>
+</measure>
+<measure n="2" xml:id="m2">
+<staff n="1"><layer n="1">
+<beam><note xml:id="nhs00i" pname="c" oct="4" dur="8"></note><note xml:id="nhs00k" pname="e" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00m" pname="g" oct="4" dur="8"></note><note xml:id="nhs00o" pname="c" oct="5" dur="8"></note></beam>
+<beam><note xml:id="nhs00q" pname="b" oct="4" dur="8"></note><note xml:id="nhs00s" pname="g" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00u" pname="f" oct="4" dur="8"></note><note xml:id="nhs00w" pname="d" oct="4" dur="8"></note></beam>
+</layer></staff>
+</measure>
+<measure n="3" xml:id="m3">
+<staff n="1"><layer n="1">
+<beam><note xml:id="nhs00y" pname="e" oct="4" dur="8"></note><note xml:id="nhs0010" pname="f" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs0012" pname="g" oct="4" dur="8"></note><note xml:id="nhs0014" pname="a" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs0016" pname="b" oct="4" dur="8"></note><note xml:id="nhs0018" pname="c" oct="5" dur="8"></note></beam>
+<beam><note xml:id="nhs001a" pname="d" oct="5" dur="8"></note><note xml:id="nhs001c" pname="c" oct="5" dur="8"></note></beam>
+</layer></staff>
+</measure>
+<measure n="4" xml:id="m4" right="end">
+<staff n="1"><layer n="1">
+<beam><note xml:id="nhs001e" pname="c" oct="5" dur="8"></note><note xml:id="nhs001g" pname="b" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs001i" pname="a" oct="4" dur="8"></note><note xml:id="nhs001k" pname="g" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs001m" pname="f" oct="4" dur="8"></note><note xml:id="nhs001o" pname="e" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs001q" pname="d" oct="4" dur="8"></note><note xml:id="nhs001s" pname="c" oct="4" dur="8"></note></beam>
+</layer></staff>
+</measure>
+</section></score></mdiv></body></music></mei>

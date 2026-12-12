@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+<meiHead><fileDesc><titleStmt>
+<title>Untitled</title>
+</titleStmt><pubStmt/></fileDesc></meiHead>
+<music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" key.sig="0" key.mode="major">
+<staffGrp bar.thru="false">
+<staffDef n="1" lines="5" clef.shape="perc"><label>Drums</label><labelAbbr>Dru.</labelAbbr></staffDef>
+</staffGrp></scoreDef><section>
+<measure n="1" xml:id="m1">
+<staff n="1"><layer n="1">
+<beam><chord xml:id="nhs003" dur="8" stem.dir="up"><note xml:id="mhs001" pname="f" oct="4"></note><note xml:id="mhs002" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs005" pname="g" oct="5" head.shape="x" dur="8" stem.dir="up"></note></beam>
+<beam><chord xml:id="nhs008" dur="8" stem.dir="up"><note xml:id="mhs006" pname="c" oct="5"></note><note xml:id="mhs007" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs00a" pname="g" oct="5" head.shape="x" dur="8" stem.dir="up"></note></beam>
+<beam><chord xml:id="nhs00d" dur="8" stem.dir="up"><note xml:id="mhs00b" pname="f" oct="4"></note><note xml:id="mhs00c" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs00f" pname="g" oct="5" head.shape="x" dur="16" stem.dir="up"></note><note xml:id="nhs00h" pname="f" oct="4" dur="16" stem.dir="up"></note></beam>
+<beam><chord xml:id="nhs00k" dur="8" stem.dir="up"><note xml:id="mhs00i" pname="c" oct="5"></note><note xml:id="mhs00j" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs00m" pname="g" oct="5" head.shape="x" dur="16" stem.dir="up"><artic artic="open" place="above"/></note><note xml:id="nhs00o" pname="c" oct="5" head.mod="paren" dur="16" stem.dir="up"></note></beam>
+</layer></staff>
+<tempo staff="1" tstamp="1" midi.bpm="120" place="above" type="plain">    = 120</tempo>
+</measure>
+<measure n="2" xml:id="m2" right="end">
+<staff n="1"><layer n="1">
+<beam><chord xml:id="nhs00r" dur="8" stem.dir="up"><note xml:id="mhs00p" pname="f" oct="4"></note><note xml:id="mhs00q" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs00t" pname="g" oct="5" head.shape="x" dur="8" stem.dir="up"></note></beam>
+<beam><chord xml:id="nhs00w" dur="8" stem.dir="up"><note xml:id="mhs00u" pname="c" oct="5"></note><note xml:id="mhs00v" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs00y" pname="g" oct="5" head.shape="x" dur="8" stem.dir="up"></note></beam>
+<beam><chord xml:id="nhs0011" dur="8" stem.dir="up"><note xml:id="mhs00z" pname="f" oct="4"></note><note xml:id="mhs0010" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs0013" pname="g" oct="5" head.shape="x" dur="16" stem.dir="up"></note><note xml:id="nhs0015" pname="f" oct="4" dur="16" stem.dir="up"></note></beam>
+<beam><chord xml:id="nhs0018" dur="8" stem.dir="up"><note xml:id="mhs0016" pname="c" oct="5"></note><note xml:id="mhs0017" pname="g" oct="5" head.shape="x"></note></chord><note xml:id="nhs001a" pname="g" oct="5" head.shape="x" dur="16" stem.dir="up"><artic artic="open" place="above"/></note><note xml:id="nhs001c" pname="c" oct="5" head.mod="paren" dur="16" stem.dir="up"></note></beam>
+</layer></staff>
+</measure>
+</section></score></mdiv></body></music></mei>

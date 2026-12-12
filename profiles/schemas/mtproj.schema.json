@@ -37,6 +37,7 @@
           "visible": { "type": "boolean" },
           "order": { "type": "number" },
           "grandStaff": { "type": "boolean" },
+          "twoVoices": { "type": "boolean", "description": "Split each staff into an upper and a lower voice; absent means false." },
           "device": { "$ref": "device-extension.schema.json#/$defs/id", "description": "Device profile id; absent means General MIDI." }
         }
       }
