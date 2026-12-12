@@ -11,6 +11,9 @@ import indexSchema from '../../../../profiles/schemas/device-profile-index.schem
 import vocabularySchema from '../../../../profiles/schemas/vocabulary.schema.json';
 import mtprojSchema from '../../../../profiles/schemas/mtproj.schema.json';
 import mtrunSchema from '../../../../profiles/schemas/mtrun.schema.json';
+import analyzerSessionSchema from '../../../../profiles/schemas/analyzer-session.schema.json';
+import analyzerBarsSchema from '../../../../profiles/schemas/analyzer-bars.schema.json';
+import analyzerMarkersSchema from '../../../../profiles/schemas/analyzer-markers.schema.json';
 import shelfSchema from '../../../../profiles/schemas/shelf.schema.json';
 import setupsSchema from '../../../../profiles/schemas/setups.schema.json';
 
@@ -24,6 +27,9 @@ const SCHEMAS: Record<string, Schema> = {
   'device-profile-index.schema.json': indexSchema,
   'mtproj.schema.json': mtprojSchema,
   'mtrun.schema.json': mtrunSchema,
+  'analyzer-session.schema.json': analyzerSessionSchema,
+  'analyzer-bars.schema.json': analyzerBarsSchema,
+  'analyzer-markers.schema.json': analyzerMarkersSchema,
   'shelf.schema.json': shelfSchema,
   'setups.schema.json': setupsSchema,
 };
