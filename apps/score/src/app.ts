@@ -33,6 +33,7 @@ import {
   abbreviate,
   defaultChannel,
   defaultSettings,
+  detectKeyChanges,
   exportMidiNotated,
   exportMidiPlayed,
   exportMusicXml,
@@ -44,6 +45,7 @@ import {
   type Engraver,
   type Engraving,
   type Event as ScoreEvent,
+  type KeyChange,
   type ScoreModel,
   type TranscriptionInfo,
   type TranscriptionSettings,
@@ -52,7 +54,6 @@ import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, 
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
 import { estimateTempo, type TempoEstimate } from './tempoestimate';
-import { detectKeyChanges, type KeyChange } from './keychanges';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
