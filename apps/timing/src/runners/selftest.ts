@@ -82,9 +82,9 @@ export const selfTestRunner: Runner = (ctx) =>
         (session as ReturnType<typeof ownClockSession> | null)?.stop();
       },
       async finish(stoppedEarly) {
-        const s = session as ReturnType<typeof ownClockSession> | null;
-        const input = inputPrecision(stamps, s?.raw.pulses);
+        const input = inputPrecision(stamps);
         const result: SelfTestResult = { test: 'self-test', input };
+        const s = session as ReturnType<typeof ownClockSession> | null;
         if (!s) return { raw: null, result, judgement: null };
         const output = outputScheduling(s.raw.pulses);
         if (output) result.output = output;
