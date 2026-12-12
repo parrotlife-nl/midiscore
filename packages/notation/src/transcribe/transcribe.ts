@@ -47,6 +47,7 @@ import { barContext, splitSpan } from './notate';
 import { assignBeams } from './beams';
 import { graceEvents, graceNotes } from './grace';
 import { assignVoices } from './voices';
+import { detectTrills } from './trill';
 
 export interface TranscriptionInfo {
   keyCandidates: KeyCandidate[];
@@ -65,6 +66,7 @@ interface ONote {
   on: number; // unswung raw onset tick
   off: number; // unswung raw off tick
   drum?: DrumMapEntry;
+  trill?: boolean;
 }
 
 interface Onset {
@@ -115,21 +117,24 @@ export function transcribe(
   for (const ch of visible) {
     const cfg = chanCfg(ch);
     const chNotes = all.filter((n) => n.ch === ch);
+    // Trills merge before quantisation and the hand and voice splits, so they are one long note from the start.
+    const { notes: merged, trills } = cfg.drum ? { notes: chNotes, trills: new Set<RawNote>() } : detectTrills(chNotes);
     // Grace notes take no time in the bar, so they are left out of quantisation and its grid choice.
-    const graceGroups = cfg.drum ? [] : graceNotes(chNotes, uns, bars, gridFor);
+    const graceGroups = cfg.drum ? [] : graceNotes(merged, uns, bars, gridFor);
     const isGrace = new Set(graceGroups.flatMap((g) => g.graces.flat()));
-    const notes = chNotes.filter((n) => !isGrace.has(n));
+    const notes = merged.filter((n) => !isGrace.has(n));
     const on = notes.map((n) => Math.max(0, uns(n.on)));
     const { q, beats } = quantizeOnsets(on, bars, gridFor);
     const byAt = new Map<number, ONote[]>();
     notes.forEach((n, i) => {
-      const o: ONote = { pitch: n.pitch, vel: n.vel, raw: n, on: on[i], off: Math.max(on[i] + 1, uns(n.off)) };
+      const o: ONote = { pitch: n.pitch, vel: n.vel, raw: n, on: on[i], off: Math.max(on[i] + 1, uns(n.off)), trill: trills.has(n) || undefined };
       if (cfg.drum) o.drum = cfg.drumMap.find((d) => d.notes.includes(n.pitch)) ?? FALLBACK_DRUM;
       const list = byAt.get(q[i]) ?? [];
       const dup = list.find((x) => (cfg.drum ? x.drum === o.drum : x.pitch === o.pitch));
       if (dup) {
         dup.vel = Math.max(dup.vel, o.vel);
         dup.off = Math.max(dup.off, o.off);
+        dup.trill ||= o.trill;
       } else list.push(o);
       byAt.set(q[i], list);
     });
@@ -374,6 +379,7 @@ function buildPart(
   const useStacc = !drum && cfg.articulations && staccShare <= settings.staccatoMaxShare;
   const mostlyStacc = staccShare > 0.5;
   onsets.forEach((o, i) => {
+    if (!drum && o.notes.some((n) => n.trill)) o.marks.push('trill');
     if (!cfg.articulations) return;
     if (vels[i] >= accentAt) o.marks.push('accent');
     if (useStacc && o.stacc) o.marks.push('staccato');

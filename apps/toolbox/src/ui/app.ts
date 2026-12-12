@@ -256,9 +256,6 @@ export class App {
         want.set(k, left - 1);
       }
     }
-    // Selecting none first makes the roll restate its "1 note selected" line, which it keeps while the selected ids
-    // stay the same even when the note changed (asked of Core in #8).
-    this.roll.selectNone();
     this.roll.select(ids);
   }
 
@@ -426,17 +423,6 @@ export class App {
     const k = e.key.toLowerCase();
     const inField = t.matches('select, input');
     if (e.defaultPrevented) return; // the roll used the key
-    if (this.centre === 'file' && this.roll.focused && e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      // Louder or softer by one: not in core's key map yet (asked in #8).
-      const sel = this.selectedNotes();
-      if (sel.length) {
-        e.preventDefault();
-        const d = e.key === 'ArrowUp' ? 1 : -1;
-        const label = d > 0 ? 'Louder' : 'Softer';
-        this.edit(sel.map((n) => ({ t: 'vel', n: n.on, vel: Math.max(1, Math.min(127, n.vel + d)) })), sel.length === 1 ? `${label} note` : `${label} ${sel.length} notes`, sel);
-      }
-      return;
-    }
 
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
       const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
