@@ -9,12 +9,16 @@ export const DEVICE_BPM_MIN = 20;
 export const DEVICE_BPM_MAX = 300;
 export const ACCURACY_NEEDS_TEMPO = 'Enter the tempo set on the device to see how accurate its clock is.';
 
-/** The field's text → BPM, null for empty (unknown), or undefined when it is not a tempo the field accepts. */
-export function parseDeviceBpm(text: string): number | null | undefined {
-  const t = text.trim();
-  if (t === '') return null;
-  if (!/^\d+(\.\d)?$/.test(t)) return undefined;
-  const bpm = Number(t);
+export const ACCURACY_EXPLAINED = 'How far the clock runs fast (+) or slow (−) against that tempo, in parts per million.';
+export const USE_A_POINT = 'Use a point, e.g. 120.5';
+
+/**
+ * The number a number field read → BPM rounded to one decimal, null for an empty field (unknown), or undefined when
+ * it is out of range. Reading the field's number, not its text, accepts every spelling the browser does ("1e2", "120.50").
+ */
+export function deviceBpm(value: number): number | null | undefined {
+  if (Number.isNaN(value)) return null;
+  const bpm = Math.round(value * 10) / 10;
   return bpm >= DEVICE_BPM_MIN && bpm <= DEVICE_BPM_MAX ? bpm : undefined;
 }
 
@@ -45,10 +49,11 @@ function deviceTempoField() {
     input.removeAttribute('aria-invalid');
   };
   const commit = () => {
-    // A browser's number input reports text it cannot read as an empty value; that is not "unknown".
-    const bpm = input.validity.badInput ? undefined : parseDeviceBpm(input.value);
+    // A number field reports text it cannot read ("120,5") as empty; that is a typo, not "unknown".
+    const bad = input.validity.badInput;
+    const bpm = bad ? undefined : deviceBpm(input.valueAsNumber);
     if (bpm === undefined) {
-      msg.textContent = `Enter a tempo from ${DEVICE_BPM_MIN} to ${DEVICE_BPM_MAX} BPM, one decimal at most, or leave it empty.`;
+      msg.textContent = bad ? USE_A_POINT : `Enter a tempo from ${DEVICE_BPM_MIN} to ${DEVICE_BPM_MAX} BPM, or leave it empty.`;
       input.setAttribute('aria-invalid', 'true');
       return;
     }
@@ -136,12 +141,13 @@ export const tempoCard: CardModule = {
             d.tempoPpm !== null
               ? h(
                   'p',
-                  { class: 'sub accuracy', title: `Tempo accuracy: how far the clock runs from the tempo set on the device, in parts per million. ${d.accuracy ? VERDICT_EXPLANATIONS[d.accuracy.verdict] : ''}` },
+                  { class: 'sub accuracy', title: d.accuracy ? VERDICT_EXPLANATIONS[d.accuracy.verdict] : '' },
                   'Accuracy ',
                   h('strong', {}, verdictWord(d.accuracy)),
                   h('span', { class: 'num dim' }, ` · ${d.tempoPpm > 0 ? '+' : ''}${fixed(d.tempoPpm, 0)} ppm`),
                 )
               : h('p', { class: 'sub dim accuracy' }, ACCURACY_NEEDS_TEMPO),
+            d.tempoPpm !== null ? h('p', { class: 'sub dim accuracy-why' }, ACCURACY_EXPLAINED) : '',
           );
         }
       },

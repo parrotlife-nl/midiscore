@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /** The Tempo card's "tempo set on the device" field: it sets EngineOptions.nominalBpm, the only reference for tempo accuracy. */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { emptySnapshot, type Snapshot } from '../src/engine';
 import type { CardEnv } from '../src/ui/cards/card';
-import { ACCURACY_NEEDS_TEMPO, parseDeviceBpm, tempoCard } from '../src/ui/cards/tempo';
+import { ACCURACY_EXPLAINED, ACCURACY_NEEDS_TEMPO, deviceBpm, tempoCard, USE_A_POINT } from '../src/ui/cards/tempo';
 
 function clockSnap(ppm: number | null): Snapshot {
   const s = emptySnapshot();
@@ -44,11 +44,44 @@ function setup(nominalBpm: number | null = null) {
 }
 
 describe('tempo set on the device', () => {
-  test('parses 20–300 BPM with one decimal; empty is unknown', () => {
-    expect(parseDeviceBpm('120')).toBe(120);
-    expect(parseDeviceBpm(' 98.5 ')).toBe(98.5);
-    expect(parseDeviceBpm('')).toBeNull();
-    for (const bad of ['19.9', '300.1', '120.25', 'abc', '-5']) expect(parseDeviceBpm(bad)).toBeUndefined();
+  test('reads the field’s number: 20–300 BPM rounded to one decimal; empty is unknown', () => {
+    expect(deviceBpm(120)).toBe(120);
+    expect(deviceBpm(120.25)).toBe(120.3);
+    expect(deviceBpm(NaN)).toBeNull();
+    for (const bad of [19.9, 300.1, -5]) expect(deviceBpm(bad)).toBeUndefined();
+  });
+
+  test('every spelling the number field reads is accepted: "1e2", "120.50"', () => {
+    const { calls, type } = setup();
+    type('1e2');
+    type('120.50');
+    expect(calls).toEqual([100, 120.5]);
+  });
+
+  test('text the number field cannot read (a decimal comma) asks for a point and leaves the option alone', () => {
+    const { calls, input, body } = setup();
+    // jsdom has no badInput; a browser sets it for "120,5" and reports the value as empty.
+    Object.defineProperty(input, 'validity', { value: { badInput: true } });
+    input.value = '';
+    input.dispatchEvent(new Event('change'));
+    expect(calls).toEqual([]);
+    expect(body.el.querySelector('.device-tempo [role=status]')!.textContent).toBe(USE_A_POINT);
+  });
+
+  test('Escape drops the edit, restores the tempo in use and leaves the field', () => {
+    const { calls, type, input, body } = setup();
+    const frame = document.createElement('section');
+    frame.className = 'card';
+    frame.tabIndex = 0;
+    frame.append(body.el);
+    document.body.replaceChildren(frame);
+    type('112');
+    input.focus();
+    input.value = '150';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(input.value).toBe('112');
+    expect(document.activeElement).toBe(frame);
+    expect(calls).toEqual([112]);
   });
 
   test('the field is labelled and explained', () => {
@@ -81,6 +114,7 @@ describe('tempo set on the device', () => {
     expect(body.el.querySelector('.accuracy')!.textContent).toBe(ACCURACY_NEEDS_TEMPO);
     body.update(clockSnap(12.4), { spark: 'tempo' }, { ...env, nominalBpm: 120 });
     expect(body.el.querySelector('.accuracy')!.textContent).toMatch(/\+12 ppm/);
+    expect(body.el.querySelector('.accuracy-why')!.textContent).toBe(ACCURACY_EXPLAINED);
   });
 
   test('the field shows the option (a restored session), but not over what the user is typing', () => {
@@ -92,5 +126,19 @@ describe('tempo set on the device', () => {
     body.update(clockSnap(null), { spark: 'tempo' }, { ...env, nominalBpm: 110 });
     expect(input.value).toBe('13');
     expect(document.activeElement).toBe(input);
+  });
+
+  test('setting the tempo while stopped analyses the session again against it', async () => {
+    const sent: { type: string; options?: unknown }[] = [];
+    // The app starts its analysis worker on construction; jsdom has none, and the test reads what is sent instead.
+    vi.stubGlobal('Worker', class { postMessage(m: never) { sent.push(m); } });
+    const { App } = await import('../src/ui/app');
+    const app = new App() as unknown as { session: unknown[]; cardEnv(): CardEnv; options: { nominalBpm: number | null } };
+    app.session = [{ t: 0, port: 'demo', bytes: [0xf8] }];
+    app.cardEnv().setNominalBpm(120);
+    expect(app.options.nominalBpm).toBe(120);
+    expect(sent.map((m) => m.type)).toEqual(['options', 'analyze-file']);
+    expect(sent[1].options).toMatchObject({ nominalBpm: 120 });
+    vi.unstubAllGlobals();
   });
 });
