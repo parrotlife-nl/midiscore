@@ -69,7 +69,7 @@ type Drag =
   | { kind: 'draw'; lane: RollLane; pitch: number; from: number; start: number; end: number; vel: number }
   /** On empty space: a rubber band adding to `base`. */
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; base: Set<string> }
-  /** On a velocity bar: that note's velocity. */
+  /** On a velocity bar: that note's velocity, or the whole selection's when the note is selected. */
   | { kind: 'velbar'; note: RollNote; vel: number }
   /** On empty velocity lane: a line whose height sets the velocities it crosses. */
   | { kind: 'velline'; x0: number; v0: number; x1: number; v1: number }
@@ -135,6 +135,9 @@ export class EditableRoll {
   private ppb = 32; // pixels per beat (quarter)
   private fitted = false;
   private drag: Drag | null = null;
+  /** The pointer a drag holds captured, and the selection before its press, both for cancelling it. */
+  private dragPointer = 0;
+  private dragSelection = new Set<string>();
   private colors: Colors | null = null;
   /** Ids the host returned for added notes, selected once they appear in the data. */
   private pendingSelect: string[] | null = null;
@@ -197,13 +200,7 @@ export class EditableRoll {
     this.scroller.addEventListener('pointerdown', (e) => this.onDown(e));
     this.scroller.addEventListener('pointermove', (e) => this.onMove(e));
     this.scroller.addEventListener('pointerup', (e) => this.onUp(e));
-    this.scroller.addEventListener('pointercancel', () => {
-      // A cancelled ruler drag leaves the loop as it was, not half-dragged and out of step with playback.
-      if (this.drag?.kind === 'ruler') this.loop = this.drag.before;
-      this.drag = null;
-      this.preview = null;
-      this.draw();
-    });
+    this.scroller.addEventListener('pointercancel', () => this.cancelDrag());
     this.scroller.addEventListener('keydown', (e) => this.onKey(e));
     this.resizer = new ResizeObserver(() => this.layout());
     this.resizer.observe(area);
@@ -220,7 +217,7 @@ export class EditableRoll {
     this.darkQuery.removeEventListener('change', this.onScheme);
     if (this.fitFrame) cancelAnimationFrame(this.fitFrame);
     this.fitFrame = 0;
-    this.drag = null;
+    this.cancelDrag();
   }
 
   /** Re-reads the colour tokens and redraws; call it after switching the page theme. */
@@ -286,6 +283,21 @@ export class EditableRoll {
     if (!ids.length) return;
     if (ids.every((id) => this.byId.has(id))) this.setSelection(new Set(ids));
     else this.pendingSelect = ids;
+  }
+
+  /**
+   * Drops the drag under way without sending anything: the preview goes, the loop and the selection are what they
+   * were before the press, so a cancelled ruler drag never leaves the loop out of step with playback.
+   */
+  private cancelDrag(): boolean {
+    const d = this.drag;
+    if (!d) return false;
+    this.drag = null;
+    this.preview = null;
+    if (d.kind === 'ruler') this.loop = d.before;
+    if (this.scroller.hasPointerCapture(this.dragPointer)) this.scroller.releasePointerCapture(this.dragPointer);
+    this.setSelection(new Set([...this.dragSelection].filter((id) => this.byId.has(id))));
+    return true;
   }
 
   private get step() {
@@ -680,8 +692,9 @@ export class EditableRoll {
         const n = l.notes[i];
         if (n.start > tB) break;
         if (n.start < tA) continue;
-        const bh = ((d?.kind === 'velbar' && d.note.id === n.id ? d.vel : n.vel) / 127) * vh;
         const on = sel.has(n.id);
+        const dragged = d?.kind === 'velbar' && (d.note.id === n.id || (on && sel.has(d.note.id)));
+        const bh = ((dragged ? d.vel : n.vel) / 127) * vh;
         g.fillStyle = on ? c.accent : c.data;
         g.globalAlpha = on ? 1 : 0.6;
         g.fillRect(Math.round(X(n.start)), base - bh, on ? 4 : 3, bh);
@@ -716,6 +729,10 @@ export class EditableRoll {
 
   /** Keys reach the roll only on its focused scroll area, so typing in the toolbar's controls never edits notes. */
   private onKey(e: KeyboardEvent) {
+    // Typing in a form field keeps its own keys: Backspace there must never delete notes.
+    if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea, [contenteditable="true"]')) return;
+    // Escape first cancels a drag in progress; without one it selects none, through the key map.
+    if (e.key === 'Escape' && this.cancelDrag()) return;
     if (e.target !== this.scroller || this.drag) return;
     const a = rollKeyAction(e);
     if (a && this.act(a)) e.preventDefault();
@@ -816,6 +833,8 @@ export class EditableRoll {
     if (x > this.w || y > this.h) return; // on a scrollbar
     this.scroller.focus();
     e.preventDefault();
+    this.dragPointer = e.pointerId;
+    this.dragSelection = new Set(this.selected);
     const v = this.geometry();
     if (y < RULER_H) {
       if (x < LABEL_W) return;
@@ -958,9 +977,15 @@ export class EditableRoll {
       case 'draw':
         this.send([{ kind: 'add', track: d.lane.track, ch: d.lane.ch, pitch: d.pitch, vel: d.vel, start: d.start, end: d.end }], 'Draw note');
         break;
-      case 'velbar':
-        if (d.vel !== d.note.vel) this.send([{ kind: 'velocity', id: d.note.id, vel: d.vel }], 'Change velocity');
+      case 'velbar': {
+        if (!this.selected.has(d.note.id)) {
+          if (d.vel !== d.note.vel) this.send([{ kind: 'velocity', id: d.note.id, vel: d.vel }], 'Change velocity');
+          break;
+        }
+        const edits: RollEdit[] = sel.filter((n) => n.vel !== d.vel).map((n) => ({ kind: 'velocity', id: n.id, vel: d.vel }));
+        if (edits.length) this.send(edits, `Change velocity of ${notesWord(edits.length)}`);
         break;
+      }
       case 'velline': {
         if (Math.abs(d.x1 - d.x0) < CLICK_SLOP) break;
         const pool = sel.length ? sel : this.data.notes;
