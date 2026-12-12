@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { readMidiFile, type MidiFileModel } from '@miditools/core';
 import { emptySnapshot, type EngineInput, type Meter, type Snapshot } from '../src/engine';
 import { PPQ, rangeEvents } from '../src/export/midi';
-import { dashboardShot, paintDashboard, svgDataUrl, type Palette } from '../src/export/png';
+import { canvasScale, dashboardShot, MAX_AREA, MAX_SIDE, paintDashboard, svgDataUrl, type Palette } from '../src/export/png';
 import { ExportMenu, type ExportSource } from '../src/ui/export';
 import type { Marker } from '../src/ui/markers';
 
@@ -21,7 +21,7 @@ const marker = (id: number, bar: number): Marker => ({ id, bar, beat: 1, t: 1000
 
 const events: EngineInput[] = [
   on(1000, 62), off(1500, 62), // before the range: left out
-  cc(2000, 10), // before the range: left out
+  cc(2000, 10), // before the range: the volume in force at its start
   on(2500, 60), // sounding at the range start: starts at tick 0
   cc(3200, 20),
   off(3500, 60),
@@ -50,6 +50,7 @@ describe('marker range', () => {
   test('rangeEvents clips notes at both edges and keeps only what lies between', () => {
     const got = rangeEvents(events, 3000, 7000);
     expect(got.map((e) => [e.t, ...e.bytes])).toEqual([
+      [3000, 0xb0, 7, 10],
       [3000, 0x90, 60, 90],
       [3200, 0xb0, 7, 20],
       [3500, 0x80, 60, 0],
@@ -57,6 +58,26 @@ describe('marker range', () => {
       [5000, 0x80, 64, 0],
       [6500, 0x90, 67, 90],
       [7000, 0x80, 67, 0],
+    ]);
+  });
+
+  test('the channel setup in force at the start comes first; sustain and bend left on are released at the end', () => {
+    const ev = (t: number, ...bytes: number[]): EngineInput => ({ port: 'p', t, bytes });
+    const got = rangeEvents(
+      [ev(0, 0xb1, 0, 1), ev(0, 0xc1, 5), ev(0, 0xc1, 9), ev(10, 0xb1, 64, 127), ev(20, 0xb1, 1, 50), ev(30, 0xe1, 0, 0x50), ev(40, 0xe1, 0, 0x40), ev(150, 0xe1, 0, 0x60), ev(160, 0x91, 60, 80)],
+      100,
+      200,
+    );
+    expect(got.map((e) => [e.t, ...e.bytes])).toEqual([
+      [100, 0xb1, 0, 1], // bank before the program it selects
+      [100, 0xc1, 9], // the last program, not the first
+      [100, 0xb1, 64, 127],
+      [100, 0xe1, 0, 0x40],
+      [150, 0xe1, 0, 0x60],
+      [160, 0x91, 60, 80],
+      [200, 0x81, 60, 0],
+      [200, 0xb1, 64, 0],
+      [200, 0xe1, 0, 0x40],
     ]);
   });
 
@@ -75,6 +96,7 @@ describe('marker range', () => {
       expect(file.division).toEqual({ ppq: PPQ });
       const bar = 4 * PPQ;
       expect(channel(file).map((e) => [e.tick, e.type])).toEqual([
+        [0, 'controller'],
         [0, 'noteOn'],
         [bar / 10, 'controller'],
         [PPQ, 'noteOff'], // 500 ms in: one quarter
@@ -167,7 +189,9 @@ describe('dashboard PNG', () => {
     });
     const pal: Palette = { bg: '#000', card: '#111', line: '#222', text: '#fff', dim: '#999', font: '13px sans-serif' };
     const img = {} as CanvasImageSource;
-    await paintDashboard(ctx, shot, pal, async (g) => (g.el instanceof HTMLCanvasElement ? img : null));
+    const textOnly = await paintDashboard(ctx, shot, pal, async (g) => (g.el instanceof HTMLCanvasElement ? img : null));
+    // Key has only body text; Groove's picture failed.
+    expect(textOnly).toEqual(['Key', 'Groove']);
     expect(calls[0]).toEqual(['fillRect', 0, 0, 600, 450]);
     expect(calls.filter((c) => c[0] === 'drawImage')).toEqual([['drawImage', img, 10, 90, 280, 100]]);
     const texts = calls.filter((c) => c[0] === 'fillText').map((c) => c.slice(1, 4));
@@ -179,6 +203,14 @@ describe('dashboard PNG', () => {
       ['Groove', 8, 206],
       ['Straight 8ths', 8, 232],
     ]);
+  });
+
+  test('the canvas is scaled down to stay within the browser limits', () => {
+    expect(canvasScale(1600, 900, 2)).toBe(2);
+    expect(canvasScale(10000, 500, 2) * 10000).toBeCloseTo(MAX_SIDE);
+    const s = canvasScale(12000, 12000, 2);
+    expect((12000 * s) ** 2).toBeLessThanOrEqual(MAX_AREA + 1);
+    expect(12000 * s).toBeLessThanOrEqual(MAX_SIDE);
   });
 
   test('an SVG becomes a self-contained data URL at its on-screen size', () => {

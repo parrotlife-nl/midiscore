@@ -99,31 +99,68 @@ export function sessionModel(events: EngineInput[], opts: SessionMidiOptions): M
   return { format: 1, division: { ppq: PPQ }, tracks: [{ events: conductor, end }, ...tracks], chunks: [] };
 }
 
+
+/** Controllers whose value sets how the range sounds from its first tick: bank, volume, pan, expression, sustain. */
+const CARRIED_CC = [0, 32, 7, 10, 11, 64];
+const BEND_CENTRE = [0, 0x40];
+
+/** The setup of one port and channel: last program, carried controllers and pitch bend. */
+interface ChannelState {
+  port: string;
+  ch: number;
+  program?: number;
+  cc: Map<number, number>;
+  bend?: number[];
+}
+
 /**
  * The messages between two moments, for a marker range put on the shelf. Notes crossing an edge are clipped, not
  * dropped: a note already sounding at `startMs` starts there (same velocity), and one still sounding at `endMs` ends
- * there, so the range holds every note that sounds in it and leaves none hanging.
+ * there. The channel setup in force at the start (program, bank, volume, pan, expression, sustain, bend) comes first,
+ * so the range sounds as it did in the session; at the end, sustain and bend left on are released.
  */
 export function rangeEvents(events: EngineInput[], startMs: number, endMs: number): EngineInput[] {
   const sounding = new Map<string, EngineInput>();
+  const channels = new Map<string, ChannelState>();
   const out: EngineInput[] = [];
   let started = false;
   const start = () => {
     started = true;
+    for (const c of channels.values()) {
+      const at = (bytes: number[]) => out.push({ port: c.port, t: startMs, bytes });
+      // Bank select before the program change it applies to.
+      for (const n of [0, 32]) if (c.cc.has(n)) at([0xb0 | c.ch, n, c.cc.get(n)!]);
+      if (c.program !== undefined) at([0xc0 | c.ch, c.program]);
+      for (const n of [7, 10, 11, 64]) if (c.cc.has(n)) at([0xb0 | c.ch, n, c.cc.get(n)!]);
+      if (c.bend) at([0xe0 | c.ch, ...c.bend]);
+    }
     for (const e of sounding.values()) out.push({ port: e.port, t: startMs, bytes: [...e.bytes] });
   };
   for (const e of events) {
     if (e.t >= endMs) break;
     if (!started && e.t >= startMs) start();
-    const s = e.bytes[0] & 0xf0;
-    if (s === 0x80 || s === 0x90) {
-      const k = `${e.port}\u0000${e.bytes[0] & 15}\u0000${e.bytes[1]}`;
-      if (s === 0x90 && (e.bytes[2] ?? 0) > 0) sounding.set(k, e);
-      else sounding.delete(k);
+    const [st, a = 0, b = 0] = e.bytes;
+    const s = st & 0xf0;
+    if (s >= 0x80 && s <= 0xe0) {
+      const ck = `${e.port}\u0000${st & 15}`;
+      let c = channels.get(ck);
+      if (!c) channels.set(ck, (c = { port: e.port, ch: st & 15, cc: new Map() }));
+      if (s === 0xc0) c.program = a;
+      else if (s === 0xb0 && CARRIED_CC.includes(a)) c.cc.set(a, b);
+      else if (s === 0xe0) c.bend = [a, b];
+      else if (s === 0x80 || s === 0x90) {
+        const k = `${ck}\u0000${a}`;
+        if (s === 0x90 && b > 0) sounding.set(k, e);
+        else sounding.delete(k);
+      }
     }
     if (started) out.push(e);
   }
   if (!started) start();
   for (const e of sounding.values()) out.push({ port: e.port, t: endMs, bytes: [0x80 | (e.bytes[0] & 15), e.bytes[1], 0] });
+  for (const c of channels.values()) {
+    if ((c.cc.get(64) ?? 0) >= 64) out.push({ port: c.port, t: endMs, bytes: [0xb0 | c.ch, 64, 0] });
+    if (c.bend && (c.bend[0] !== BEND_CENTRE[0] || c.bend[1] !== BEND_CENTRE[1])) out.push({ port: c.port, t: endMs, bytes: [0xe0 | c.ch, ...BEND_CENTRE] });
+  }
   return out;
 }

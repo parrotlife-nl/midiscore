@@ -285,6 +285,9 @@ export class App {
       b.floor,
       this.settings.wrap(),
     );
+    // One drop-down panel at a time: they open in the same place under the bar and would cover each other.
+    const panels = [this.exportMenu.pop, this.openMenu, this.settings];
+    for (const p of panels) p.button.addEventListener('click', () => p.open && panels.forEach((o) => o !== p && o.open && o.setOpen(false)));
   }
 
   private lastInputsSig = '';

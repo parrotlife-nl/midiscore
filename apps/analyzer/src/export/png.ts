@@ -135,8 +135,12 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
   return `${s}…`;
 }
 
-/** Draws the shot into `ctx` (already scaled to CSS pixels). */
-export async function paintDashboard(ctx: CanvasRenderingContext2D, shot: DashboardShot, pal: Palette, load: Loader = loadGraphic): Promise<void> {
+/**
+ * Draws the shot into `ctx` (already scaled to CSS pixels). Returns the titles of the cards drawn as text only (a
+ * picture that failed, or a card whose content is neither a picture nor a big figure), so the user is told.
+ */
+export async function paintDashboard(ctx: CanvasRenderingContext2D, shot: DashboardShot, pal: Palette, load: Loader = loadGraphic): Promise<string[]> {
+  const textOnly: string[] = [];
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, shot.w, shot.h);
   ctx.textBaseline = 'top';
@@ -156,6 +160,7 @@ export async function paintDashboard(ctx: CanvasRenderingContext2D, shot: Dashbo
       if (img) ctx.drawImage(img, g.box.x, g.box.y, g.box.w, g.box.h);
       else faithful = false;
     }
+    if (!faithful) textOnly.push(c.title);
     if (!c.readout) continue;
     if (c.readoutBox) {
       ctx.fillStyle = pal.text;
@@ -168,8 +173,18 @@ export async function paintDashboard(ctx: CanvasRenderingContext2D, shot: Dashbo
       const x = c.box.x + (c.titleBox.x - c.box.x);
       const y = c.titleBox.y + c.titleBox.h + 8;
       ctx.fillText(fit(ctx, c.readout, c.box.w - 2 * (x - c.box.x)), x, y);
+      if (faithful) textOnly.push(c.title);
     }
   }
+  return textOnly;
+}
+
+/** Browsers refuse canvases past 16384 px a side or about 268 million px in all; a huge dashboard is drawn smaller. */
+export const MAX_SIDE = 16384;
+export const MAX_AREA = 268_000_000;
+
+export function canvasScale(w: number, h: number, dpr: number): number {
+  return Math.min(dpr, MAX_SIDE / w, MAX_SIDE / h, Math.sqrt(MAX_AREA / (w * h)));
 }
 
 /** The page's tokens, so the PNG looks like the dashboard. */
@@ -179,15 +194,16 @@ export function pagePalette(): Palette {
   return { bg: v('--frame-0', '#17181a'), card: v('--frame-1', '#1f2124'), line: v('--line', '#383c42'), text: v('--text', '#e6e7e9'), dim: v('--text-dim', '#9aa0a8'), font: `${v('--fs-body', '13px')} ${v('--font-ui', 'system-ui, sans-serif')}` };
 }
 
-export async function dashboardPng(grid: HTMLElement): Promise<Blob> {
+export async function dashboardPng(grid: HTMLElement): Promise<{ blob: Blob; textOnly: string[] }> {
   const shot = dashboardShot(grid);
-  const scale = window.devicePixelRatio || 1;
+  const scale = canvasScale(Math.max(1, shot.w), Math.max(1, shot.h), window.devicePixelRatio || 1);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(shot.w * scale));
   canvas.height = Math.max(1, Math.round(shot.h * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('this browser cannot draw the snapshot');
   ctx.scale(scale, scale);
-  await paintDashboard(ctx, shot, pagePalette());
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('this browser cannot make a PNG'))), 'image/png'));
+  const textOnly = await paintDashboard(ctx, shot, pagePalette());
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('this browser cannot make a PNG'))), 'image/png'));
+  return { blob, textOnly };
 }

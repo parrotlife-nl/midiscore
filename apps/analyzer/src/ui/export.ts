@@ -161,8 +161,9 @@ export class ExportMenu {
 
   private async png() {
     const name = exportName('png');
-    download(await dashboardPng(this.src.dashboard()), name, 'image/png');
-    this.src.say(`Saved ${name}.`);
+    const { blob, textOnly } = await dashboardPng(this.src.dashboard());
+    download(blob, name, 'image/png');
+    this.src.say(textOnly.length ? `Saved ${name}; ${textOnly.join(', ')} drawn as text only.` : `Saved ${name}.`);
   }
 
   private start(): number {

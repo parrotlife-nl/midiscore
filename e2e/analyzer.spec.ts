@@ -300,13 +300,15 @@ test('put the demo session on the shelf, open it from there, and save the dashbo
   const [png] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Dashboard as PNG' }).click()]);
   expect(png.suggestedFilename()).toMatch(/^analyzer-\d{4}-\d\d-\d\d-\d{4}\.png$/);
   expect([...readFileSync((await png.path())!).subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  await expect(page.locator('#status')).toContainText(`Saved ${png.suggestedFilename()}`);
 
   await panel.getByRole('button', { name: 'Put session on shelf' }).click();
   await expect(page.locator('#status')).toContainText(/"analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid" is on the shelf\./);
-  await page.keyboard.press('Escape');
 
+  // Opening the Open panel closes Export: one drop-down at a time.
   await page.getByRole('button', { name: 'Open…', exact: true }).click();
   const open = page.getByRole('region', { name: 'Open' });
+  await expect(panel).toBeHidden();
   const entry = open.getByRole('button', { name: /^Open analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid$/ });
   await entry.click();
   await expect(open).toBeHidden();
