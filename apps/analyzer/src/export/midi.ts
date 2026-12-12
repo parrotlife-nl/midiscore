@@ -98,3 +98,32 @@ export function sessionModel(events: EngineInput[], opts: SessionMidiOptions): M
   const end = Math.max(0, ...tracks.map((t) => t.end), ...conductor.map((e) => e.tick));
   return { format: 1, division: { ppq: PPQ }, tracks: [{ events: conductor, end }, ...tracks], chunks: [] };
 }
+
+/**
+ * The messages between two moments, for a marker range put on the shelf. Notes crossing an edge are clipped, not
+ * dropped: a note already sounding at `startMs` starts there (same velocity), and one still sounding at `endMs` ends
+ * there, so the range holds every note that sounds in it and leaves none hanging.
+ */
+export function rangeEvents(events: EngineInput[], startMs: number, endMs: number): EngineInput[] {
+  const sounding = new Map<string, EngineInput>();
+  const out: EngineInput[] = [];
+  let started = false;
+  const start = () => {
+    started = true;
+    for (const e of sounding.values()) out.push({ port: e.port, t: startMs, bytes: [...e.bytes] });
+  };
+  for (const e of events) {
+    if (e.t >= endMs) break;
+    if (!started && e.t >= startMs) start();
+    const s = e.bytes[0] & 0xf0;
+    if (s === 0x80 || s === 0x90) {
+      const k = `${e.port}\u0000${e.bytes[0] & 15}\u0000${e.bytes[1]}`;
+      if (s === 0x90 && (e.bytes[2] ?? 0) > 0) sounding.set(k, e);
+      else sounding.delete(k);
+    }
+    if (started) out.push(e);
+  }
+  if (!started) start();
+  for (const e of sounding.values()) out.push({ port: e.port, t: endMs, bytes: [0x80 | (e.bytes[0] & 15), e.bytes[1], 0] });
+  return out;
+}

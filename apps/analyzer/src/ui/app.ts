@@ -4,7 +4,7 @@
  * cards; the roll keeps its own note list from the raw events and redraws on animation frames.
  */
 import { clearNamespace, measureTimestampResolution } from '@miditools/core';
-import { h, ICON } from '@miditools/ui';
+import { h, ICON, mountShelf, type ShelfView } from '@miditools/ui';
 import { emptySnapshot, fileToInputs, type EngineInput, type EngineOptions, type FromWorker, type Snapshot, type WindowSize } from '../engine';
 import { DEMO, Inputs } from '../midi/inputs';
 import { createAnalysis, type Analysis } from './analysis';
@@ -12,6 +12,7 @@ import type { CardEnv } from './cards/card';
 import { Dashboard } from './dashboard';
 import { ExportMenu } from './export';
 import { Library } from './library';
+import { Popover } from './popover';
 import { defaultLayout } from './layout';
 import { Settings } from './settings';
 import { sameLink, type Link } from './link';
@@ -68,8 +69,12 @@ export class App {
     name: () => (this.source === 'file' && this.file ? this.file.name : 'Live session'),
     portName: (p) => this.portName(p),
     options: () => this.options,
+    dashboard: () => this.dashboard.el,
     say: (text, err) => this.flash(text, err),
   });
+  /** Open: a file from disk, or a MIDI file from the shared shelf (Core spec §4.7), through the same path. */
+  openMenu = new Popover('open-panel', 'Open…', 'Open a Standard MIDI File (.mid) from disk or from the shelf to analyse it', () => this.openShelf());
+  private shelf: ShelfView | null = null;
   /** The marker whose stored analysis the dashboard and roll show; null = live (or the stopped session's result). */
   viewing: Marker | null = null;
   /** The marker the note field below the Marker button is for. */
@@ -254,8 +259,13 @@ export class App {
       btn.addEventListener('click', () => this.setWindow(w));
       return btn;
     });
-    const openBtn = h('button', { class: 'btn', title: 'Open a Standard MIDI File (.mid) to analyse it' }, 'Open file…');
-    openBtn.addEventListener('click', () => this.el.file.click());
+    const pick = h('button', { class: 'btn small', type: 'button' }, 'Choose a MIDI file…');
+    pick.addEventListener('click', () => {
+      this.openMenu.setOpen(false);
+      this.el.file.click();
+    });
+    this.openMenu.panel.classList.add('open-panel');
+    this.openMenu.panel.append(pick, h('h2', { class: 'pop-title' }, 'From the shelf'), h('div', { class: 'open-shelf' }));
     this.el.bar.append(
       h('div', { class: 'tgroup', role: 'group', 'aria-label': 'Transport' }, b.rec, b.play, b.stop),
       b.pos,
@@ -267,7 +277,7 @@ export class App {
       h('span', { class: 'sep' }),
       h('div', { class: 'segs', role: 'group', 'aria-label': 'Analysis window' }, h('span', { class: 'lbl' }, 'Window'), ...b.windows),
       h('span', { class: 'sep' }),
-      openBtn,
+      this.openMenu.el,
       this.exportMenu.pop.el,
       b.marker,
       b.note,
@@ -688,20 +698,37 @@ export class App {
     this.rollDirty = true;
   }
 
+  /** The shelf list is mounted the first time the panel opens, so the page doesn't touch storage until asked. */
+  private openShelf() {
+    if (this.shelf) return void this.shelf.refresh();
+    this.shelf = mountShelf(this.openMenu.panel.querySelector<HTMLElement>('.open-shelf')!, {
+      filter: (e) => /\.midi?$/i.test(e.name),
+      onOpen: (entry, data) => {
+        this.openMenu.setOpen(false);
+        this.openMenu.button.focus();
+        this.openBytes(entry.name, data);
+      },
+    });
+  }
+
   async openFile(f: File) {
+    this.openBytes(f.name, new Uint8Array(await f.arrayBuffer()));
+  }
+
+  openBytes(name: string, data: Uint8Array) {
     this.stop();
     let events: EngineInput[];
     try {
-      events = fileToInputs(new Uint8Array(await f.arrayBuffer()), { clock: true, port: 'file', startMs: 0 });
+      events = fileToInputs(data, { clock: true, port: 'file', startMs: 0 });
     } catch (err) {
-      this.flash(`Could not read ${f.name}: ${err instanceof Error ? err.message : String(err)}`, true);
+      this.flash(`Could not read ${name}: ${err instanceof Error ? err.message : String(err)}`, true);
       return;
     }
     if (!events.length) {
-      this.flash(`${f.name} has no MIDI events to analyse.`, true);
+      this.flash(`${name} has no MIDI events to analyse.`, true);
       return;
     }
-    this.file = { name: f.name, events };
+    this.file = { name, events };
     this.clearSession();
     this.source = 'file';
     // A live clock choice means nothing for the file's own clock.
@@ -712,7 +739,7 @@ export class App {
     }
     for (const n of this.open.values()) n.end = events[events.length - 1].t;
     this.open.clear();
-    this.flash(`Opened ${f.name}. Press Play (Space) to hear it through the analysis at playback speed.`);
+    this.flash(`Opened ${name}. Press Play (Space) to hear it through the analysis at playback speed.`);
     this.afterStop();
   }
 
