@@ -13,7 +13,10 @@ export interface TempoEstimate {
   bpm: number;
   /** Time (ms) of bar 1 beat 1: the first downbeat at or before the first note. */
   origin: number;
-  /** Half and double the tempo, for the octave a take can't settle by itself (eighths at 72 read as 144). */
+  /**
+   * Half and double the tempo, for the octave a take can't settle by itself (eighths at 72 read as 144); in simple
+   * meters also the other division of the beat, 2/3 or 3/2 of it (even triplets at 100 read as eighths at 150).
+   */
   alternatives: number[];
 }
 
@@ -35,6 +38,9 @@ const PULSE_PEAK = 0.4;
 /** The metronome beat a take most likely has, per beat kind: quarters (simple meters), dotted quarters (compound). */
 const LIKELY_SIMPLE = 110;
 const LIKELY_COMPOUND = 70;
+/** Every third pulse at least this much heavier than the average, and by this margin more than other groupings: triplets. */
+const ACCENT_MIN = 1.04;
+const ACCENT_MARGIN = 0.02;
 /** Fewer onsets on the tracked grid than this share: no steady beat. */
 const MIN_ON_GRID = 0.7;
 /** The tracker tries starting on each of this many first onsets: a stray early note may sit off the beat. */
@@ -134,12 +140,34 @@ function slotsOf(on: Onset[], grid: number[]): number[] {
 }
 
 /**
- * Pulses per beat. In compound meters the beat is a dotted quarter of 1, 3 or 6 pulses. In simple meters it is 1, 2
- * or 4 pulses, or 3 when the take swings: then the middle third of each beat stays empty while the other two sound.
+ * How strongly onsets group by `g` pulses: the heaviest of the `g` positions against the average, 1 for none. Louder
+ * notes, chords and a bass under one position all make it heavier.
  */
-function pulsesPerBeat(on: Onset[], slot: number[], pulseMs: number, compound: boolean): number {
+function accentOf(on: Onset[], slot: number[], g: number): number {
+  const sum = new Array<number>(g).fill(0);
+  const count = new Array<number>(g).fill(0);
+  on.forEach((o, i) => {
+    if (slot[i] < 0) return;
+    sum[slot[i] % g] += o.w;
+    count[slot[i] % g]++;
+  });
+  const all = sum.reduce((a, b) => a + b, 0) / count.reduce((a, b) => a + b, 0);
+  return Math.max(...sum.map((x, k) => (count[k] ? x / count[k] : 0))) / all;
+}
+
+/**
+ * Pulses per beat. In compound meters the beat is a dotted quarter of 1, 3 or 6 pulses. In simple meters it is 1, 2
+ * or 4 pulses; 3 when the take swings (the middle third of each beat stays empty while the other two sound), or
+ * plays triplets with every third pulse heavier, by more than every second or fourth and as much as every sixth.
+ * Evenly played triplets carry no such cue and read as duplets of 3/2 the tempo; the estimate offers the other reading.
+ */
+function pulsesPerBeat(on: Onset[], slot: number[], pulseMs: number, compound: boolean, beats: number): number {
   let groups = compound ? [1, 3, 6] : [1, 2, 4];
   if (!compound) {
+    const [a2, a3, a4, a6] = [2, 3, 4, 6].map((g) => accentOf(on, slot, g));
+    // A heavier note every three pulses in a meter of three beats may be the bar's downbeat over quarter pulses.
+    if (a3 > ACCENT_MIN && a3 > a2 + ACCENT_MARGIN && a3 > a4 + ACCENT_MARGIN && a6 < a3 + ACCENT_MARGIN)
+      groups = beats % 3 === 0 ? [1, 3] : [3];
     const share = [0, 0, 0];
     let total = 0;
     on.forEach((o, i) => {
@@ -187,7 +215,7 @@ export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: num
   const avgPulse = (grid[grid.length - 1] - grid[0]) / (grid.length - 1);
   const { beats, len } = beatsOf(meter);
   const compound = len === 720;
-  const per = pulsesPerBeat(on, slot, avgPulse, compound);
+  const per = pulsesPerBeat(on, slot, avgPulse, compound, beats);
   // The downbeat: the pulse of the bar where low drums, bass and accents fall most.
   const slots = beats * per;
   const weight = new Array<number>(slots).fill(0);
@@ -212,5 +240,5 @@ export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: num
   while (origin > on[0].t + avgPulse / 4) origin -= barMs;
   const bpm = (60000 / (avgPulse * per)) * (len / 480);
   const round = (x: number) => Math.round(x * 10) / 10;
-  return { bpm: round(bpm), origin, alternatives: [round(bpm / 2), round(bpm * 2)] };
+  return { bpm: round(bpm), origin, alternatives: [round(bpm / 2), round(bpm * 2), ...(compound ? [] : [round(per === 3 ? bpm * 1.5 : (bpm * 2) / 3)])] };
 }
