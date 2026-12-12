@@ -1003,8 +1003,11 @@ export class App {
       this.edit(C.deleteNote(s, sel));
       if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
         const bar = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi];
-        // The last note of a lower voice takes the voice with it: the selection goes to the upper voice there.
-        const ev = bar.voices[loc.vi]?.events[loc.ei] ?? [...bar.voices[0].events].reverse().find((x) => fracToTicks(x.at) <= fracToTicks(loc.event.at));
+        // Select what now stands at that place: the rest left by a note (graces before it go too, so indexes shift),
+        // or the main note of a deleted grace. The last note of a lower voice takes the voice with it: the selection
+        // then goes to the upper voice there.
+        const at = fracToTicks(loc.event.at);
+        const ev = bar.voices[loc.vi]?.events.find((x) => !x.grace && fracToTicks(x.at) === at) ?? [...bar.voices[0].events].reverse().find((x) => !x.grace && fracToTicks(x.at) <= at);
         this.setSelection(ev?.id ?? null);
       } else if (loc) this.setSelection(loc.event.id);
     } else if ((k === 'n' || k === 'N') && sel) {

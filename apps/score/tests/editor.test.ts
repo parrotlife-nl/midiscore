@@ -242,6 +242,25 @@ describe('editing (§5.5)', () => {
     const lower = moved.parts[0].staves[0].measures[0].voices[1].events;
     expect(lower.filter((e) => e.kind === 'note').map((e) => [!!e.grace, (e as NoteEvent).notes[0].pitch])).toEqual([[true, 63], [false, 64]]);
     expect(moved.parts[0].staves[0].measures[0].voices[0].events.some((e) => e.grace)).toBe(false);
+    // A tie from D into a D after the grace goes when that D moves to the other voice.
+    const tied = C.toggleTie(C.changePitch(two, tev[tev.findIndex((e) => e.grace) + 1].id, -2), tev[tev.findIndex((e) => e.grace) - 1].id);
+    expect((tied.parts[0].staves[0].measures[0].voices[0].events[1] as NoteEvent).notes[0].tieToNext).toBe(true);
+    const mv = C.moveToVoice(tied, tev[tev.findIndex((e) => e.grace) + 1].id) as ScoreModel;
+    expect((mv.parts[0].staves[0].measures[0].voices[0].events[1] as NoteEvent).notes[0].tieToNext).toBeUndefined();
+    // Two 16th graces before E; deleting one leaves a lone grace, written as an 8th like a fresh one.
+    const pair = C.clone(s);
+    const pe = pair.parts[0].staves[0].measures[0].voices[0].events;
+    pe[gi].dur = { base: 16, dots: 0 };
+    const g2 = structuredClone(pe[gi]) as NoteEvent;
+    g2.id = 'g2';
+    g2.notes = [{ ...g2.notes[0], id: 'g2n', pitch: 61 }];
+    pe.splice(gi, 0, g2);
+    const one = C.deleteNote(pair, 'g2').parts[0].staves[0].measures[0].voices[0].events;
+    expect(one.filter((e) => e.grace).map((e) => e.dur.base)).toEqual([8]);
+    // Key changes take the direction of a line from its timed notes, and never a tie into the bar from a grace.
+    const keyed = bar(C.setKey(s, { fifths: -3, mode: 'major' }), 0, 0);
+    expect(keyed).toMatch(/ grace \S+ /);
+    expect(keyed.replace(/ grace \S+/, '')).toBe(bar(C.setKey(del, { fifths: -3, mode: 'major' }), 0, 0));
   });
 
   test('trill: toggled on a note, on the first note of a tie chain, kept by edits, refused on drums', () => {
@@ -268,6 +287,16 @@ describe('editing (§5.5)', () => {
     const drums = run(file(F.drumLoop())).score;
     const hit = drums.parts[0].staves[0].measures[0].voices[0].events.find((e) => e.kind === 'note')!;
     expect(C.toggleMark(drums, hit.id, 'trill')).toBe(drums);
+    // A chord is one tie chain only while its first (lowest) note is tied, as engraving draws the trill.
+    const ch = run(file(F.smf([{ ch: 0, p: 60, on: 0, len: 1900 }, { ch: 0, p: 64, on: 0, len: 1900 }, { ch: 0, p: 60, on: 1920, len: 1900 }, { ch: 0, p: 64, on: 1920, len: 1900 }]))).score;
+    const c1 = ch.parts[0].staves[0].measures[0].voices[0].events[0] as NoteEvent;
+    const c2 = ch.parts[0].staves[0].measures[1].voices[0].events[0];
+    const upperTied = C.clone(ch);
+    (upperTied.parts[0].staves[0].measures[0].voices[0].events[0] as NoteEvent).notes[1].tieToNext = true;
+    expect(C.tieChainStart(upperTied, c2.id)?.e.id).toBe(c2.id);
+    const lowerTied = C.clone(ch);
+    (lowerTied.parts[0].staves[0].measures[0].voices[0].events[0] as NoteEvent).notes[0].tieToNext = true;
+    expect(C.tieChainStart(lowerTied, c2.id)?.e.id).toBe(c1.id);
   });
 
   test('chord symbols: add, change, delete, reject', () => {

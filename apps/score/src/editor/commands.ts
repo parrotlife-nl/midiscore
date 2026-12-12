@@ -172,7 +172,15 @@ export function deleteNote(score: ScoreModel, id: string): ScoreModel {
   markEdited(s, loc.mi);
   if (e.grace) {
     if (one) e.notes = e.notes.filter((n) => n !== loc.note);
-    else evs.splice(loc.ei, 1);
+    else {
+      evs.splice(loc.ei, 1);
+      // A grace left on its own is written as a slashed 8th, as transcription writes a single one.
+      let first = loc.ei;
+      while (first > 0 && evs[first - 1].grace) first--;
+      let last = loc.ei;
+      while (last < evs.length && evs[last].grace) last++;
+      if (last - first === 1) evs[first].dur = { base: 8, dots: 0 };
+    }
     return s;
   }
   const removed = one ? [loc.note!] : e.notes;
@@ -335,7 +343,8 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   const whole = !(loc.note && e.notes.length > 1);
   const moving = whole ? e.notes : [loc.note!];
   const list = eventsOf(s, loc.pi, loc.si, loc.vi);
-  const prev = list[list.findIndex((x) => x.e === e) - 1];
+  // The tie comes from the note before any grace notes leading into this one.
+  const prev = list.slice(0, list.findIndex((x) => x.e === e)).reverse().find((x) => !x.e.grace);
   if (prev?.e.kind === 'note') {
     for (const pn of prev.e.notes) if (pn.tieToNext && moving.some((m) => m.pitch === pn.pitch)) {
       delete pn.tieToNext;
@@ -397,7 +406,8 @@ export function tieChainStart(score: ScoreModel, id: string): { e: NoteEvent; mi
   let i = list.findIndex((x) => x.e === loc.event);
   for (;;) {
     const pv = list.slice(0, i).reverse().find((x) => !x.e.grace);
-    if (pv?.e.kind !== 'note' || !pv.e.notes.some((n) => n.tieToNext)) break;
+    // As engraving draws it: a chain continues while the chord's first note is tied.
+    if (pv?.e.kind !== 'note' || !pv.e.notes[0].tieToNext) break;
     i = list.indexOf(pv);
   }
   return { e: list[i].e as NoteEvent, mi: list[i].mi };
@@ -474,7 +484,8 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
     // Every voice (a staff has at most two): the lower one is respelled like the upper one, each along its own line.
     for (let si = 0; si < p.staves.length; si++) for (let vi = 0; vi < 2; vi++) eventsOf(s, pi, si, vi).forEach(({ mi, e }, i, list) => {
       if (e.kind !== 'note' || mi < from || mi >= to) return;
-      const prev = list[i - 1];
+      // Grace notes are never tied and only ornament: ties and the line's direction come from the timed notes.
+      const prev = e.grace ? undefined : list.slice(0, i).reverse().find((x) => !x.e.grace);
       for (const n of e.notes) {
         if (n.spellingLocked) continue;
         const tiedFrom = prev && prev.mi < from && prev.e.kind === 'note' ? prev.e.notes.find((x) => x.tieToNext && x.pitch === n.pitch) : undefined;
@@ -482,7 +493,7 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
           n.spelling = { ...tiedFrom.spelling };
           continue;
         }
-        const nx = list.slice(i + 1).find((x) => x.e.kind === 'note')?.e as NoteEvent | undefined;
+        const nx = list.slice(i + 1).find((x) => x.e.kind === 'note' && !x.e.grace)?.e as NoteEvent | undefined;
         const step = nx ? nx.notes[0].pitch - n.pitch : 0;
         const dir = Math.abs(step) <= 2 ? Math.sign(step) : 0;
         n.spelling = spell(n.pitch, key, dir);

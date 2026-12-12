@@ -107,6 +107,16 @@ test('grace notes are selected and deleted, and a trill is toggled, with undo', 
   await expect(inspector).toContainText('E4, quarter');
   await page.keyboard.press('Control+z');
   await expect(page.locator('#score g.note')).toHaveCount(before);
+  // Deleting E takes its grace along, and the rest left there is selected, so a second Delete changes nothing.
+  await page.locator('#score g.measure').first().locator('g.note').nth(3).dispatchEvent('click');
+  await expect(inspector).toContainText('E4, quarter');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#score g.note')).toHaveCount(before - 2);
+  await expect(inspector).toContainText('Rest, quarter');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#score g.note')).toHaveCount(before - 2);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#score g.note')).toHaveCount(before);
   // Trill on the tied G: the button turns on and a trill is drawn; undo takes it away.
   await page.locator('#score g.measure').nth(1).locator('g.note').first().dispatchEvent('click');
   await expect(inspector).toContainText('G4, whole');
