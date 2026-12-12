@@ -40,9 +40,11 @@ describe('roll key map', () => {
     expect(k('ArrowRight', { alt: true })).toEqual({ do: 'nudge', kind: 'time', dir: 1, fine: true });
     expect(k('ArrowUp')).toEqual({ do: 'nudge', kind: 'pitch', dir: 1, octave: false });
     expect(k('ArrowDown', { shift: true })).toEqual({ do: 'nudge', kind: 'pitch', dir: -1, octave: true });
+    expect(k('ArrowUp', { alt: true })).toEqual({ do: 'nudge', kind: 'velocity', dir: 1 });
+    expect(k('ArrowDown', { alt: true })).toEqual({ do: 'nudge', kind: 'velocity', dir: -1 });
     expect(k('ArrowLeft', { ctrl: true })).toEqual({ do: 'nudge', kind: 'length', dir: -1 });
     expect(k('ArrowRight', { meta: true })).toEqual({ do: 'nudge', kind: 'length', dir: 1 });
-    for (const none of [k('a'), k('z', { ctrl: true }), k('c', { ctrl: true, shift: true }), k('ArrowUp', { ctrl: true }), k('ArrowUp', { alt: true }), k('ArrowLeft', { shift: true }), k('Delete', { ctrl: true }), k('Enter')])
+    for (const none of [k('a'), k('z', { ctrl: true }), k('c', { ctrl: true, shift: true }), k('ArrowUp', { ctrl: true }), k('ArrowUp', { alt: true, shift: true }), k('ArrowLeft', { shift: true }), k('Delete', { ctrl: true }), k('Enter')])
       expect(none).toBeNull();
   });
 
@@ -54,6 +56,11 @@ describe('roll key map', () => {
     expect(nudgeEdits([hi, lo], 'time', { by: -1000, rows: 0 }, 120, none).total.by).toBe(-240);
     // the 60-tick note is already below the minimum: shortening stops once every note is as short as it can be
     expect(nudgeEdits([hi, lo], 'length', { by: -1000, rows: 0 }, 120, none)).toEqual({ edits: [{ kind: 'resize', id: hi.id, end: 360 }, { kind: 'resize', id: lo.id, end: 600 }], total: { by: -360, rows: 0 } });
+    // velocities keep their difference and stay inside 1–127
+    const loud = { ...hi, vel: 120 };
+    const soft = { ...lo, vel: 3 };
+    expect(nudgeEdits([loud, soft], 'velocity', { by: 20, rows: 0 }, 120, none)).toEqual({ edits: [{ kind: 'velocity', id: hi.id, vel: 127 }, { kind: 'velocity', id: lo.id, vel: 10 }], total: { by: 7, rows: 0 } });
+    expect(nudgeEdits([loud, soft], 'velocity', { by: -20, rows: 0 }, 120, none).total.by).toBe(-2);
     expect(applyEdits(lo, [{ kind: 'move', id: lo.id, dt: 10, dp: -1 }, { kind: 'resize', id: lo.id, end: 2000 }, { kind: 'velocity', id: 'other', vel: 1 }])).toEqual({ ...lo, start: 490, pitch: 59, end: 2000 });
   });
 });
@@ -315,5 +322,33 @@ describe('EditableRoll keyboard', () => {
     expect(press('a', { ctrlKey: true }, gridSel)).toBe(false);
     expect(edit).not.toHaveBeenCalled();
     expect([...roll.selectedIds]).toEqual([C4]);
+  });
+
+  it('Alt+Up/Down change the velocity of the selection as one undo step, and the status line follows', () => {
+    roll.select([C4]);
+    const status = roll.el.querySelector('.mt-roll-status')!;
+    const before = byId(C4).vel;
+    expect(status.textContent).toContain(`velocity ${before}`);
+    for (let i = 0; i < 3; i++) {
+      expect(press('ArrowUp', { altKey: true })).toBe(true);
+      clock += 100;
+    }
+    expect(byId(C4).vel).toBe(before + 3);
+    expect(history).toHaveLength(1);
+    expect(history[0].label).toBe('Change velocity of note');
+    // same id, new velocity: the status line restates it
+    expect(status.textContent).toContain(`velocity ${before + 3}`);
+    undo();
+    expect(byId(C4).vel).toBe(before);
+    expect(status.textContent).toContain(`velocity ${before}`);
+  });
+
+  it('restates the status line after a nudge that keeps the note id', () => {
+    roll.select([C4]);
+    const status = roll.el.querySelector('.mt-roll-status')!;
+    const was = status.textContent;
+    press('ArrowUp');
+    expect(status.textContent).not.toBe(was);
+    expect(status.textContent).toContain('C#4');
   });
 });

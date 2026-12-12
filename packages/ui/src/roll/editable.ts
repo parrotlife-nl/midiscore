@@ -259,7 +259,9 @@ export class EditableRoll {
         this.fit(true);
       });
     }
+    // A note can change under the same id (a nudge), so the status line is restated even when the selection isn't.
     if (kept.size !== this.selected.size) this.setSelection(kept);
+    else this.showStatus();
     this.layout();
   }
 
@@ -357,14 +359,18 @@ export class EditableRoll {
   private setSelection(next: Set<string>) {
     if (sameSet(next, this.selected)) return this.draw();
     this.selected = next;
+    this.showStatus();
+    this.opts.selectionChanged?.(this.selected);
+    this.draw();
+  }
+
+  private showStatus() {
     const ns = this.selectedNotes();
     if (ns.length === 1) {
       const n = ns[0];
       this.status.textContent = `1 note selected: ${rowName(n.pitch, n.ch, n.ch === 9, this.opts.drumName)}, ${bbt(this.bars, n.start)}, velocity ${n.vel}`;
     } else this.status.textContent = ns.length ? `${ns.length} notes selected` : HINT;
     this.el.dataset.selected = String(ns.length);
-    this.opts.selectionChanged?.(this.selected);
-    this.draw();
   }
 
   // ── geometry ──
@@ -773,7 +779,7 @@ export class EditableRoll {
       }
       case 'nudge': {
         const step = a.fine ? 1 : this.step || this.data.ppq / 4;
-        this.nudge(a.kind, a.kind === 'pitch' ? a.dir * (a.octave ? 12 : 1) : a.dir * step, a.dir);
+        this.nudge(a.kind, a.kind === 'pitch' ? a.dir * (a.octave ? 12 : 1) : a.kind === 'velocity' ? a.dir : a.dir * step, a.dir);
         break;
       }
     }
@@ -805,6 +811,7 @@ export class EditableRoll {
     const n = base.length;
     const label = kind === 'time' ? `Move ${notesWord(n)} ${total.by < 0 ? 'earlier' : 'later'}`
       : kind === 'pitch' ? `Move ${notesWord(n)} ${total.by + total.rows < 0 ? 'down' : 'up'}`
+      : kind === 'velocity' ? `Change velocity of ${notesWord(n)}`
       : `Resize ${notesWord(n)}`;
     // What the data should hold once the host has applied this step: checked at the next press.
     const moved = new Map(base.map((b) => [b.id, applyEdits(b, edits)]));
