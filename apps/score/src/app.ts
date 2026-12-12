@@ -764,7 +764,8 @@ export class App {
           best = i;
         }
       });
-      const part = score.parts[best];
+      // A grand staff draws two staves for one part.
+      const part = score.parts.flatMap((p) => p.staves.map(() => p))[best];
       if (!part) return false;
       const abbr = label.classList.contains('labelAbbr');
       this.inlineEdit(label, abbr ? part.abbr : part.name, (v) => {
@@ -914,13 +915,13 @@ export class App {
       const loc = C.locate(s, sel);
       this.edit(C.deleteNote(s, sel));
       if (loc && loc.event.kind === 'note' && loc.event.notes.length === 1) {
-        const ev = this.score!.parts[loc.pi].staves[0].measures[loc.mi].voices[0].events[loc.ei];
+        const ev = this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[0].events[loc.ei];
         this.setSelection(ev?.id ?? null);
       } else if (loc) this.setSelection(loc.event.id);
     } else if ((k === 'n' || k === 'N') && sel) {
       const loc = C.locate(s, sel);
       this.edit(C.enterNote(s, sel));
-      if (loc) this.setSelection(this.score!.parts[loc.pi].staves[0].measures[loc.mi].voices[0].events[loc.ei]?.id ?? null);
+      if (loc) this.setSelection(this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[0].events[loc.ei]?.id ?? null);
     } else if ((k === 'a' || k === 'A') && sel) this.edit(C.toggleMark(s, sel, 'accent'));
     else if ((k === 's' || k === 'S') && sel) this.edit(C.toggleMark(s, sel, 'staccato'));
     else if ((k === 'g' || k === 'G') && sel) this.edit(C.toggleGhost(s, sel));
@@ -1393,8 +1394,12 @@ export class App {
     const part = s.parts[pi];
     if (part) {
       root.append(h('h3', {}, `Staff: ${part.name}`));
-      if (!part.drum && part.staves.length === 1) {
-        root.append(h('div', { class: 'kv' }, h('span', {}, 'Clef'), select(CLEFS, part.staves[0].clefs[0].clef, (v) => this.edit(C.setClef(s, part.id, v as ClefName)))));
+      if (!part.drum) {
+        // A grand staff has a clef per staff.
+        part.staves.forEach((st, si) => {
+          const label = part.staves.length === 1 ? 'Clef' : si === 0 ? 'Upper clef' : 'Lower clef';
+          root.append(h('div', { class: 'kv' }, h('span', {}, label), select(CLEFS, st.clefs[0].clef, (v) => this.edit(C.setClef(s, part.id, si, v as ClefName)), { 'aria-label': label })));
+        });
       }
       const ch = this.channels.find((c) => c.channel === part.channel);
       if (ch && this.info?.grandStaff.includes(ch.channel)) {
@@ -1737,7 +1742,7 @@ export class App {
     const dev = this.input.currentId ? this.hub.input(this.input.currentId)?.name ?? 'disconnected' : 'no input';
     s.append(
       h('span', {}, `Input: ${dev}`),
-      ...(this.score ? [h('span', { class: 'num' }, `${this.score.measures.length} bars · ${this.score.parts.length} staves`)] : []),
+      ...(this.score ? [h('span', { class: 'num' }, `${this.score.measures.length} bars · ${this.score.parts.reduce((n, p) => n + p.staves.length, 0)} staves`)] : []),
       h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
       h('span', { class: 'spacer' }),
       h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
