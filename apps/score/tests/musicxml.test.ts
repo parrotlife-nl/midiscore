@@ -67,12 +67,12 @@ describe('opening MusicXML (§5.8)', () => {
     expect(bar(1, 1)).toEqual(['46B-1/4@0', '50D/2@1']);
   });
 
-  test('what the score cannot hold is reported: a lyric kept as written, a print layout left out', async () => {
+  test('what the score cannot hold is reported: a lyric kept, a print layout left out', async () => {
     const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8')
       .replace('<measure number="2">', '<measure number="2">\n      <print new-system="yes"/>')
       .replace('<type>quarter</type><staff>1</staff></note>', '<type>quarter</type><staff>1</staff><lyric><text>la</text></lyric></note>');
     const { score, report } = await readMusicXml(enc(xml));
     expect(score.measures).toHaveLength(2);
-    expect(report).toEqual(['Kept as written: <lyric>.', 'Not imported: <print>.']);
+    expect(report).toEqual(['Kept but not editable: 1 lyric line.', 'Not imported: 1 layout instruction.']);
   });
 });
