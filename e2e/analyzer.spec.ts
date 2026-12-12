@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { parseMidi } from 'midi-file';
 import { smf, type N } from '../tests/fixtures/build';
 
 /** 8 bars at 100 BPM in C major: I–vi–IV–V as held chords, a root bass on every beat, a hi-hat on 8ths. */
@@ -245,4 +247,42 @@ test.describe('cards beyond the ★ layout', () => {
     await expect(card(page, 'markers').locator('.mk-pin[data-marker="2"]')).toHaveAttribute('aria-label', /^Marker 2 · bar \d+, fill$/);
     await page.getByRole('button', { name: 'Stop' }).click();
   });
+});
+
+test('export the demo session as a MIDI file, its event log and the analysis bar by bar', async ({ page }) => {
+  await page.goto('/analyzer/');
+  const exportBtn = page.getByRole('button', { name: 'Export', exact: true });
+  await exportBtn.click();
+  const panel = page.getByRole('region', { name: 'Export' });
+  await expect(panel.getByRole('button', { name: 'Session as MIDI file' })).toBeDisabled();
+  await expect(panel).toContainText('Nothing recorded yet');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(exportBtn).toBeFocused();
+
+  await recordDemo(page);
+  await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([3-9]|\d{2,}):[1-4]$/, { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await exportBtn.click();
+  const name = /^analyzer-\d{4}-\d\d-\d\d-\d{4}\./;
+
+  const [mid] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Session as MIDI file' }).click()]);
+  expect(mid.suggestedFilename()).toMatch(new RegExp(`${name.source}mid$`));
+  const file = parseMidi(readFileSync((await mid.path())!));
+  expect(file.header.ticksPerBeat).toBe(1920);
+  expect(file.tracks[0].some((e) => e.type === 'setTempo')).toBe(true);
+  expect(file.tracks.flat().filter((e) => e.type === 'noteOn' && e.velocity > 0).length).toBeGreaterThan(10);
+
+  const [csv] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Event log as CSV (midicsv)' }).click()]);
+  expect(csv.suggestedFilename()).toMatch(new RegExp(`${name.source}csv$`));
+  const log = readFileSync((await csv.path())!, 'utf8').split('\n');
+  expect(log[0]).toBe(`0, 0, Header, 1, ${file.tracks.length}, 1920`);
+  expect(log.some((l) => / Note_on_c, 9, /.test(l))).toBe(true);
+
+  const [bars] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Bar by bar as JSON' }).click()]);
+  expect(bars.suggestedFilename()).toMatch(new RegExp(`${name.source}json$`));
+  const json = JSON.parse(readFileSync((await bars.path())!, 'utf8'));
+  expect(json).toMatchObject({ app: 'miditools', kind: 'analyzer-bars', schemaVersion: 1 });
+  expect(json.bars.length).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('#status')).toContainText(`Saved ${bars.suggestedFilename()}.`);
 });
