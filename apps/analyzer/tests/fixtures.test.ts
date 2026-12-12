@@ -20,7 +20,6 @@ const NOT_READINGS: Record<string, string> = {
 
 /** Known gaps: case → key → why the engine does not reach it (reported as it.todo, not loosened). */
 const GAPS: Record<string, Record<string, string>> = {
-  'a21-chords-over-loop': { drum_loop_bars: 'loop length is over all voices; no separate drum loop length' },
   'a17-tight-loose': {
     'voices/tr8s:snare/offset_ms':
       'the renderer\'s random offsets average -2.47 ms over the 32 snare hits (the engine reads -2.46); 0 ± 2 is the intent. The per-section check compares with the applied offsets',
@@ -190,7 +189,7 @@ const CHECKS: Record<string, (want: unknown, c: Ctx) => string[]> = {
   },
   sections: (w, c) => sectionChecks(w as Record<string, unknown>[], c),
   meter_grouping: (w, c) => (JSON.stringify(c.snap.meter?.grouping) === JSON.stringify(w) ? [] : [`grouping ${JSON.stringify(c.snap.meter?.grouping)}`]),
-  drum_loop_bars: () => ['no drum loop length'],
+  drum_loop_bars: (w, c) => (c.snap.repeats.drumLoopBars === w ? [] : [`drum loop ${c.snap.repeats.drumLoopBars}`]),
 };
 
 const sortKeys = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).sort());
