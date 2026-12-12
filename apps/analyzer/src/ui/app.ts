@@ -43,6 +43,8 @@ const SILENCE_MS = 3000;
 const CLOCK_LOST_MS = 600;
 /** The roll only ever draws recent notes; older ones are off screen anyway. */
 const ROLL_NOTES = 4000;
+/** Largest project file opened; a dense 60-minute take is a few tens of MB as JSON. */
+const PROJECT_MAX_BYTES = 100e6;
 
 function deniedHelp(error: string): string {
   if (/site permission add-on/i.test(error))
@@ -224,14 +226,12 @@ export class App {
   private async storageCleared() {
     this.dashboard.restore({ layout: defaultLayout(), saved: [] });
     this.reopen.hidden = true;
-    // The kept session went with the namespace; a queued write must not bring it back.
-    const session = this.autosave.cleared();
     this.layoutNotice = null;
     this.renderBar();
-    if (!this.saver) return;
-    // A queued dashboard write may have started after the delete and would bring the old layouts back: drop what is
-    // still queued, let the write in flight finish, then delete once more so storage ends up empty.
-    await Promise.all([this.saver.discard(), session]);
+    // A queued write (dashboard or kept session) may have started after the delete and would bring the old data back:
+    // drop what is still queued, let the writes in flight finish, then delete once more so storage ends up empty.
+    await this.autosave.cleared();
+    if (this.saver) await this.saver.discard();
     await clearNamespace('analyzer');
     this.settings.saved();
   }
@@ -734,11 +734,15 @@ export class App {
   }
 
   async openFile(f: File) {
+    if (this.tooLarge(f.name, f.size)) return;
     this.openBytes(f.name, new Uint8Array(await f.arrayBuffer()));
   }
 
   openBytes(name: string, data: Uint8Array) {
-    if (/\.mtproj$/i.test(name)) return this.openProject(name, new TextDecoder().decode(data));
+    if (/\.mtproj$/i.test(name)) {
+      if (this.tooLarge(name, data.length)) return;
+      return this.openProject(name, new TextDecoder().decode(data));
+    }
     this.stop();
     let events: EngineInput[];
     try {
@@ -792,8 +796,19 @@ export class App {
 
   /** Keep the session in browser storage; serialised when the write runs, so a burst of changes costs one write. */
   private keepSession() {
-    if (!this.session.length) return;
-    this.autosave.save(() => sessionText(this.sessionState()));
+    // Never during a take: serialising a long take would stall the input; Stop writes it.
+    if (!this.session.length || this.transport === 'recording') return;
+    // Taken now, serialised later: by then the app may already show another session (opening one stops this take).
+    const s = this.sessionState();
+    s.markers = s.markers.map((m) => ({ ...m }));
+    this.autosave.save(() => sessionText(s));
+  }
+
+  /** A project far beyond an hour's take is refused before it is decoded, so a wrong file cannot exhaust memory. */
+  private tooLarge(name: string, bytes: number): boolean {
+    if (!/\.mtproj$/i.test(name) || bytes <= PROJECT_MAX_BYTES) return false;
+    this.flash(`Could not open ${name}: at ${Math.round(bytes / 1e6)} MB it is larger than any Analyzer session (at most ${PROJECT_MAX_BYTES / 1e6} MB).`, true);
+    return true;
   }
 
   private async reopenLast() {

@@ -35,12 +35,13 @@ export function toSession(s: SessionState, created: Date = new Date()) {
     schemaVersion: SESSION_SCHEMA_VERSION,
     created: created.toISOString(),
     // Copies of plain data only, so the file has exactly the schema's fields whatever the app objects carry.
-    raw: { source: s.source, name: s.name, events: s.events.map((e) => ({ port: e.port, t: e.t, bytes: [...e.bytes] })) },
+    // A timestamp the file cannot hold (not finite, or before the timeline starts) would make the file unreadable.
+    raw: { source: s.source, name: s.name, events: s.events.filter((e) => Number.isFinite(e.t) && e.t >= 0).map((e) => ({ port: e.port, t: e.t, bytes: [...e.bytes] })) },
     ports: s.ports.map((p) => ({ id: p.id, name: p.name })),
     voices: s.voices.map((v) => ({ voice: v.voice, name: v.name })),
     options: { window: s.options.window, clockPort: s.options.clockPort, harmonyOff: [...s.options.harmonyOff], nominalBpm: s.options.nominalBpm },
     dashboard: { layout: s.layout },
-    markers: s.markers.map((m) => ({ id: m.id, bar: m.bar, beat: m.beat, t: m.t, note: m.note, snapshot: m.snapshot })),
+    markers: s.markers.filter((m) => Number.isFinite(m.t) && m.t >= 0).map((m) => ({ id: m.id, bar: m.bar, beat: m.beat, t: m.t, note: m.note, snapshot: m.snapshot })),
   };
 }
 

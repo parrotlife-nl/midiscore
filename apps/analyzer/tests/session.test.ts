@@ -52,6 +52,18 @@ describe('analyzer-session project file', () => {
     expect(() => parseSession(withField({ options: { ...f.options, window: '8' } }))).toThrow(/damaged: \/options\/window/);
   });
 
+  test('every written session passes the schema check, even with timestamps the file cannot hold', () => {
+    const s = state();
+    expect(sessionProblems(toSession(s))).toEqual([]);
+    const bad = { ...s, events: [...s.events, { port: 'file', t: NaN, bytes: [0x90, 60, 1] }, { port: 'file', t: -5, bytes: [0x80, 60, 0] }, { port: 'file', t: Infinity, bytes: [0xf8] }], markers: [...s.markers, { ...s.markers[0], id: 3, t: NaN }] };
+    const f = toSession(bad);
+    expect(sessionProblems(f)).toEqual([]);
+    expect(f.raw.events).toHaveLength(s.events.length);
+    expect(f.markers.map((m) => m.id)).toEqual([1, 2]);
+    expect(sessionProblems(toSession({ ...s, events: [], markers: [] }))).toEqual([]);
+    expect(() => parseSession(sessionText(bad))).not.toThrow();
+  });
+
   test('refusals say what the file is', () => {
     expect(() => parseSession('not json')).toThrow('This is not a Miditools file: it is not JSON.');
     expect(() => parseSession('{"app":"other","kind":"x"}')).toThrow('This is not a Miditools file.');
@@ -86,22 +98,28 @@ function memory() {
   return { map, kv };
 }
 
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
 describe('session auto-save', () => {
-  test('saves during a write collapse into one write of the latest, serialised only then', async () => {
+  test('the write waits off the click; saves meanwhile collapse into one write of the latest, serialised only then', async () => {
     const { map, kv } = memory();
     const a = new SessionAutosave(kv);
     expect(await a.probe()).toBe(false);
-    kv.hold();
     let made = 0;
     a.save(() => (made++, 'one'));
+    expect(made).toBe(0);
+    expect(a.stored).toBe(true);
+    kv.hold();
+    await tick();
+    // The first write runs; two more saves arrive while it is in flight.
+    expect(a.writes).toBe(1);
     a.save(() => (made++, 'two'));
     a.save(() => (made++, 'three'));
-    expect(a.stored).toBe(true);
-    await Promise.resolve();
+    kv.release();
+    await tick();
     kv.release();
     await a.idle();
     expect(map.get(SESSION_KEY)).toBe('three');
-    // The first write started at once; the two while it ran became one.
     expect(a.writes).toBe(2);
     expect(made).toBe(2);
     expect(await a.load()).toBe('three');
@@ -112,6 +130,7 @@ describe('session auto-save', () => {
     const a = new SessionAutosave(kv);
     kv.hold();
     a.save(() => 'old');
+    await tick();
     a.save(() => 'queued');
     const done = a.cleared();
     kv.release();
@@ -121,6 +140,15 @@ describe('session auto-save', () => {
     expect(a.writes).toBe(1);
     expect(a.stored).toBe(false);
     expect(await a.probe()).toBe(false);
+    expect(map.size).toBe(0);
+  });
+
+  test('Delete before the deferred write starts: nothing is written', async () => {
+    const { map, kv } = memory();
+    const a = new SessionAutosave(kv);
+    a.save(() => 'old');
+    await a.cleared();
+    expect(a.writes).toBe(0);
     expect(map.size).toBe(0);
   });
 });

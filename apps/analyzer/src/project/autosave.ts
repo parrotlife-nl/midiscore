@@ -2,11 +2,14 @@
  * The last session in browser storage (proposal §12, Core spec §4.7): one record, `session` in the analyzer namespace,
  * holding the project file's text. Written after Stop and after marker changes, never per event: a long take is
  * large. Writes are coalesced like the dashboard's: one at a time, and requests meanwhile collapse into one write of
- * the latest, serialised only when its turn comes.
+ * the latest, serialised only when its turn comes. The first write waits for an idle moment, so the click that asked
+ * for it (Stop, a marker) is not held up by serialising.
  */
 import { browserStore, type KeyValue } from '../ui/store';
 
 export const SESSION_KEY = 'session';
+
+const defer = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => f(), { timeout: 1000 }) : setTimeout(f, 0));
 
 export class SessionAutosave {
   private next: (() => string) | null = null;
@@ -37,7 +40,7 @@ export class SessionAutosave {
   save(text: () => string) {
     this.next = text;
     this.stored = true;
-    if (!this.running) this.running = this.flush();
+    if (!this.running) this.running = new Promise<void>((r) => defer(r)).then(() => this.flush());
   }
 
   idle = (): Promise<void> => this.running ?? Promise.resolve();
