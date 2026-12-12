@@ -10,7 +10,7 @@ export function eventText(e: Event): string {
   const ps = e.notes.map((n) => `${n.spelling.step}${acc(n.spelling.alter)}${n.spelling.octave}${n.head === 'x' ? 'x' : ''}${n.ghost ? '()' : ''}${n.tieToNext ? '~' : ''}`);
   const marks = e.marks.map((m) => ({ accent: '>', staccato: '.', tenuto: '-', open: 'o' })[m]).join('');
   const body = ps.length > 1 ? `[${ps.join(' ')}]` : ps[0];
-  return `${body}:${d}${marks}${e.beam ? '' : ''}`;
+  return `${e.grace ? 'grace ' : ''}${body}:${d}${marks}`;
 }
 
 export function summarize(score: ScoreModel): string {
