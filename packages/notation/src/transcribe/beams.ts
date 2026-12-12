@@ -2,8 +2,9 @@
 import { beatTicks, fracToTicks } from '@miditools/core';
 import type { Event, ScoreModel } from '../model/score';
 
+/** Time an event takes in its bar; a grace note takes none. */
 export function durTicks(e: Event): number {
-  if (e.kind === 'rest' && e.measureRest) return 0;
+  if ((e.kind === 'rest' && e.measureRest) || e.grace) return 0;
   let t = 1920 / e.dur.base;
   let add = t / 2;
   for (let i = 0; i < e.dur.dots; i++) {
@@ -38,9 +39,11 @@ export function beamVoice(events: Event[], beat: number, prefix: string): void {
     group = [];
   };
   for (const e of events) {
+    // A grace note neither joins nor breaks the beam of the notes around it.
+    if (e.grace) continue;
     const start = fracToTicks(e.at);
     const end = start + durTicks(e);
-    const flagged = e.kind === 'note' && e.dur.base >= 8 && !e.grace;
+    const flagged = e.kind === 'note' && e.dur.base >= 8;
     const b = Math.floor(start / beat);
     const sameBeat = Math.floor((end - 1) / beat) === b;
     if (!flagged || !sameBeat) {

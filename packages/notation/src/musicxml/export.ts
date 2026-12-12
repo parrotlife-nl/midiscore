@@ -146,15 +146,16 @@ export function exportMusicXml(score: ScoreModel): string {
             const start = fracToTicks(e.at);
             const len = e.kind === 'rest' && e.measureRest ? barTicks(info.meter) : durTicks(e);
             forward(start);
-            cursor = Math.max(cursor, start + len);
+            // A grace note takes no time in the bar, so it never moves the cursor.
+            if (!e.grace) cursor = Math.max(cursor, start + len);
             const nextStart = ei + 1 < events.length ? fracToTicks(events[ei + 1].at) : Infinity;
             while (vi === 0 && di < dirs.length && dirs[di].at < nextStart) {
               const off = Math.max(0, dirs[di].at - start);
               o.push(off ? dirs[di].xml.replace(/<\/direction>$/, `<offset>${off}</offset></direction>`).replace(/<\/harmony>$/, `<offset>${off}</offset></harmony>`) : dirs[di].xml);
               di++;
             }
-            const tupletStart = e.dur.tuplet && events[ei - 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
-            const tupletStop = e.dur.tuplet && events[ei + 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
+            const tupletStart = e.dur.tuplet && prevTimed(events, ei)?.dur.tuplet?.group !== e.dur.tuplet.group;
+            const tupletStop = e.dur.tuplet && nextTimed(events, ei)?.dur.tuplet?.group !== e.dur.tuplet.group;
             if (e.kind === 'rest') {
               o.push(`<note><rest${e.measureRest ? ' measure="yes"' : ''}/><duration>${len}</duration><voice>${voice}</voice>${e.measureRest ? '' : typeXml(e)}${staffXml}${tupletXml(e, tupletStart, tupletStop)}${(e.extras ?? []).map((x) => x.xml).join('')}</note>`);
               return;
@@ -176,6 +177,9 @@ export function exportMusicXml(score: ScoreModel): string {
   o.push('</score-partwise>');
   return o.join('\n');
 }
+
+const prevTimed = (events: Event[], i: number) => events.slice(0, i).reverse().find((e) => !e.grace);
+const nextTimed = (events: Event[], i: number) => events.slice(i + 1).find((e) => !e.grace);
 
 function drumPitches(p: Part): number[] {
   const s = new Set<number>();
@@ -213,10 +217,12 @@ function noteXml(
   stem: 'up' | 'down' | undefined,
 ): string {
   const parts: string[] = [`<note dynamics="${((n.vel * 100) / 90).toFixed(2)}">`];
+  // A grace note has no <duration>: it takes no time in the bar.
+  if (e.grace) parts.push('<grace slash="yes"/>');
   if (ni > 0) parts.push('<chord/>');
   if (p.drum) parts.push(`<unpitched><display-step>${n.spelling.step}</display-step><display-octave>${n.spelling.octave}</display-octave></unpitched>`);
   else parts.push(`<pitch><step>${n.spelling.step}</step>${n.spelling.alter ? `<alter>${n.spelling.alter}</alter>` : ''}<octave>${n.spelling.octave}</octave></pitch>`);
-  parts.push(`<duration>${len}</duration>`);
+  if (!e.grace) parts.push(`<duration>${len}</duration>`);
   const tieStop = tied.has(n.pitch);
   if (tieStop) parts.push('<tie type="stop"/>');
   if (n.tieToNext) parts.push('<tie type="start"/>');
@@ -264,8 +270,17 @@ function noteXml(
   return parts.join('');
 }
 
-/** MusicXML beam values per event (level 1 = 8ths, level 2 = 16ths, …). */
+/** MusicXML beam values per event; grace notes carry none and do not interrupt the beam around them. */
 function computeBeamLevels(events: Event[]): (string[] | undefined)[] {
+  const idx = events.flatMap((e, i) => (e.grace ? [] : [i]));
+  const levels = beamLevels(idx.map((i) => events[i]));
+  const out: (string[] | undefined)[] = events.map(() => undefined);
+  idx.forEach((i, k) => (out[i] = levels[k]));
+  return out;
+}
+
+/** MusicXML beam values per event (level 1 = 8ths, level 2 = 16ths, …). */
+function beamLevels(events: Event[]): (string[] | undefined)[] {
   const out: (string[] | undefined)[] = events.map(() => undefined);
   let i = 0;
   while (i < events.length) {

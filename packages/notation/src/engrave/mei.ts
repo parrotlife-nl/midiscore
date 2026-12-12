@@ -147,7 +147,9 @@ const formatBpm = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(1)
 
 function durAttr(e: Event): string {
   const dots = e.dur.dots ? ` dots="${e.dur.dots}"` : '';
-  return `dur="${e.dur.base}"${dots}`;
+  // Transcribed grace notes sound just before their main note (an acciaccatura, drawn with a slash).
+  const grace = e.grace ? ' grace="unacc" stem.mod="1slash"' : '';
+  return `dur="${e.dur.base}"${dots}${grace}`;
 }
 
 function articXml(e: Event): string {
@@ -185,6 +187,8 @@ function eventXml(e: Event, drum: boolean, clef: ClefName): string {
   return `<chord xml:id="${e.id}" ${durAttr(e)}${stem}>${e.notes.map((n) => noteXml(n, n.id, clef, drum)).join('')}${articXml(e)}</chord>`;
 }
 
+const nextTimed = (events: Event[], i: number) => events.slice(i + 1).find((e) => !e.grace);
+
 function writeEvents(out: string[], events: Event[], drum: boolean, clef: ClefName): void {
   let i = 0;
   while (i < events.length) {
@@ -192,7 +196,7 @@ function writeEvents(out: string[], events: Event[], drum: boolean, clef: ClefNa
     if (e.dur.tuplet) {
       const g = e.dur.tuplet.group;
       const grp: Event[] = [];
-      while (i < events.length && events[i].dur.tuplet?.group === g) grp.push(events[i++]);
+      while (i < events.length && (events[i].dur.tuplet?.group === g || (events[i].grace && nextTimed(events, i)?.dur.tuplet?.group === g))) grp.push(events[i++]);
       out.push(`<tuplet num="${e.dur.tuplet.actual}" numbase="${e.dur.tuplet.normal}" bracket.visible="${grp.some((x) => !x.beam) ? 'true' : 'false'}">`);
       writeBeamed(out, grp, drum, clef);
       out.push('</tuplet>');
@@ -211,7 +215,13 @@ function writeBeamed(out: string[], events: Event[], drum: boolean, clef: ClefNa
     if (e.beam) {
       const b = e.beam;
       const grp: Event[] = [];
-      while (i < events.length && events[i].beam === b) grp.push(events[i++]);
+      while (i < events.length && (events[i].beam === b || (events[i].grace && nextTimed(events, i)?.beam === b))) grp.push(events[i++]);
+      out.push('<beam>' + grp.map((x) => eventXml(x, drum, clef)).join('') + '</beam>');
+      continue;
+    }
+    if (e.grace && events[i + 1]?.grace) {
+      const grp: Event[] = [];
+      while (i < events.length && events[i].grace) grp.push(events[i++]);
       out.push('<beam>' + grp.map((x) => eventXml(x, drum, clef)).join('') + '</beam>');
       continue;
     }
