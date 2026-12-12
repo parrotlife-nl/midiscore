@@ -4,4 +4,6 @@ export * from './csv';
 export { ProfileError, schemaProblems } from './schema';
 export * from './resolve';
 export * from './lookup';
+export * from './identity';
+export * from './search';
 export * from './vocabulary';

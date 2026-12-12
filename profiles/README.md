@@ -6,7 +6,7 @@ Device data, the music vocabulary and the schemas of Miditools' own files (Profi
 | --- | --- | --- |
 | `midi-guide/` | Pinned, unchanged copy of [MIDI Guide](https://github.com/pencilresearch/midi) CSVs for the devices Miditools extends; the commit is in `source.json` | CC BY-SA 4.0 (`midi-guide/LICENSE`), Pencil Research and contributors |
 | `extensions/<Manufacturer>/<Device>.mtdevice` | What MIDI Guide has no columns for: identity, voices, engine, sequencer, storage, timing, sources, notes | CC BY-SA 4.0 |
-| `overrides/<Manufacturer>/<Device>.mtdevice` | Temporary corrections of MIDI Guide rows, each with its upstream pull request (none yet) | CC BY-SA 4.0 |
+| `overrides/<Manufacturer>/<Device>.mtdevice` | Temporary corrections of MIDI Guide rows, each with its upstream pull request; format in `overrides/README.md` (none yet) | CC BY-SA 4.0 |
 | `general-midi/` | The built-in default profile, already in resolved form | CC0 1.0 |
 | `vocabulary/` | `vocabulary.json`: modes, numerals, chord suffixes, swing presets, voice ids | CC0 1.0 |
 | `schemas/` | JSON Schemas: envelope, device extension (`.mtdevice`), resolved device profile, profile index (`index.json`), vocabulary | CC0 1.0 |

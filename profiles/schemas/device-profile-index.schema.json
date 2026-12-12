@@ -38,7 +38,14 @@
               "timing": { "type": "boolean" }
             }
           },
-          "todo": { "type": "integer", "minimum": 0, "description": "Open TODO lines in the profile's notes." }
+          "todo": { "type": "integer", "minimum": 0, "description": "Open TODO lines in the profile's notes." },
+          "verification": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": { "$ref": "device-extension.schema.json#/$defs/status" },
+            "description": "Verification statuses the profile's facts carry, strongest first (hardware, documentation, community, untested): those of its sources, plus community for MIDI Guide rows. Absent when no fact states one."
+          }
         }
       }
     }
