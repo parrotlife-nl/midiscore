@@ -39,7 +39,26 @@ describe('analysis worker', () => {
     const settled = posted.length;
     vi.advanceTimersByTime(3000);
     expect(posted.length).toBe(settled);
-    expect(settled).toBeLessThanOrEqual(21);
+    // The tick at 2100 ms is the first past the 2 s idle limit: it posts, then stops the timer.
+    expect(settled).toBe(21);
+  });
+
+  test('new input during the idle wait extends it, and input after the stop starts the snapshots again', () => {
+    send({ type: 'input', events: events.slice(0, 100) });
+    vi.advanceTimersByTime(1500);
+    send({ type: 'input', events: events.slice(100, 200) });
+    vi.advanceTimersByTime(1500);
+    // Still posting 3 s after the first input, because the second one reset the idle wait.
+    const mid = posted.length;
+    vi.advanceTimersByTime(100);
+    expect(posted.length).toBe(mid + 1);
+    vi.advanceTimersByTime(5000);
+    const stopped = posted.length;
+    vi.advanceTimersByTime(1000);
+    expect(posted.length).toBe(stopped);
+    send({ type: 'input', events: events.slice(200, 300) });
+    vi.advanceTimersByTime(500);
+    expect(posted.length).toBe(stopped + 5);
   });
 
   test("a snapshot's time runs on from the latest input, on the page's clock", () => {
