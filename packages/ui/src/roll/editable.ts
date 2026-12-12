@@ -102,6 +102,11 @@ export class EditableRoll {
   /** Ids the host returned for added notes, selected once they appear in the data. */
   private pendingSelect: string[] | null = null;
   private toolBtns: Record<RollTool, HTMLButtonElement>;
+  private resizer: ResizeObserver;
+  private darkQuery: MediaQueryList;
+  private onScheme = () => this.refreshColors();
+  private fitFrame = 0;
+  private destroyed = false;
 
   tool: RollTool = 'select';
   grid = '1/16';
@@ -113,6 +118,8 @@ export class EditableRoll {
   loop: [number, number] | null = null;
   /** Milliseconds the last frame took to draw, for the large-file check. */
   lastDrawMs = 0;
+  /** Lanes and notes the last frame drew, for tests and the large-file check: off-screen ones are skipped. */
+  lastDrawStats = { lanes: 0, notes: 0 };
 
   constructor(private opts: RollOptions = {}) {
     const btn = (label: string, title: string, on: () => void) => h('button', { class: 'mt-roll-btn', type: 'button', title, 'aria-label': title.split(' (')[0], onclick: on }, label);
@@ -157,7 +164,29 @@ export class EditableRoll {
       this.preview = null;
       this.draw();
     });
-    new ResizeObserver(() => this.layout()).observe(area);
+    this.scroller.addEventListener('keydown', (e) => this.onKey(e));
+    this.resizer = new ResizeObserver(() => this.layout());
+    this.resizer.observe(area);
+    // Colours come from CSS tokens, which follow the system scheme; a host theme class calls refreshColors() itself.
+    this.darkQuery = matchMedia('(prefers-color-scheme: dark)');
+    this.darkQuery.addEventListener('change', this.onScheme);
+  }
+
+  /** Stops observing and listening; later calls draw nothing. */
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.resizer.disconnect();
+    this.darkQuery.removeEventListener('change', this.onScheme);
+    if (this.fitFrame) cancelAnimationFrame(this.fitFrame);
+    this.fitFrame = 0;
+    this.drag = null;
+  }
+
+  /** Re-reads the colour tokens and redraws; call it after switching the page theme. */
+  refreshColors() {
+    this.colors = null;
+    this.draw();
   }
 
   focus() {
@@ -178,6 +207,7 @@ export class EditableRoll {
 
   /** Shows new data; selected ids that still exist stay selected. */
   setData(d: RollData) {
+    if (this.destroyed) return;
     this.data = d;
     this.lanes = rollLanes(d.notes, d.trackNames);
     this.bars = rollBars(d.meters, d.ppq, d.length);
@@ -187,7 +217,10 @@ export class EditableRoll {
     this.pendingSelect = null;
     if (!this.fitted) {
       this.fitted = true;
-      requestAnimationFrame(() => this.fit(true));
+      this.fitFrame = requestAnimationFrame(() => {
+        this.fitFrame = 0;
+        this.fit(true);
+      });
     }
     if (kept.size !== this.selected.size) this.setSelection(kept);
     this.layout();
@@ -318,6 +351,7 @@ export class EditableRoll {
   // ── view ──
 
   layout() {
+    if (this.destroyed) return;
     this.spacer.style.width = `${Math.ceil(LABEL_W + this.endTick * this.ppt + 40)}px`;
     this.spacer.style.height = `${RULER_H + this.lanesH + VEL_H}px`;
     this.draw();
@@ -356,6 +390,7 @@ export class EditableRoll {
   }
 
   draw() {
+    if (this.destroyed) return;
     const cv = this.canvas;
     const w = this.w;
     const h = this.h;
@@ -392,8 +427,10 @@ export class EditableRoll {
     g.beginPath();
     g.rect(LABEL_W, RULER_H, w - LABEL_W, noteBottom - RULER_H);
     g.clip();
+    const stats = { lanes: 0, notes: 0 };
     for (const l of this.lanes) {
       if (!onScreen(l)) continue;
+      stats.lanes++;
       const top = laneTop(v, l);
       g.fillStyle = c.frame1;
       g.fillRect(LABEL_W, top, w, HEADER_H);
@@ -463,6 +500,7 @@ export class EditableRoll {
         if (n.end < tA) continue;
         const r = noteRect(v, n);
         if (!r) continue;
+        stats.notes++;
         const on = sel.has(n.id);
         g.globalAlpha = on ? (moving ? 0.25 : 1) : 0.45 + (n.vel / 127) * 0.55;
         g.fillStyle = on ? c.accent : c.data;
@@ -623,6 +661,7 @@ export class EditableRoll {
       g.fillStyle = c.accent;
       g.fillRect(Math.round(px), 0, 2, h);
     }
+    this.lastDrawStats = stats;
     this.lastDrawMs = performance.now() - t0;
     this.el.dataset.drawMs = this.lastDrawMs.toFixed(1);
   }
@@ -632,6 +671,13 @@ export class EditableRoll {
   private local(e: MouseEvent) {
     const r = this.scroller.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  private onKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      this.selectAll();
+    } else if (e.key === 'Escape') this.selectNone();
   }
 
   private onWheel(e: WheelEvent) {

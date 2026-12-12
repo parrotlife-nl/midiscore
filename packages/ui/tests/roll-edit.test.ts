@@ -79,6 +79,8 @@ describe('roll edit maths', () => {
 describe('EditableRoll editing', () => {
   beforeAll(() => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    // jsdom has no matchMedia; the roll listens for colour-scheme changes.
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     HTMLCanvasElement.prototype.getContext = (() => null) as never;
     Element.prototype.setPointerCapture = () => {};
     Element.prototype.hasPointerCapture = () => false;
