@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { plannedDuration, RUNNERS } from '../src/runners';
-import { createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
+import { createClockSource, createFollower, createLoopback, MidiHub, seededRandom, VirtualClock, type TimerClock } from '@miditools/core';
 import { createScheduler } from '../src/runners/common';
 import { AcceleratedClock } from '../src/sim/accelerated';
 import { createDriftPair } from '../src/sim/driftpair';
-import { createSimulatedRig, isSimulated, RunningClockSource, SIMULATED_PORT_NAMES } from '../src/sim/rig';
+import { createSimulatedRig, isSimulated, SIMULATED_PORT_NAMES } from '../src/sim/rig';
 import type { ClockStabilityResult, DriftResult, FollowResult, RoundTripResult, SelfTestResult } from '../src/types';
 import { FINE_FLOOR, runVirtual } from './helpers';
 import { inlineAnalyser, type Analyser } from '../src/analysis/analyser';
@@ -12,7 +12,7 @@ import { inlineAnalyser, type Analyser } from '../src/analysis/analyser';
 describe('runners on a VirtualClock', () => {
   test('the final statistics come from the context’s analyser, announced once', async () => {
     const clock = new VirtualClock();
-    const input = new RunningClockSource({ clock, bpm: 120 });
+    const input = createClockSource({ clock, bpm: 120, autoStartMs: 50 });
     const calls: string[] = [];
     const analyser: Analyser = async (test, raw, actx) => {
       calls.push(`${test}:${raw.kind}:${actx.stoppedEarly}`);
@@ -32,7 +32,7 @@ describe('runners on a VirtualClock', () => {
 
   test('clock stability stopped early is short and keeps what it collected', async () => {
     const clock = new VirtualClock();
-    const input = new RunningClockSource({ clock, bpm: 120 });
+    const input = createClockSource({ clock, bpm: 120, autoStartMs: 50 });
     const { outcome, progress } = await runVirtual(clock, RUNNERS['clock-stability'], { settings: { length: 'default', bpm: 120 }, input, floor: FINE_FLOOR }, { stopAfterMs: 30_000 });
     expect(outcome.stoppedEarly).toBe(true);
     expect(outcome.judgement?.verdict).toBe('short');
@@ -88,7 +88,7 @@ describe('runners on a VirtualClock', () => {
 
   test('self-test without a loopback ends after the burst window', async () => {
     const clock = new VirtualClock();
-    const input = new RunningClockSource({ clock, bpm: 120 });
+    const input = createClockSource({ clock, bpm: 120, autoStartMs: 50 });
     const { outcome } = await runVirtual(clock, RUNNERS['self-test'], { settings: { length: 'default' }, input, floor: FINE_FLOOR });
     const r = outcome.result as SelfTestResult;
     expect(outcome.durationMs).toBeLessThan(3000);
