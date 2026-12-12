@@ -51,6 +51,39 @@ export const splitPerTrack: Operation = {
   }),
 };
 
+export const extractTrack: Operation = {
+  id: 'extractTrack',
+  name: 'Extract a track',
+  group: 'structure',
+  description:
+    'Keep one track, with the tempo and meter, as a file of its own: a drum part to send to a drum machine, a bass line to practise. Drums on another channel than 10 can be moved to channel 10, where drum machines and General MIDI expect them.',
+  options: [
+    { key: 'track', label: 'Track', type: 'number', min: 1, max: 999, step: 1 },
+    { key: 'drums', label: 'Play it as drums (move it to channel 10)', type: 'boolean' },
+  ],
+  defaults: { track: 1, drums: false },
+  scoped: false,
+  apply: perFile(({ name, file }, o) => {
+    const ti = num(o, 'track') - 1;
+    const t = file.tracks[ti];
+    if (!t) return result([{ name, file: clone(file) }], 0, 'No such track', [`The file has ${plural(file.tracks.length, 'track')}; there is no track ${ti + 1}.`]);
+    // Tempo and meter wherever they are, so the part keeps its timing on its own.
+    const timing = file.tracks.flatMap((x, i) => (i === ti ? [] : i === 0 ? x.events.filter((e) => !isChannelEvent(e.ev)) : x.events.filter((e) => TIMING.has(e.ev.type))));
+    const conductor: Track = { events: timing.map((e, k) => ({ e, k })).sort((a, b) => a.e.tick - b.e.tick || a.k - b.k).map((x) => x.e), end: file.tracks[0].end };
+    const part = structuredClone(t);
+    let moved = 0;
+    if (o.drums === true)
+      for (const e of part.events)
+        if (isChannelEvent(e.ev) && e.ev.channel !== 9) {
+          (e.ev as { channel: number }).channel = 9;
+          moved++;
+        }
+    const out: MidiFileModel = { ...clone({ ...file, tracks: [] }), format: 1, tracks: ti === 0 ? [part] : [structuredClone(conductor), part] };
+    const label = trackName(t) || `track${ti + 1}`;
+    return result([{ name: `${name}-${safeName(label)}`, file: out }], 1, `Track ${ti + 1} extracted${moved ? `, ${plural(moved, 'event')} moved to channel 10` : ''}`);
+  }),
+};
+
 /** A track's events per channel; events without a channel go to `rest`. */
 function byChannel(t: Track): { rest: TEvent[]; parts: Map<number, TEvent[]> } {
   const rest: TEvent[] = [];

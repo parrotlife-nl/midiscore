@@ -3,7 +3,7 @@ import { channelsOf, fileLength, isDrumTrack } from '../notes';
 import { stepOptions, type Condition, type MidiFileModel, type NamedFile, type OpContext, type OpResult, type Operation, type Options, type Scope, type Step } from '../types';
 import { EVENT_KINDS, changeChannel, moveTempoMap, removeEmptyTracks, removeEvents } from './channels';
 import { fixOverlaps, fixStuckNotes, removeDuplicates, transpose, velocity } from './notes';
-import { convertType, merge, splitPerChannel, splitPerTrack } from './structure';
+import { convertType, extractTrack, merge, splitPerChannel, splitPerTrack } from './structure';
 import { quantize, scaleTempo, setTempo } from './timing';
 import { combine, plural } from './util';
 import { extractRange, join, repeat, splitAtMarkers, splitAtSilence, splitEveryBars, splitPerDrumVoice, splitPerPort } from './arrange';
@@ -17,6 +17,7 @@ export { EVENT_KINDS };
 export const OPERATIONS: Operation[] = [
   splitPerChannel,
   splitPerTrack,
+  extractTrack,
   splitPerPort,
   splitPerDrumVoice,
   splitAtMarkers,

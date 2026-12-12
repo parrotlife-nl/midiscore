@@ -1,0 +1,17 @@
+{
+  "case": "extract-track-drums",
+  "description": "Track 3 (unnamed drums on channel 1) on its own, moved to channel 10; the tempo change that sits in track 2 comes along.",
+  "source": "generated",
+  "expect": {
+    "op": "extractTrack",
+    "options": {
+      "track": 3,
+      "drums": true
+    },
+    "notes_total": 6,
+    "notes_out": 3,
+    "changed": {
+      "min": 1
+    }
+  }
+}
