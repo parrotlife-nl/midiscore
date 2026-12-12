@@ -2,6 +2,9 @@
  * Folder access (Core spec §4.7): File System Access in Chrome and Edge. Elsewhere a folder is read through a
  * `webkitdirectory` input, and writing falls to the tool (a download or a ZIP), since no other browser can write
  * into a user folder.
+ *
+ * Call writeToFolder and readFolder straight from a user gesture (a click or a key press handler, before any other
+ * await): browsers open the folder picker and the file input only then, and refuse them otherwise.
  */
 import { uniqueNames, type NamedFile } from './zip';
 
@@ -37,7 +40,7 @@ export interface FolderWrite {
 }
 
 /**
- * Writes the files into a folder the user picks. Files already in the folder are never overwritten: a taken name
+ * Writes the files into a folder the user picks; call it from a user gesture. Files already in the folder are never overwritten: a taken name
  * gets " (2)" and so on. Null when the user cancels; throws where folders can't be written (see canWriteFolders).
  */
 export async function writeToFolder(files: readonly NamedFile[], picker: FolderPicker | undefined = browserPicker()): Promise<FolderWrite | null> {
@@ -64,7 +67,8 @@ export async function writeToFolder(files: readonly NamedFile[], picker: FolderP
 }
 
 /**
- * The files of a folder the user picks (not its subfolders), optionally only those whose name matches. With File
+ * The files of a folder the user picks (not its subfolders), optionally only those whose name matches; call it from
+ * a user gesture. With File
  * System Access the picker is used; elsewhere a `webkitdirectory` input, which lists subfolders' files too, so
  * those are left out for the same result in every browser. Null when the user cancels.
  */

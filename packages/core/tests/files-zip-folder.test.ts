@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { readFolder, uniqueNames, unzipFiles, writeToFolder, zipFiles, type FolderHandle, type FolderPicker } from '@miditools/core';
+import JSZip from 'jszip';
+import { afterEach, vi } from 'vitest';
+import { MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readFolder, uniqueNames, unzipFiles, writeToFolder, zipFiles, type FolderHandle, type FolderPicker } from '@miditools/core';
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 // jsdom's Blob has no arrayBuffer()/text(); FileReader works with it.
@@ -35,6 +37,39 @@ describe('zipFiles and unzipFiles', () => {
     expect([...back[0]!.bytes]).toEqual([0x4d, 0x54, 0x68, 0x64]);
     expect(text(back[2]!.bytes)).toBe('{"bpm":120,"note":"Ü"}');
   });
+  /** A ZIP written with JSZip directly, so it can hold names zipFiles would never write. */
+  const rawZip = async (entries: Record<string, string | Uint8Array>) => {
+    const z = new JSZip();
+    for (const [name, data] of Object.entries(entries)) z.file(name, data, { createFolders: false });
+    return z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  };
+
+  it.each([
+    ['../evil.mid', /climbs out of its folder/],
+    ['songs/../../evil.mid', /climbs out of its folder/],
+    ['/etc/evil.mid', /starts at the root/],
+    ['C:/Windows/evil.mid', /names a drive/],
+    ['songs\\evil.mid', /uses a backslash/],
+  ])('refuses the unsafe name %s', async (name, why) => {
+    await expect(unzipFiles(await rawZip({ 'ok.mid': 'x', [name]: 'x' }))).rejects.toThrow(why);
+  });
+
+  it('accepts files in subfolders', async () => {
+    const back = await unzipFiles(await rawZip({ 'songs/a.mid': 'a', 'songs/live/b.mid': 'b' }));
+    expect(back.map((f) => f.name)).toEqual(['songs/a.mid', 'songs/live/b.mid']);
+  });
+
+  it('caps the entries and unpacked bytes, with named defaults', async () => {
+    expect([MAX_ZIP_ENTRIES, MAX_ZIP_BYTES]).toEqual([1000, 256 * 1024 * 1024]);
+    const three = await rawZip({ 'a': '1', 'b': '2', 'c': '3' });
+    await expect(unzipFiles(three, { maxEntries: 2, maxBytes: 1e6 })).rejects.toThrow(/holds 3 files, more than the 2 allowed/);
+    // 1 MB of zeros packs to about a kilobyte: the bomb shape.
+    const bomb = await rawZip({ 'zeros.bin': new Uint8Array(1024 * 1024) });
+    expect(bomb.length).toBeLessThan(10_000);
+    await expect(unzipFiles(bomb, { maxEntries: 10, maxBytes: 512 * 1024 })).rejects.toThrow(/unpack to more than/);
+    expect((await unzipFiles(bomb, { maxEntries: 10, maxBytes: 2 * 1024 * 1024 }))[0]!.bytes.length).toBe(1024 * 1024);
+  });
+
   it('refuses a file that is not a ZIP with a plain message', async () => {
     await expect(unzipFiles(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow(/not a ZIP file/);
   });
@@ -85,6 +120,32 @@ describe('writeToFolder', () => {
 });
 
 describe('readFolder', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('without File System Access: a webkitdirectory input, the folder\'s own files only', async () => {
+    const file = (path: string, body: string) => {
+      const f = new File([body], path.split('/').pop()!);
+      Object.defineProperty(f, 'webkitRelativePath', { value: path });
+      return f;
+    };
+    let input: HTMLInputElement | undefined;
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      input = this;
+      Object.defineProperty(this, 'files', { value: [file('Songs/b.mid', 'B'), file('Songs/old/c.mid', 'C'), file('Songs/a.mid', 'A'), file('Songs/notes.txt', 'x')] });
+      this.dispatchEvent(new Event('change'));
+    });
+    const got = await readFolder(/\.mid$/, undefined);
+    expect(input?.webkitdirectory).toBe(true);
+    expect(got!.map((f) => f.webkitRelativePath)).toEqual(['Songs/a.mid', 'Songs/b.mid']);
+  });
+
+  it('without File System Access, a cancelled input gives null', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      this.dispatchEvent(new Event('cancel'));
+    });
+    expect(await readFolder(undefined, undefined)).toBeNull();
+  });
+
   it('reads the folder\'s own files, filtered and sorted, without subfolders', async () => {
     const f = fakeFolder({ 'b.mid': 'B', 'notes.txt': 'x', 'a.MID': 'A' }, { sub: 'old' });
     const got = await readFolder(/\.midi?$/i, f.picker);

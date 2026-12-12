@@ -40,8 +40,40 @@ export async function zipFiles(files: readonly NamedFile[]): Promise<Blob> {
   return zip.generateAsync({ type: 'blob', mimeType: 'application/zip', compression: 'DEFLATE' });
 }
 
-/** The files in a ZIP, in the order stored, folders left out (their files keep the folder path in the name). */
-export async function unzipFiles(zipData: Blob | Uint8Array): Promise<{ name: string; bytes: Uint8Array }[]> {
+/** Most entries a ZIP may hold; more is refused, as a ZIP made to exhaust the page would be. */
+export const MAX_ZIP_ENTRIES = 1000;
+/** Most bytes a ZIP's files may hold once unpacked (256 MiB). */
+export const MAX_ZIP_BYTES = 256 * 1024 * 1024;
+
+export interface ZipLimits {
+  maxEntries: number;
+  maxBytes: number;
+}
+
+/**
+ * Why an entry name can't be used, or null. A name that climbs out of the folder (`..`), starts at the root (`/`),
+ * names a drive (`C:`) or uses backslashes could, once written to a folder, land outside it ("zip slip").
+ */
+export function unsafeZipName(name: string): string | null {
+  if (name.includes('\\')) return 'uses a backslash';
+  if (name.startsWith('/')) return 'starts at the root';
+  if (/^[A-Za-z]:/.test(name)) return 'names a drive';
+  if (name.split('/').includes('..')) return 'climbs out of its folder';
+  if (!name.trim()) return 'is empty';
+  return null;
+}
+
+const notZip = (why: string) => new Error(`This ZIP file can't be opened: ${why}.`);
+
+/**
+ * The files in a ZIP, in the order stored, folders left out (their files keep the folder path in the name).
+ * Refuses unsafe names (see unsafeZipName) and more than `limits` entries or unpacked bytes, checked before and
+ * while unpacking, so a ZIP bomb stops early.
+ */
+export async function unzipFiles(
+  zipData: Blob | Uint8Array,
+  limits: ZipLimits = { maxEntries: MAX_ZIP_ENTRIES, maxBytes: MAX_ZIP_BYTES },
+): Promise<{ name: string; bytes: Uint8Array }[]> {
   const JSZip = await jszip();
   let zip;
   try {
@@ -50,5 +82,24 @@ export async function unzipFiles(zipData: Blob | Uint8Array): Promise<{ name: st
     throw new Error(`This is not a ZIP file this page can read (${(e as Error).message}).`);
   }
   const entries = Object.values(zip.files).filter((f) => !f.dir);
-  return Promise.all(entries.map(async (f) => ({ name: f.name, bytes: await f.async('uint8array') })));
+  if (entries.length > limits.maxEntries) throw notZip(`it holds ${entries.length} files, more than the ${limits.maxEntries} allowed`);
+  for (const f of entries) {
+    // JSZip resolves `..` in names as it reads; the name the ZIP really stored is kept here and is the one judged.
+    const stored = (f as unknown as { unsafeOriginalName?: string }).unsafeOriginalName ?? f.name;
+    const why = unsafeZipName(stored);
+    if (why) throw notZip(`the name "${stored}" ${why}`);
+  }
+  const tooBig = () => notZip(`its files unpack to more than ${Math.round(limits.maxBytes / 1048576)} MB`);
+  // The sizes the ZIP declares, checked first; a ZIP can lie about them, so the real bytes are counted too.
+  const declared = entries.reduce((n, f) => n + ((f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0), 0);
+  if (declared > limits.maxBytes) throw tooBig();
+  const out: { name: string; bytes: Uint8Array }[] = [];
+  let total = 0;
+  for (const f of entries) {
+    const bytes = await f.async('uint8array');
+    total += bytes.length;
+    if (total > limits.maxBytes) throw tooBig();
+    out.push({ name: f.name, bytes });
+  }
+  return out;
 }
