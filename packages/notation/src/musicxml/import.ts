@@ -31,7 +31,7 @@ function clefFrom(el: Element): ClefName {
   return oct > 0 ? 'treble8va' : oct < 0 ? 'treble8vb' : 'treble';
 }
 
-/** What an import kept as is and left out, one plain line per element kind. */
+/** The score and the import report: plain lines on what was kept but not editable, what was left out, and bars to check. */
 export interface MusicXmlImport {
   score: ScoreModel;
   report: string[];
@@ -42,6 +42,56 @@ const NOTE_READ = new Set(['chord', 'grace', 'pitch', 'unpitched', 'rest', 'dura
 const NOTATIONS_READ = new Set(['articulations', 'technical', 'slur', 'tuplet', 'tied']);
 const MEASURE_READ = new Set(['attributes', 'direction', 'harmony', 'backup', 'forward', 'note', 'barline']);
 const ATTRIBUTES_READ = new Set(['divisions', 'key', 'time', 'staves', 'clef']);
+
+/** Plain names, singular and plural, for the report; elements not named here are listed as other markings. */
+const NAMES: Record<string, [string, string]> = {
+  'lyric line': ['lyric line', 'lyric lines'],
+  'repeat ending': ['repeat ending', 'repeat endings'],
+  'repeat sign': ['repeat sign', 'repeat signs'],
+  'special barline': ['special barline', 'special barlines'],
+  fermata: ['fermata', 'fermatas'],
+  words: ['text direction', 'text directions'],
+  metronome: ['metronome mark', 'metronome marks'],
+  print: ['layout instruction', 'layout instructions'],
+  transpose: ['transposition', 'transpositions'],
+  ornaments: ['ornament', 'ornaments'],
+  dynamics: ['dynamic mark', 'dynamic marks'],
+  arpeggiate: ['arpeggio', 'arpeggios'],
+  'non-arpeggiate': ['arpeggio', 'arpeggios'],
+  glissando: ['glissando', 'glissandos'],
+  slide: ['slide', 'slides'],
+  pedal: ['pedal mark', 'pedal marks'],
+  'octave-shift': ['octave line', 'octave lines'],
+  rehearsal: ['rehearsal mark', 'rehearsal marks'],
+  segno: ['segno', 'segnos'],
+  coda: ['coda', 'codas'],
+  sound: ['playback instruction', 'playback instructions'],
+  'figured-bass': ['figured bass figure', 'figured bass figures'],
+  'measure-style': ['bar style', 'bar styles'],
+  'staff-details': ['staff setting', 'staff settings'],
+  'part-symbol': ['staff bracket', 'staff brackets'],
+  cue: ['cue note', 'cue notes'],
+  bracket: ['line', 'lines'],
+  dashes: ['line', 'lines'],
+  'other-direction': ['other direction', 'other directions'],
+};
+const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
+
+/** "3 lyric lines, 2 repeat endings": named items by count, then the rest as other markings with their element names. */
+function described(m: Map<string, number>): string {
+  const named = new Map<string, number>();
+  const other = new Map<string, number>();
+  for (const [name, n] of m) {
+    const words = NAMES[name];
+    if (words) named.set(words[1], (named.get(words[1]) ?? 0) + n);
+    else other.set(name, (other.get(name) ?? 0) + n);
+  }
+  const byPlural = new Map(Object.values(NAMES).map((w) => [w[1], w] as const));
+  const items = [...named].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([p, n]) => plural(n, byPlural.get(p)!));
+  const otherN = [...other.values()].reduce((a, b) => a + b, 0);
+  if (otherN) items.push(`${plural(otherN, ['other marking', 'other markings'])} (${[...other.keys()].sort().join(', ')})`);
+  return items.join(', ');
+}
 
 /** The score only; Score's file open uses `importMusicXmlReport` to show what was left out. */
 export function importMusicXml(xml: string): ScoreModel {
@@ -55,8 +105,9 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
   // Problems in the file itself, by bar: Score reads such bars as written, so the user should look at them.
   const problems: string[] = [];
   const keep = (name: string) => kept.set(name, (kept.get(name) ?? 0) + 1);
+  // A lyric line is one verse of one part, however many syllables it has.
+  const lyricLines = new Set<string>();
   const extra = (el: Element) => {
-    keep(el.localName);
     return { format: 'musicxml' as const, element: el.localName, xml: new XMLSerializer().serializeToString(el).replace(/ xmlns="[^"]*"/g, '') };
   };
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -112,7 +163,13 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
           case 'barline': {
             // The final light-heavy bar is the score's own end barline; any other barline is kept as written.
             const isEnd = mi === kids(xp, 'measure').length - 1 && el.getAttribute('location') === 'right' && txt(el, 'bar-style') === 'light-heavy' && el.children.length === 1;
-            if (!isEnd) (smAt(0, mi).extras ??= []).push(extra(el));
+            if (!isEnd) {
+              (smAt(0, mi).extras ??= []).push(extra(el));
+              const endings = kids(el, 'ending').filter((x) => x.getAttribute('type') === 'start').length;
+              if (endings) for (let i = 0; i < endings; i++) keep('repeat ending');
+              else if (kid(el, 'repeat')) keep('repeat sign');
+              else keep('special barline');
+            }
             break;
           }
           case 'attributes': {
@@ -240,7 +297,10 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
               }
             }
             const lyrics = kids(el, 'lyric');
-            if (lyrics.length) e.extras = lyrics.map(extra);
+            if (lyrics.length) {
+              e.extras = lyrics.map(extra);
+              for (const l of lyrics) lyricLines.add(`${xp.getAttribute('id')}:${l.getAttribute('number') ?? '1'}`);
+            }
             smAt(staffOf(el), mi).voices[0].events.push(e);
             last = e;
             pos += dur;
@@ -253,7 +313,7 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
       const beats = (t: number) => `${+(t / (1920 / meter.unit)).toFixed(2)}`;
       if (end > length + 1) problems.push(`${bar} is overfull: ${beats(end)} beats in a ${meter.count}/${meter.unit} bar.`);
       else if (end < length - 1 && xm.getAttribute('implicit') !== 'yes') problems.push(`${bar} is underfull: ${beats(end)} beats in a ${meter.count}/${meter.unit} bar.`);
-      if (mismatches) problems.push(`${bar}: ${mismatches === 1 ? 'a note\'s <duration> does not match its <type>' : `${mismatches} notes' <duration> do not match their <type>`}.`);
+      if (mismatches) problems.push(`${bar}: ${mismatches === 1 ? 'a note lasts longer or shorter than its written value' : `${mismatches} notes last longer or shorter than their written value`}.`);
     });
     // A staff without a note in some bar gets a bar rest there.
     const nBars = Math.max(...sms.map((l) => l.length));
@@ -311,10 +371,10 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
     });
   });
   if (measures.length) measures[measures.length - 1].barline = 'end';
-  const count = (m: Map<string, number>) => [...m].sort(([a], [b]) => a.localeCompare(b)).map(([name, n]) => `<${name}>${n > 1 ? ` (${n})` : ''}`).join(', ');
+  if (lyricLines.size) kept.set('lyric line', lyricLines.size);
   const report: string[] = [];
-  if (kept.size) report.push(`Kept as written: ${count(kept)}.`);
-  if (left.size) report.push(`Not imported: ${count(left)}.`);
+  if (kept.size) report.push(`Kept but not editable: ${described(kept)}.`);
+  if (left.size) report.push(`Not imported: ${described(left)}.`);
   const MAX = 10;
   report.push(...problems.slice(0, MAX));
   if (problems.length > MAX) report.push(`And ${problems.length - MAX} more bars like these.`);
