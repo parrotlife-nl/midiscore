@@ -6,7 +6,7 @@ import { CARDS } from '../src/ui/cards';
 import type { CardEnv } from '../src/ui/cards/card';
 import { hasNotes, idleText, noNotesNotice, NO_NOTES_IN_FILE, NOTHING_PLAYING } from '../src/ui/states';
 
-const env = (idle: string): CardEnv => ({ portName: (p) => p, voiceName: (v) => v, highlight: new Set(), setHighlight: () => {}, live: false, idle, setLink: () => {}, markers: [], viewing: null, openMarker: () => {} });
+const env = (idle: string): CardEnv => ({ portName: (p) => p, voiceName: (v) => v, highlight: new Set(), setHighlight: () => {}, live: false, idle, setLink: () => {}, markers: [], viewing: null, openMarker: () => {}, nominalBpm: null, setNominalBpm: () => {} });
 
 function render(id: string, snap: Snapshot, idle = NOTHING_PLAYING): HTMLElement {
   const card = CARDS[id];

@@ -114,6 +114,11 @@ select { background: var(--frame-2); border: 1px solid var(--line); border-radiu
 .big2 { font-size: var(--fs-big); font-weight: 600; }
 .sub { font-size: var(--fs-label); color: var(--text); }
 .sub strong { font-weight: 600; }
+.tempo-view { display: contents; }
+.device-tempo { display: flex; flex-direction: column; gap: var(--s1); }
+.device-tempo[hidden] { display: none; }
+.device-bpm { background: var(--frame-2); border: 1px solid var(--line); border-radius: var(--r); padding: 3px var(--s2); min-height: 28px; width: 96px; }
+.device-bpm[aria-invalid='true'] { border-color: var(--accent); }
 .waiting { color: var(--text-dim); font-size: var(--fs-label); }
 .unsure { opacity: 0.45; }
 .fair { opacity: 0.75; }
