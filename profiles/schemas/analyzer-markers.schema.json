@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "analyzer-markers.schema.json",
+  "title": "Analyzer markers export (kind analyzer-markers)",
+  "description": "The Analyzer's markers with their analysis snapshots (Core spec §5.2, Analyzer proposal §12), as in a session file.",
+  "type": "object",
+  "required": [
+    "app",
+    "kind",
+    "schemaVersion",
+    "created",
+    "name",
+    "sessionStartMs",
+    "markers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "app": {
+      "const": "miditools"
+    },
+    "kind": {
+      "const": "analyzer-markers"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "created": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T",
+      "description": "ISO 8601 time of the export."
+    },
+    "name": {
+      "type": "string",
+      "description": "The session's name."
+    },
+    "sessionStartMs": {
+      "type": "number",
+      "description": "Time of the session's first message on the markers' timeline, ms; a marker's place in the session is t minus this."
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "$ref": "analyzer-session.schema.json#/$defs/marker"
+      }
+    }
+  }
+}

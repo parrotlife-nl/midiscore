@@ -177,40 +177,45 @@
     "markers": {
       "type": "array",
       "items": {
-        "type": "object",
-        "required": [
-          "id",
-          "bar",
-          "beat",
-          "t",
-          "note",
-          "snapshot"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "bar": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "beat": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "t": {
-            "type": "number",
-            "minimum": 0
-          },
-          "note": {
-            "type": "string"
-          },
-          "snapshot": {
-            "type": "object",
-            "description": "The analysis at the marker, as the Analyzer computed it; open for the same reason as the layout."
-          }
+        "$ref": "#/$defs/marker"
+      }
+    }
+  },
+  "$defs": {
+    "marker": {
+      "type": "object",
+      "required": [
+        "id",
+        "bar",
+        "beat",
+        "t",
+        "note",
+        "snapshot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bar": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "beat": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "t": {
+          "type": "number",
+          "minimum": 0
+        },
+        "note": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "object",
+          "description": "The analysis at the marker, as the Analyzer computed it; open for the same reason as the layout."
         }
       }
     }
