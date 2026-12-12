@@ -692,7 +692,13 @@ export class App {
     this.stop();
     let events: EngineInput[];
     try {
-      events = fileToInputs(new Uint8Array(await f.arrayBuffer()), { clock: true, port: 'file', startMs: 0 });
+      events = fileToInputs(new Uint8Array(await f.arrayBuffer()), {
+        clock: true,
+        port: 'file',
+        startMs: 0,
+        // A damaged file is still analysed as far as it reads; say what was left out.
+        onSkipped: (skipped) => this.flash(`Part of ${f.name} could not be read: ${skipped.join(' ')}`, true),
+      });
     } catch (err) {
       this.flash(`Could not read ${f.name}: ${err instanceof Error ? err.message : String(err)}`, true);
       return;

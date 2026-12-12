@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, test } from 'vitest';
-import { writeMidi } from 'midi-file';
-import { verdict } from '@miditools/core';
+import { verdict, writeMidiFile } from '@miditools/core';
 import { emptySnapshot, fileToInputs, type Snapshot } from '../src/engine';
 import { CARDS } from '../src/ui/cards';
 import type { CardEnv } from '../src/ui/cards/card';
@@ -19,20 +18,22 @@ function render(id: string, snap: Snapshot, idle = NOTHING_PLAYING): HTMLElement
 
 /** A Standard MIDI File with tempo, a controller and SysEx, but no notes. */
 function fileWithoutNotes(): Uint8Array {
-  return new Uint8Array(
-    writeMidi({
-      header: { format: 0, numTracks: 1, ticksPerBeat: 480 },
-      tracks: [
-        [
-          { deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: 500000 },
-          { deltaTime: 0, type: 'controller', channel: 0, controllerType: 7, value: 100 },
-          { deltaTime: 480, type: 'sysEx', data: [0x7e, 0x7f, 0x09, 0x01, 0xf7] },
-          { deltaTime: 480, type: 'controller', channel: 0, controllerType: 10, value: 64 },
-          { deltaTime: 0, meta: true, type: 'endOfTrack' },
+  return writeMidiFile({
+    format: 0,
+    division: { ppq: 480 },
+    tracks: [
+      {
+        events: [
+          { tick: 0, ev: { meta: true, type: 'setTempo', microsecondsPerBeat: 500000 } },
+          { tick: 0, ev: { type: 'controller', channel: 0, controllerType: 7, value: 100 } },
+          { tick: 480, ev: { type: 'sysEx', data: [0x7e, 0x7f, 0x09, 0x01, 0xf7] } },
+          { tick: 960, ev: { type: 'controller', channel: 0, controllerType: 10, value: 64 } },
         ],
-      ],
-    }),
-  );
+        end: 960,
+      },
+    ],
+    chunks: [],
+  });
 }
 
 describe('Tempo card: clock stability explanation', () => {
@@ -87,5 +88,35 @@ describe('a file with only tempo, controllers and SysEx', () => {
     const text = noNotesNotice('cc-only.mid').textContent!;
     expect(text).toContain('No notes in cc-only.mid.');
     expect(text).toMatch(/no notes to analyse \(only tempo, controllers or SysEx/);
+  });
+});
+
+describe('a damaged MIDI file', () => {
+  test('is analysed as far as it reads, and what was skipped is reported', () => {
+    const whole = writeMidiFile({
+      format: 0,
+      division: { ppq: 480 },
+      tracks: [
+        {
+          events: [
+            { tick: 0, ev: { type: 'noteOn', channel: 0, noteNumber: 60, velocity: 100 } },
+            { tick: 480, ev: { type: 'noteOff', channel: 0, noteNumber: 60, velocity: 0 } },
+            { tick: 480, ev: { type: 'noteOn', channel: 0, noteNumber: 64, velocity: 100 } },
+            { tick: 960, ev: { type: 'noteOff', channel: 0, noteNumber: 64, velocity: 0 } },
+          ],
+          end: 960,
+        },
+      ],
+      chunks: [],
+    });
+    let skipped: string[] = [];
+    // Cut off in the middle of the second note.
+    const inputs = fileToInputs(whole.subarray(0, whole.length - 8), { clock: false, onSkipped: (s) => (skipped = s) });
+    expect(inputs.some((e) => e.bytes[0] === 0x90 && e.bytes[1] === 60)).toBe(true);
+    expect(skipped.length).toBeGreaterThan(0);
+  });
+
+  test('a file without a MIDI header is refused', () => {
+    expect(() => fileToInputs(new Uint8Array([1, 2, 3, 4]), { clock: false })).toThrow(/not a MIDI file/);
   });
 });
