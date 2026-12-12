@@ -3,8 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { AnalysisEngine, analyzeEvents, fileToInputs, type EngineInput } from '../src/engine';
 import { ROOT, stream, streamFile } from './helpers';
-import { chordSymbol, keyGuess, keySig, numeral } from '../src/engine/theory';
-import { MODE_STEPS } from '../src/engine/mode';
+import { chordSymbol, keyGuess, keySig, MODE_STEPS, numeral } from '../src/engine/theory';
 import { parseNumeral, TEMPLATES, vocabulary } from '@miditools/core';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`${ROOT}/tests/fixtures/midas/${name}.mid`));
