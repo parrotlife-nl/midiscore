@@ -17,6 +17,7 @@ export * from './theory/spelling';
 export * from './theory/modes';
 export * from './theory/chords';
 export * from './theory/quantize';
+export * from './theory/swing';
 export * from './sound/synth';
 export * from './sound/metronome';
 export * from './storage/download';
