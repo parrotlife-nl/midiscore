@@ -52,6 +52,7 @@ import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, 
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
 import { estimateTempo, type TempoEstimate } from './tempoestimate';
+import { detectKeyChanges, type KeyChange } from './keychanges';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -514,6 +515,16 @@ export class App {
       r.used = null;
       if (r.recorded.timing.bpm) this.settings.bpm = r.recorded.timing.bpm;
     });
+  }
+
+  private keyChangeCache: { score: ScoreModel; opening: KeySig; changes: KeyChange[] } | null = null;
+  /** Detection on the score as it stands, once per version of it: the inspector redraws on every click. */
+  private keyChangesOf(score: ScoreModel, opening: KeySig): KeyChange[] {
+    const c = this.keyChangeCache;
+    if (c && c.score === score && c.opening.fifths === opening.fifths && c.opening.mode === opening.mode) return c.changes;
+    const changes = detectKeyChanges(score, opening);
+    this.keyChangeCache = { score, opening, changes };
+    return changes;
   }
 
   play() {
@@ -1595,6 +1606,14 @@ export class App {
     } else if (this.retime?.used && this.raw === this.retime.used) {
       root.append(h('p', { class: 'lbl' }, `Timed from the notes (♩ = ${this.retime.used.timing.bpm}). `,
         h('button', { class: 'linkbtn', onclick: () => this.useRecordedTiming() }, 'Use the recorded timing')));
+    }
+    // Detected key changes (§6.8) are proposals, as the detected key is: one click applies each. For anything
+    // transcribed (a take or a MIDI file); a MusicXML score has its key changes written in it.
+    if (this.raw) {
+      for (const c of this.keyChangesOf(s, key).filter((c) => C.keyAt(s, c.measure).fifths !== c.key.fifths)) {
+        root.append(h('p', { class: 'suggest' }, `Key change at bar ${c.measure + 1}: ${keyName(c.key)}? `,
+          h('button', { class: 'btn', onclick: () => this.edit(C.setKey(this.score!, c.key, c.measure)) }, `Change to ${keyName(c.key)}`)));
+      }
     }
     const mg = this.info?.meterGuess;
     if (mg && meterStr(mg) !== meterStr(this.settings.meter)) {
