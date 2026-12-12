@@ -21,7 +21,8 @@ export function summarize(score: ScoreModel): string {
     p.staves.forEach((st, k) => {
       lines.push(`${p.name}${p.staves.length > 1 ? ` staff ${k + 1}` : ''} (${st.clefs[0].clef})`);
       st.measures.forEach((m, i) => {
-        lines.push(`  ${i + 1}| ${m.voices[0].events.map(eventText).join(' ')}`);
+        // A second voice follows the first after ' || '.
+        lines.push(`  ${i + 1}| ${m.voices.map((v) => v.events.map(eventText).join(' ')).join(' || ')}`);
       });
     });
   }

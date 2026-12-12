@@ -20,7 +20,7 @@ export function assignBeams(score: ScoreModel): void {
     for (const st of part.staves) {
       st.measures.forEach((m, bi) => {
         const B = beatTicks(score.measures[bi]?.meter ?? { count: 4, unit: 4 });
-        for (const v of m.voices) beamVoice(v.events, B, `${st.id}b${bi}`);
+        m.voices.forEach((v, vi) => beamVoice(v.events, B, `${st.id}b${bi}${vi ? 'v2' : ''}`));
       });
     }
   }

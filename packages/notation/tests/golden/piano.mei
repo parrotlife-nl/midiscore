@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+<meiHead><fileDesc><titleStmt>
+<title>Untitled</title>
+</titleStmt><pubStmt/></fileDesc></meiHead>
+<music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" key.sig="0" key.mode="major">
+<staffGrp bar.thru="false">
+<staffDef n="1" lines="5" clef.shape="G" clef.line="2"><label>Piano</label><labelAbbr>Pia.</labelAbbr></staffDef>
+</staffGrp></scoreDef><section>
+<measure n="1" xml:id="m1">
+<staff n="1"><layer n="1">
+<beam><chord xml:id="nhs003" dur="8"><note xml:id="mhs001" pname="c" oct="3"></note><note xml:id="mhs002" pname="e" oct="4"></note></chord><note xml:id="nhs005" pname="f" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs007" pname="g" oct="4" dur="8"></note><note xml:id="nhs009" pname="a" oct="4" dur="8"></note></beam>
+<beam><chord xml:id="nhs00c" dur="8"><note xml:id="mhs00a" pname="g" oct="2"></note><note xml:id="mhs00b" pname="b" oct="4"></note></chord><note xml:id="nhs00e" pname="a" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00g" pname="g" oct="4" dur="8"></note><note xml:id="nhs00i" pname="f" oct="4" dur="8"></note></beam>
+</layer></staff>
+<tempo staff="1" tstamp="1" midi.bpm="120" place="above" type="plain">    = 120</tempo>
+</measure>
+<measure n="2" xml:id="m2">
+<staff n="1"><layer n="1">
+<beam><chord xml:id="nhs00l" dur="8"><note xml:id="mhs00j" pname="f" oct="2"></note><note xml:id="mhs00k" pname="e" oct="4"></note></chord><note xml:id="nhs00n" pname="f" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00p" pname="g" oct="4" dur="8"></note><note xml:id="nhs00r" pname="a" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00t" pname="b" oct="4" dur="8"></note><note xml:id="nhs00v" pname="a" oct="4" dur="8"></note></beam>
+<beam><note xml:id="nhs00x" pname="g" oct="4" dur="8"></note><note xml:id="nhs00z" pname="f" oct="4" dur="8"></note></beam>
+</layer></staff>
+</measure>
+<measure n="3" xml:id="m3">
+<staff n="1"><layer n="1">
+<chord xml:id="nhs0012" dur="4"><note xml:id="mhs0010" pname="c" oct="3"></note><note xml:id="mhs0011" pname="e" oct="4"></note></chord>
+<chord xml:id="nhs0015" dur="4"><note xml:id="mhs0013" pname="d" oct="3"></note><note xml:id="mhs0014" pname="f" oct="4"></note></chord>
+<chord xml:id="nhs0018" dur="4"><note xml:id="mhs0016" pname="e" oct="3"></note><note xml:id="mhs0017" pname="g" oct="4"></note></chord>
+<chord xml:id="nhs001b" dur="4"><note xml:id="mhs0019" pname="f" oct="3"></note><note xml:id="mhs001a" pname="a" oct="4"></note></chord>
+</layer></staff>
+</measure>
+<measure n="4" xml:id="m4" right="end">
+<staff n="1"><layer n="1">
+<note xml:id="nhs001d" pname="c" oct="5" dur="2"></note>
+<rest xml:id="rhs001e" dur="2"/>
+</layer></staff>
+</measure>
+</section></score></mdiv></body></music></mei>

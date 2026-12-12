@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseMidi } from 'midi-file';
 import * as F from '../../../tests/fixtures/build';
-import { engraver, file, run } from '../../../tests/helpers';
+import { channelsOf, engraver, file, run } from '../../../tests/helpers';
 import { exportMidiNotated } from '../src/export/midi';
 import { exportMusicXml } from '../src/musicxml/export';
 import { importMusicXml } from '../src/musicxml/import';
@@ -10,6 +10,8 @@ import { measureTicks, scoreToMei } from '../src/engrave/mei';
 import { barTicks } from '@miditools/core';
 import { summarize } from '../src/transcribe/summary';
 import { perform } from '../src/playback/perform';
+import { defaultSettings } from '../src/model/settings';
+import { transcribe } from '../src/transcribe/transcribe';
 import type { Event, ScoreModel } from '../src/model/score';
 
 const melody = (notes: F.N[]) => run(file(F.smf(notes))).score;
@@ -182,5 +184,27 @@ describe('grace notes (§6.10)', () => {
     const grace = ons.filter((x) => x.p === 63);
     expect(grace).toHaveLength(1);
     expect(grace[0].t).toBeLessThan(ons.find((x) => x.p === 64)!.t);
+  });
+
+  test('with two voices, a grace before an upper-voice note lands in voices[0] before it and survives MusicXML', () => {
+    // An eighth-note melody over a held half-note bass; the grace (F♯4) leads into the G4 on beat 2.
+    const n: F.N[] = [64, 65, 67, 69, 71, 69, 67, 65].map((p, i) => ({ ch: 0, p, on: i * 240, len: 230 }));
+    n.push({ ch: 0, p: 48, on: 0, len: 950 }, { ch: 0, p: 43, on: 960, len: 950 }, { ch: 0, p: 66, on: 445, len: 30 });
+    const raw = file(F.smf(n, { names: { 0: 'Piano' }, key: [0, 0] }));
+    const channels = channelsOf(raw).map((c) => ({ ...c, twoVoices: true }));
+    const { score } = transcribe(raw, channels, defaultSettings());
+    const check = (s: ScoreModel) => {
+      const voices = s.parts[0].staves[0].measures[0].voices;
+      expect(voices).toHaveLength(2);
+      const up = voices[0].events;
+      const gi = up.findIndex((e) => e.grace);
+      expect(pitches(up[gi])).toEqual([66]);
+      expect(pitches(up[gi + 1])).toEqual([67]);
+      expect(voices[1].events.some((e) => e.grace)).toBe(false);
+    };
+    check(score);
+    const xml = exportMusicXml(score);
+    expect(xml).toContain('<grace slash="yes"/>');
+    check(importMusicXml(xml));
   });
 });

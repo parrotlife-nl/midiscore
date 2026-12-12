@@ -46,6 +46,7 @@ import { chooseClef, suggestGrandStaff } from './clef';
 import { barContext, splitSpan } from './notate';
 import { assignBeams } from './beams';
 import { graceEvents, graceNotes } from './grace';
+import { assignVoices } from './voices';
 
 export interface TranscriptionInfo {
   keyCandidates: KeyCandidate[];
@@ -109,7 +110,8 @@ export function transcribe(
 
   // ---- per channel: onsets and lengths
   const visible = channelsSeen.filter((ch) => chanCfg(ch).visible);
-  const perCh = new Map<number, { onsets: Onset[]; staves: Onset[][]; beats: BeatGrid[] }>();
+  // staves: per staff its voices, per voice its onsets.
+  const perCh = new Map<number, { onsets: Onset[]; staves: Onset[][][]; beats: BeatGrid[] }>();
   for (const ch of visible) {
     const cfg = chanCfg(ch);
     const chNotes = all.filter((n) => n.ch === ch);
@@ -175,9 +177,11 @@ export function transcribe(
       }
     };
     // A grand staff splits before the length rule, so a held note in one hand is not cut by the other hand's onset.
-    const staves = !cfg.drum && cfg.grandStaff ? splitHands(chords) : [chords];
-    staves.forEach(lengths);
-    const onsets = staves.flat().sort((a, b) => a.at - b.at);
+    // Voices split before the length rule too, so a held lower line is not cut by the upper line's onsets.
+    const hands = !cfg.drum && cfg.grandStaff ? splitHands(chords) : [chords];
+    const staves = hands.map((h) => (!cfg.drum && cfg.twoVoices ? splitVoices(h, (t) => bars[barAt(bars, t)].start) : [h]));
+    staves.flat().forEach(lengths);
+    const onsets = staves.flat(2).sort((a, b) => a.at - b.at);
     perCh.set(ch, { onsets, staves, beats });
   }
 
@@ -326,6 +330,26 @@ function splitHands(chords: Onset[]): [Onset[], Onset[]] {
   return [upper, lower];
 }
 
+/** Two voices on one staff (see assignVoices); the lower voice is left out when it holds no note. */
+function splitVoices(onsets: Onset[], barStartOf: (tick: number) => number): Onset[][] {
+  const voice = assignVoices(
+    onsets.map((o) => ({ at: o.at, notes: o.notes })),
+    barStartOf,
+  );
+  const out: Onset[][] = [[], []];
+  onsets.forEach((o, i) => {
+    // Grace notes go with the voice holding the main-note pitch nearest to them, as with the hands of a grand staff.
+    const g = o.graces?.at(-1)?.[0].pitch ?? 0;
+    const nearest = o.notes.reduce((b, n, k) => (Math.abs(n.pitch - g) < Math.abs(o.notes[b].pitch - g) ? k : b), 0);
+    for (const v of [0, 1] as const) {
+      const notes = o.notes.filter((_, k) => voice[i][k] === v);
+      const graces = o.graces && voice[i][nearest] === v ? o.graces : undefined;
+      if (notes.length) out[v].push({ ...o, notes, marks: [], graces });
+    }
+  });
+  return out[1].length ? out : [out[0]];
+}
+
 function drumSpelling(pos: number) {
   const idx = 2 + pos; // bottom line = E4
   return { step: 'CDEFGAB'[((idx % 7) + 7) % 7], alter: 0, octave: 4 + Math.floor(idx / 7) };
@@ -335,7 +359,7 @@ function buildPart(
   ch: number,
   cfg: ChannelSettings,
   onsets: Onset[],
-  staffOnsets: Onset[][],
+  staffOnsets: Onset[][][],
   beats: BeatGrid[],
   bars: Bar[],
   key: KeySig,
@@ -357,8 +381,8 @@ function buildPart(
     if (drum && o.notes.some((n) => n.drum?.open)) o.marks.push('open');
   });
 
-  /** One staff's bars from its onsets (a grand staff has one onset list per hand). */
-  const buildStaff = (onsets: Onset[]): StaffMeasure[] => {
+  /** One voice's events per bar from its onsets; `empty` marks a bar where the voice has no note. */
+  const buildVoice = (onsets: Onset[]): { events: Event[]; empty: boolean }[] => {
     // ---- spelling direction per note: only a stepwise line (up to a whole tone) decides G♯→A versus A♭→G; after a
     // leap the key's default spelling is used.
     const dirOf = (i: number, p: number) => {
@@ -375,7 +399,7 @@ function buildPart(
       return 0;
     };
 
-    const measures: StaffMeasure[] = bars.map(() => ({ voices: [{ events: [] }] }));
+    const measures = bars.map(() => ({ events: [] as Event[], empty: false }));
     type Seg = { start: number; end: number; onset: number; first: boolean; tieOut: boolean };
     const segs: Seg[][] = bars.map(() => []);
     onsets.forEach((o, oi) => {
@@ -410,9 +434,10 @@ function buildPart(
 
     bars.forEach((bar, bi) => {
       const ctx = barContext(bar.meter, bar.length, bar.start, beats);
-      const evs: Event[] = measures[bi].voices[0].events;
+      const evs: Event[] = measures[bi].events;
       const list = segs[bi].sort((a, b) => a.start - b.start);
       if (!list.length) {
+        measures[bi].empty = true;
         evs.push({ id: newId('r'), kind: 'rest', at: { n: 0, d: 1 }, dur: { base: 1, dots: 0 }, marks: [], measureRest: true });
         return;
       }
@@ -462,7 +487,7 @@ function buildPart(
           const end = overlap ? i + 1 : i;
           if (end > runStart) {
             const sid = newId('s');
-            const all = measures.flatMap((m) => m.voices[0].events);
+            const all = measures.flatMap((m) => m.events);
             const a = all.find((e) => e.id === onsets[runStart].firstEventId);
             const b = all.find((e) => e.id === onsets[end].lastEventId);
             if (a && b && a !== b) {
@@ -475,6 +500,14 @@ function buildPart(
       }
     }
     return measures;
+  };
+  /**
+   * One staff's bars from its voices (a grand staff has one voice list per hand). A bar where the lower voice has no
+   * note shows the upper voice alone.
+   */
+  const buildStaff = (voiceOnsets: Onset[][]): StaffMeasure[] => {
+    const voices = voiceOnsets.map(buildVoice);
+    return bars.map((_, bi) => ({ voices: voices.filter((v, vi) => vi === 0 || !v[bi].empty).map((v) => ({ events: v[bi].events })) }));
   };
   const staves = staffOnsets.map(buildStaff);
   // Dynamics and hairpins describe the whole part, so they go on its first staff.

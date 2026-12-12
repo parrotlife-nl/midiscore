@@ -50,11 +50,16 @@ export function perform(score: ScoreModel): Performance {
   for (const part of score.parts) {
     const ch = part.channel ?? 0;
     for (const st of part.staves) {
-      const open = new Map<number, PlayNote>(); // pitch → note waiting for tie end
-      const staffNotes: PlayNote[] = [];
-      let graces: Event[] = [];
+      // Per voice: pitch → note waiting for its tie end (a tie never joins notes of two voices), the voice's notes
+      // (a grace group cuts only the note before it in its own voice) and graces waiting for their main note.
+      const open: Map<number, PlayNote>[] = [];
+      const voiceNotes: PlayNote[][] = [];
+      const pending: Event[][] = [];
       st.measures.forEach((m, mi) => {
-        for (const v of m.voices) {
+        m.voices.forEach((v, vi) => {
+          const waiting = (open[vi] ??= new Map());
+          const played = (voiceNotes[vi] ??= []);
+          const graces = (pending[vi] ??= []);
           for (const e of v.events) {
             if (e.grace) {
               graces.push(e);
@@ -65,7 +70,7 @@ export function perform(score: ScoreModel): Performance {
             if (graces.length) {
               const before = s >= graces.length * GRACE_PLAY_TICKS;
               const first = before ? s - graces.length * GRACE_PLAY_TICKS : s;
-              for (const pn of staffNotes) if (pn.start < first && pn.end > first) pn.end = Math.max(pn.start + 30, first);
+              for (const pn of played) if (pn.start < first && pn.end > first) pn.end = Math.max(pn.start + 30, first);
               graces.forEach((g, gi) => {
                 const gs = first + gi * GRACE_PLAY_TICKS;
                 spans.set(g.id, [gs, gs + GRACE_PLAY_TICKS]);
@@ -73,18 +78,18 @@ export function perform(score: ScoreModel): Performance {
                 for (const n of g.notes) {
                   const pn = { partId: part.id, channel: ch, drum: part.drum, pitch: n.pitch, vel: n.vel, start: gs, end: gs + GRACE_PLAY_TICKS, ids: [g.id] };
                   notes.push(pn);
-                  staffNotes.push(pn);
+                  played.push(pn);
                 }
               });
               if (!before) delay = graces.length * GRACE_PLAY_TICKS;
-              graces = [];
+              graces.length = 0;
             }
             const len = e.kind === 'rest' && e.measureRest ? barTicks(score.measures[mi].meter) : durTicks(e);
             spans.set(e.id, [s, s + len]);
             if (e.kind !== 'note') continue;
             const stacc = e.marks.includes('staccato');
             for (const n of e.notes) {
-              const prev = open.get(n.pitch);
+              const prev = waiting.get(n.pitch);
               let pn: PlayNote;
               if (prev && prev.end === s) {
                 prev.end = s + len;
@@ -95,17 +100,17 @@ export function perform(score: ScoreModel): Performance {
                 const vel = n.ghost ? Math.min(n.vel, 40) : accent ? Math.max(n.vel, 110) : n.vel;
                 pn = { partId: part.id, channel: ch, drum: part.drum, pitch: n.pitch, vel, start: s + delay, end: Math.max(s + delay + 30, s + len), ids: [e.id] };
                 notes.push(pn);
-                staffNotes.push(pn);
+                played.push(pn);
               }
-              if (n.tieToNext && !part.drum) open.set(n.pitch, pn);
+              if (n.tieToNext && !part.drum) waiting.set(n.pitch, pn);
               else {
-                open.delete(n.pitch);
+                waiting.delete(n.pitch);
                 if (stacc && pn.ids.length === 1) pn.end = pn.start + Math.max(60, Math.round(len * 0.5));
                 else if (!part.drum) pn.end = Math.max(pn.start + 30, pn.end - 10);
               }
             }
           }
-        }
+        });
       });
     }
   }

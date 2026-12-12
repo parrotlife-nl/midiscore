@@ -134,6 +134,7 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
   let swing: number | undefined;
   let divisions = 480;
   const xmlParts = kids(root, 'part');
+  const voiceOfPart: ((el: Element) => 0 | 1)[] = [];
   xmlParts.forEach((xp, pi) => {
     const info = partInfo.get(xp.getAttribute('id')!)!;
     // One list of clefs and bars per staff; a part with <staves>2</staves> is a grand staff.
@@ -144,6 +145,15 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
       for (let i = sms.length; i <= k; i++) (sms[i] = []), (clefs[i] = []);
       return (sms[k][mi] ??= { voices: [{ events: [] }] });
     };
+    // Per staff, its lowest MusicXML voice number is voices[0] and any other is voices[1].
+    const voiceNums = new Map<number, Set<number>>();
+    for (const n of kids(xp, 'measure').flatMap((xm) => kids(xm, 'note'))) {
+      const k = staffOf(n);
+      if (!voiceNums.has(k)) voiceNums.set(k, new Set());
+      voiceNums.get(k)!.add(Number(txt(n, 'voice') ?? 1));
+    }
+    const voiceOf = (el: Element): 0 | 1 => (Number(txt(el, 'voice') ?? 1) === Math.min(...(voiceNums.get(staffOf(el)) ?? [1])) ? 0 : 1);
+    voiceOfPart[pi] = voiceOf;
     let drum = false;
     const slurOpen = new Map<string, string>();
     let pendingWedge: { k: number; mi: number; at: number; form: 'cres' | 'dim' } | null = null;
@@ -303,7 +313,9 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
               e.extras = lyrics.map(extra);
               for (const l of lyrics) lyricLines.add(`${xp.getAttribute('id')}:${l.getAttribute('number') ?? '1'}`);
             }
-            smAt(staffOf(el), mi).voices[0].events.push(e);
+            const sm = smAt(staffOf(el), mi);
+            for (let v = sm.voices.length; v <= voiceOf(el); v++) sm.voices.push({ events: [] });
+            sm.voices[voiceOf(el)].events.push(e);
             last = e;
             pos += dur;
             break;
@@ -329,13 +341,15 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
     sms.forEach((list, k) =>
       list.forEach((sm, mi) => {
         let g = 0;
-        const evs = sm.voices[0].events.filter((e) => !e.grace);
-        evs.forEach((e, i) => {
-          if (e.dur.tuplet) {
-            if (!evs[i - 1]?.dur.tuplet) g++;
-            e.dur.tuplet.group = `x${k ? `${k}-` : ''}${mi}-${g}`;
-          }
-        });
+        for (const { events } of sm.voices) {
+          const evs = events.filter((e) => !e.grace);
+          evs.forEach((e, i) => {
+            if (e.dur.tuplet) {
+              if (!evs[i - 1]?.dur.tuplet) g++;
+              e.dur.tuplet.group = `x${k ? `${k}-` : ''}${mi}-${g}`;
+            }
+          });
+        }
       }),
     );
     parts.push({
@@ -355,22 +369,23 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
   xmlParts.forEach((xp, pi) => {
     kids(xp, 'measure').forEach((xm, mi) => {
       const staves = parts[pi].staves;
-      const state = staves.map(() => ({ ei: -1, group: 0, open: false }));
+      const state = staves.map(() => ({ ei: [-1, -1], group: [0, 0], open: [false, false] }));
       for (const el of kids(xm, 'note')) {
         if (kid(el, 'chord')) continue;
         const k = Math.min(staves.length - 1, Math.max(0, Number(txt(el, 'staff') ?? 1) - 1));
+        const vi = voiceOfPart[pi](el);
         const st = state[k];
-        st.ei++;
+        st.ei[vi]++;
         // Grace notes are never beamed with the notes around them.
         if (kid(el, 'grace')) continue;
         const b = kids(el, 'beam').find((x) => x.getAttribute('number') === '1')?.textContent;
         if (b === 'begin') {
-          st.open = true;
-          st.group++;
+          st.open[vi] = true;
+          st.group[vi]++;
         }
-        const ev = staves[k].measures[mi].voices[0].events[st.ei];
-        if (st.open && ev) ev.beam = `${staves[k].id}b${mi}g${st.group}`;
-        if (b === 'end') st.open = false;
+        const ev = staves[k].measures[mi].voices[vi]?.events[st.ei[vi]];
+        if (st.open[vi] && ev) ev.beam = `${staves[k].id}b${mi}${vi ? 'v2' : ''}g${st.group[vi]}`;
+        if (b === 'end') st.open[vi] = false;
       }
     });
   });

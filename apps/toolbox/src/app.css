@@ -111,17 +111,6 @@ input[type='checkbox'] { accent-color: var(--text-dim); width: 14px; height: 14p
 .drummap select { max-width: 100%; }
 .drummap tr.unmapped td:first-child { color: var(--text-dim); font-style: italic; }
 .problems .devnote { margin: var(--s2) 0 0; }
-.roll { flex: 1; min-height: 240px; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--frame-1); }
-.rolltools { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
-.rolltools .lbl { margin: 0; display: inline-flex; align-items: center; gap: var(--s1); }
-.rolltools select { width: auto; min-height: 22px; padding: 0 var(--s1); }
-.rollarea { position: relative; flex: 1; min-height: 0; }
-.rollarea canvas { position: absolute; left: 0; top: 0; display: block; }
-.rollscroll { position: absolute; inset: 0; overflow: auto; cursor: default; touch-action: none; }
-.rollscroll.drawing { cursor: crosshair; }
-.rollscroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.rollspacer { pointer-events: none; }
-.rollstatus { margin: 0; padding: 2px var(--s2); border-top: 1px solid var(--line); min-height: 1.6em; }
 .events { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .events .row { margin: 0; }
 .events select { width: auto; }
