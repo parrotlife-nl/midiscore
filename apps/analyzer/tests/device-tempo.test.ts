@@ -58,6 +58,13 @@ describe('tempo set on the device', () => {
     expect(calls).toEqual([100, 120.5]);
   });
 
+  test('the field shows the rounded tempo that is used', () => {
+    const { calls, input, type } = setup();
+    type('120.25');
+    expect(calls).toEqual([120.3]);
+    expect(input.value).toBe('120.3');
+  });
+
   test('text the number field cannot read (a decimal comma) asks for a point and leaves the option alone', () => {
     const { calls, input, body } = setup();
     // jsdom has no badInput; a browser sets it for "120,5" and reports the value as empty.

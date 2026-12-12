@@ -60,6 +60,8 @@ function deviceTempoField() {
     msg.textContent = '';
     input.removeAttribute('aria-invalid');
     shown = bpm;
+    // Show the rounded tempo that is used, so the field never differs from it (120.25 is used as 120.3).
+    if (bpm !== null) input.value = String(bpm);
     env?.setNominalBpm(bpm);
   };
   input.addEventListener('change', commit);
