@@ -4,11 +4,11 @@
  * setup model (Core spec §4.3).
  */
 import { join } from 'node:path';
-import { profileLoader, type ProfileIndexEntry } from '@miditools/core';
+import { newSetup, profileLoader, type ProfileIndexEntry } from '@miditools/core';
 import { describe, expect, test } from 'vitest';
 import { publishedFiles } from '../../../scripts/profiles';
 import { DeviceHints, hintLines, profileForPort } from '../src/hints';
-import { importedSetup, newSetup, recordRun, roundTripMs } from '../src/setup';
+import { importedSetup, runChange } from '../src/setup';
 import type { ClockStabilityResult, Run, TestResult } from '../src/types';
 import { clockDetails, reportCard } from '../src/ui/report';
 
@@ -126,20 +126,24 @@ describe('clock details', () => {
 
 describe('setup model', () => {
   const rt = (median: number, sent: number, lost: number): TestResult => ({ test: 'round-trip', sent, lost, unmatched: 0, median, p99: median, min: median, max: median, spread: 0, loadPerSecond: 0, delays: [] });
+  const apply = (r: Run, s = newSetup('Studio')) => (runChange(r)?.(s), s);
 
-  test('a valid round trip sets the setup’s latency; a hidden or fully lost one does not', () => {
-    const s = newSetup('Studio');
-    expect(s.description).toBe('');
-    expect(roundTripMs(s)).toBeUndefined();
-    recordRun(s, run(rt(7.2, 100, 1)));
-    expect(roundTripMs(s)).toBe(7.2);
-    recordRun(s, { ...run(rt(3, 100, 0)), hiddenDuringRun: true });
-    recordRun(s, run(rt(0, 100, 100)));
-    expect(roundTripMs(s)).toBe(7.2);
+  test('a valid round trip sets the setup’s latency; a hidden or fully lost one tells nothing', () => {
+    expect(apply(run(rt(7.2, 100, 1))).roundTripMs).toBe(7.2);
+    expect(runChange({ ...run(rt(3, 100, 0)), hiddenDuringRun: true })).toBeNull();
+    expect(runChange(run(rt(0, 100, 100)))).toBeNull();
+    expect(runChange(run(clockResult([])))).toBeNull();
   });
 
-  test('an imported run brings its setup', () => {
+  test('a valid self-test sets the floor and the browser', () => {
+    const self: TestResult = { test: 'self-test', input: { floorMs: 0.1 } as never, output: { floorMs: 0.6 } as never };
+    const s = apply({ ...run(self), browser: 'Edge 140' });
+    expect(s.floor).toEqual({ inputMs: 0.1, outputMs: 0.6 });
+    expect(s.browser).toBe('Edge 140');
+  });
+
+  test('an imported run brings its setup, in core’s shape', () => {
     const r = { ...run(clockResult([])), setupId: 'abc', setupName: 'Live rig', ports: { input: { id: 'i', name: 'TR-8S' } } };
-    expect(importedSetup(r)).toMatchObject({ id: 'abc', name: 'Live rig', description: 'Imported', ports: { input: { id: 'i', name: 'TR-8S' } } });
+    expect(importedSetup(r)).toMatchObject({ id: 'abc', name: 'Live rig', description: 'Imported', ports: { input: { id: 'i', name: 'TR-8S' } }, browser: 'Chrome 140', devices: [], floor: { inputMs: 0.001 } });
   });
 });

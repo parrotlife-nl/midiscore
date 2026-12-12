@@ -2,7 +2,8 @@
  * Analysis entry points: raw samples → result + judgement, pure functions. `analyse` re-analyses a stored run from
  * its raw data (Timing §9), e.g. after the statistics change.
  */
-import type { Floor, Judgement, RawData, TestId, TestResult, TestSettings } from '../types';
+import type { SetupFloor } from '@miditools/core';
+import type { Judgement, RawData, TestId, TestResult, TestSettings } from '../types';
 import { analyzeClock } from './clock';
 import { analyzeDrift } from './drift';
 import { analyzeFollow } from './follow';
@@ -20,13 +21,13 @@ export { part, judgement } from './judge';
  * it too. Round trip and own clock measure the output path itself; in drift both devices hear the same clock, so its
  * jitter cancels.
  */
-export function floorFor(test: TestId, floor: Floor): number {
+export function floorFor(test: TestId, floor: SetupFloor): number {
   return test === 'clock-follow' ? Math.max(floor.inputMs, floor.outputMs ?? 0) : floor.inputMs;
 }
 
 export interface AnalyseContext {
   settings: TestSettings;
-  floor: Floor;
+  floor: SetupFloor;
   stoppedEarly: boolean;
   /** Input port name, for advice lines. */
   deviceName?: string;

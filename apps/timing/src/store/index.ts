@@ -1,12 +1,13 @@
 /**
- * Local storage of setups and runs (Timing §11), in Timing's namespace of the site's shared storage (Core spec §4.7). Every record carries a
- * schemaVersion; a record of another version is refused with StoreVersionError, never migrated.
+ * Local storage of runs (Timing §11), in Timing's namespace of the site's shared storage (Core spec §4.7); setups are
+ * core's (Core spec §4.3). Every record carries a schemaVersion; a record of another version is refused with
+ * StoreVersionError, never migrated.
  *
- * Keys: 'setups' (all setups), 'current' (id of the current setup), 'runs:<setupId>' (a short index of the runs
- * of a setup, enough for "last verdict"), 'run:<runId>' (the full run with its raw samples).
+ * Keys: 'runs:<setupId>' (a short index of the runs of a setup, enough for "last verdict"), 'run:<runId>' (the full
+ * run with its raw samples).
  */
 import { storeDelete, storeGet, storeKeys, storePut, type StorageNamespace, type Verdict } from '@miditools/core';
-import type { Run, Setup, TestId } from '../types';
+import type { Run, TestId } from '../types';
 
 const NS: StorageNamespace = 'timing';
 export const SCHEMA_VERSION = 1;
@@ -46,10 +47,11 @@ function write<T>(key: string, data: T): Promise<void> {
   return storePut(NS, key, JSON.stringify(rec));
 }
 
-export const loadSetups = async (): Promise<Setup[]> => (await read<Setup[]>('setups', 'setups')) ?? [];
-export const saveSetups = (setups: Setup[]) => write('setups', setups);
-export const loadCurrentSetupId = () => read<string>('current', 'settings');
-export const saveCurrentSetupId = (id: string) => write('current', id);
+/** Setups Timing kept before core had them are dropped, not moved (no migrations). */
+export async function dropOwnSetups(): Promise<void> {
+  await storeDelete(NS, 'setups');
+  await storeDelete(NS, 'current');
+}
 
 export const loadRunIndex = async (setupId: string): Promise<RunSummary[]> =>
   (await read<RunSummary[]>(`runs:${setupId}`, 'runs')) ?? [];
@@ -87,7 +89,7 @@ export async function deleteRuns(setupId: string, ids: readonly string[]): Promi
 /** Whether a run is stored already (an import of a run that is here is skipped). */
 export const hasRun = async (id: string): Promise<boolean> => (await storeGet(NS, `run:${id}`)) !== undefined;
 
-/** Size of every record Timing keeps, in bytes (stored as JSON text): setups, indexes and runs. */
+/** Size of every record Timing keeps, in bytes (stored as JSON text): run indexes and runs. */
 export async function recordBytes(): Promise<number> {
   let total = 0;
   for (const key of await storeKeys(NS)) total += new Blob([(await storeGet(NS, key)) ?? '']).size;

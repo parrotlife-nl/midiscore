@@ -2,7 +2,7 @@
  * The data model of Timing: tests, settings, raw samples, results and runs. Shared by the runners (src/runners),
  * the analysis (src/analysis), storage and export, and the UI. Times are ms on the performance.now() timeline.
  */
-import type { PrecisionResult, OutputSchedulingResult, Verdict, VerdictResult } from '@miditools/core';
+import type { OutputSchedulingResult, PortRef, PrecisionResult, SetupFloor, Verdict, VerdictResult } from '@miditools/core';
 
 export type TestId = 'self-test' | 'clock-stability' | 'clock-follow' | 'round-trip' | 'drift' | 'own-clock';
 
@@ -27,10 +27,10 @@ export interface TestSettings {
 
 /** Ports a run uses, by id; names are kept with the run for display. */
 export interface RunPorts {
-  input?: { id: string; name: string };
-  output?: { id: string; name: string };
+  input?: PortRef;
+  output?: PortRef;
   /** Drift with B on its own port. */
-  inputB?: { id: string; name: string };
+  inputB?: PortRef;
 }
 
 // Raw samples: everything needed to re-analyse a run when the statistics change (Timing §9).
@@ -148,11 +148,6 @@ export interface SelfTestResult {
 
 export type TestResult = ClockStabilityResult | RoundTripResult | FollowResult | DriftResult | SelfTestResult;
 
-/** The precision floor a run was judged with, per direction (Timing §7). */
-export interface Floor {
-  inputMs: number;
-  outputMs?: number;
-}
 
 export interface Judgement {
   /** The deciding verdict (worst of the parts). */
@@ -176,7 +171,7 @@ export interface Run {
   setupName: string;
   ports: RunPorts;
   browser: string;
-  floor: Floor;
+  floor: SetupFloor;
   /** ISO date. */
   date: string;
   durationMs: number;
@@ -188,16 +183,3 @@ export interface Run {
   judgement: Judgement | null;
 }
 
-/** A named setup (Core spec §4.3), kept locally until core has the shared model. */
-export interface Setup {
-  id: string;
-  name: string;
-  description: string;
-  ports: RunPorts;
-  browser: string;
-  os: string;
-  floor?: Floor;
-  /** Median MIDI round trip from the last round-trip run (Timing §6.3). */
-  roundTripMs?: number;
-  created: string;
-}

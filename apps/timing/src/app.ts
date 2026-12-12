@@ -3,7 +3,28 @@
  * centre also shows the run list with storage, and compare. Runners do the measuring (src/runners); this file wires
  * ports, settings, storage and files to them and draws the states.
  */
-import { download, measureTimestampResolution, MidiHub, performanceClock, safeName, type MidiInputPort, type MidiOutputPort, type MidiStatus, type Scheduler, type TimerClock } from '@miditools/core';
+import {
+  browserName,
+  download,
+  listSetups,
+  measureTimestampResolution,
+  MidiHub,
+  newSetup,
+  onSetupChange,
+  performanceClock,
+  safeName,
+  saveSetup,
+  setCurrentSetup,
+  SetupError,
+  updateSetup,
+  type MidiInputPort,
+  type MidiOutputPort,
+  type MidiStatus,
+  type Scheduler,
+  type Setup,
+  type SetupFloor,
+  type TimerClock,
+} from '@miditools/core';
 import { h, select } from '@miditools/ui';
 import { plannedDuration, RUNNERS } from './runners/index';
 import { createScheduler } from './runners/common';
@@ -13,9 +34,9 @@ import { createSimulatedRig, type SimulatedRig } from './sim/rig';
 import { comparisonFile, csvColumns, MTRUN_EXT, parseMtrun, runFile, samplesCsv } from './files';
 import * as store from './store/index';
 import type { RunSummary } from './store/index';
-import type { Floor, Length, Run, RunPorts, Setup, TestId, TestSettings } from './types';
+import type { Length, Run, RunPorts, TestId, TestSettings } from './types';
 import { Chart } from './ui/chart';
-import { browserName, clockTime, count, durationText, floorBadge, floorText, ms, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
+import { clockTime, count, durationText, floorBadge, floorText, ms, testInfo, TESTS, VERDICT_WORDS } from './ui/format';
 import { canCompare, compareView, LETTERS, runLabels } from './ui/compare';
 import { reportCard } from './ui/report';
 import { compareProblem, runsView, type RunEntry, type StorageInfo } from './ui/runs';
@@ -23,7 +44,7 @@ import { DEVICE_HINTS, DEVICE_HINTS_NOTE, HIDDEN_STATE, PORT_STATES, RUN_STATES,
 import { wiringDiagram } from './ui/wiring';
 import { DeviceHints, type DeviceHint } from './hints';
 import { workerAnalyser } from './analysis/analyser';
-import { importedSetup, newSetup, recordRun, roundTripMs } from './setup';
+import { importedSetup, runChange, timingEdits } from './setup';
 
 /** What the centre shows: the chosen test, the run list with storage, or a comparison. */
 type View = 'test' | 'runs' | 'compare';
@@ -35,7 +56,7 @@ interface Running {
   handle: RunHandle;
   settings: TestSettings;
   ports: RunPorts;
-  floor: Floor;
+  floor: SetupFloor;
   started: Date;
   hidden: boolean;
   /** Collecting has ended; the statistics are being computed. */
@@ -43,6 +64,9 @@ interface Running {
   progress?: Progress;
   live: { time: HTMLElement; samples: HTMLElement; bar: HTMLProgressElement; state: HTMLElement; numbers: HTMLElement; hidden: HTMLElement; chart: Chart };
 }
+
+/** The browser a setup or run records: "Chrome 140". */
+const thisBrowser = () => browserName(navigator.userAgent);
 
 const DEFAULTS: TestSettings = { length: 'default', bpm: 120, noteEvery: '16th', tempoStep: false, loadPerSecond: 0, driftClock: 'timing', driftSplit: 'ports' };
 
@@ -98,7 +122,7 @@ export class App {
   private hints: { key: string; list: DeviceHint[] } = { key: '', list: [] };
 
   /** Load-time timestamp resolution; the setup's self-test result replaces it. */
-  floor?: Floor;
+  floor?: SetupFloor;
   running: Running | null = null;
   /** The run shown in the report card. */
   shown: Run | null = null;
@@ -166,7 +190,7 @@ export class App {
     // Quietly, after the first paint: the floor shown until a self-test has run.
     setTimeout(() => {
       try {
-        this.floor = { inputMs: measureTimestampResolution({ browser: browserName() }).floorMs };
+        this.floor = { inputMs: measureTimestampResolution({ browser: thisBrowser() }).floorMs };
       } catch {
         this.floor = { inputMs: 1 };
       }
@@ -200,14 +224,17 @@ export class App {
   // ---------------------------------------------------------------- storage
 
   private async loadStore(): Promise<void> {
+    let current: string | null = null;
     try {
-      this.setups = await store.loadSetups();
-      const current = await store.loadCurrentSetupId();
+      await store.dropOwnSetups();
+      const list = await listSetups();
+      this.setups = list.setups;
+      current = list.current;
       this.setup = this.setups.find((s) => s.id === current) ?? this.setups[0]!;
     } catch (e) {
       this.storageOff = true;
       this.notice =
-        e instanceof store.StoreVersionError
+        e instanceof store.StoreVersionError || e instanceof SetupError
           ? `${e.message} Nothing is saved until that data is removed; results stay until you close the tab.`
           : 'This browser does not allow saving here (private window?). Results stay until you close the tab.';
       this.setups = [];
@@ -215,8 +242,12 @@ export class App {
     if (!this.setup) {
       this.setup = newSetup('My setup');
       this.setups.push(this.setup);
-      void this.saveSetups();
+      await this.persistSetup(this.setup, true);
+    } else if (current !== this.setup.id) {
+      await this.makeCurrent(this.setup.id);
     }
+    // Another tab or tool changed the setups (Practice writes audio latency, for one): show what is saved now.
+    onSetupChange(() => void this.reloadSetups());
     this.sel = { input: this.setup.ports.input?.id, output: this.setup.ports.output?.id, inputB: this.setup.ports.inputB?.id };
     await this.loadRuns();
   }
@@ -231,16 +262,55 @@ export class App {
     }
   }
 
-  private async saveSetups(): Promise<void> {
+  /**
+   * Saves one setup to core's shared list; with `current`, it becomes the site's current setup. A saved setup gets
+   * only the fields Timing edits, under core's lock, so what another tool wrote meanwhile (Practice's audio latency)
+   * stays.
+   */
+  private async persistSetup(setup: Setup = this.setup, current = false): Promise<void> {
     if (this.storageOff) return;
     try {
-      await store.saveSetups(this.setups);
-      await store.saveCurrentSetupId(this.setup.id);
-    } catch {
-      this.storageOff = true;
-      this.notice = 'Saving failed (storage full or not allowed). Results stay until you close the tab.';
-      this.renderPanel();
+      const saved = await updateSetup(setup.id, timingEdits(setup));
+      if (!saved) await saveSetup(setup, { makeCurrent: current });
+      else if (current) await setCurrentSetup(setup.id);
+    } catch (e) {
+      this.savingFailed(e);
     }
+  }
+
+  private async makeCurrent(id: string): Promise<void> {
+    if (this.storageOff) return;
+    try {
+      await setCurrentSetup(id);
+    } catch (e) {
+      this.savingFailed(e);
+    }
+  }
+
+  private savingFailed(e: unknown): void {
+    this.storageOff = true;
+    this.notice =
+      e instanceof SetupError
+        ? `${e.message} Nothing more is saved; results stay until you close the tab.`
+        : 'Saving failed (storage full or not allowed). Results stay until you close the tab.';
+    this.renderPanel();
+  }
+
+  /** The saved setups as they are now; the page keeps its own setup unless it was deleted elsewhere. */
+  private async reloadSetups(): Promise<void> {
+    if (this.storageOff || this.running) return;
+    let list: Awaited<ReturnType<typeof listSetups>>;
+    try {
+      list = await listSetups();
+    } catch {
+      return;
+    }
+    if (list.setups.length === 0) return;
+    this.setups = list.setups;
+    const mine = list.setups.find((s) => s.id === this.setup.id);
+    if (mine) this.setup = mine;
+    else await this.switchSetup((list.setups.find((s) => s.id === list.current) ?? list.setups[0]!).id);
+    this.render();
   }
 
   // ---------------------------------------------------------------- ports
@@ -272,7 +342,7 @@ export class App {
       else if (this.runIndex.length === 0) delete this.setup.ports[which];
     }
     this.problem = null;
-    void this.saveSetups();
+    void this.persistSetup();
     this.renderPanel();
   }
 
@@ -322,7 +392,7 @@ export class App {
     const name = h('input', { id: 'setup-name', type: 'text', value: this.setup.name, 'aria-label': 'Setup name', class: 'setup-name', disabled: !!this.running });
     name.addEventListener('change', () => {
       this.setup.name = name.value.trim() || 'Untitled setup';
-      void this.saveSetups();
+      void this.persistSetup();
       this.keepFocus(() => this.renderTop());
     });
 
@@ -457,7 +527,9 @@ export class App {
       this.runCache.set(run.id, run);
       if (!this.setups.some((s) => s.id === run.setupId)) {
         // A run from another browser or machine brings its setup along.
-        this.setups.push(importedSetup(run));
+        const brought = importedSetup(run);
+        this.setups.push(brought);
+        await this.persistSetup(brought);
       }
       if (this.storageOff) {
         if (run.setupId === this.setup.id && !this.runIndex.some((r) => r.id === run.id)) this.runIndex = [...this.runIndex, store.summarise(run)];
@@ -472,7 +544,6 @@ export class App {
         this.flash = { text: `Saving the imported runs failed: ${e instanceof Error ? e.message : String(e)}`, warn: true };
       }
     }
-    await this.saveSetups();
     const n = parsed.runs.length;
     const here = n - added;
     this.flash ??= {
@@ -708,7 +779,7 @@ export class App {
         diffs.push(`${PORT_LABELS[which]} ${list.find((p) => p.id === chosen)?.name ?? chosen} instead of ${saved.name}`);
       }
     }
-    const browser = browserName();
+    const browser = thisBrowser();
     if (this.setup.browser && this.setup.browser !== browser) diffs.push(`${browser} instead of ${this.setup.browser}`);
     if (diffs.length === 0) return null;
     return h(
@@ -722,8 +793,8 @@ export class App {
 
   private adoptPorts(): void {
     this.setup.ports = { ...this.setup.ports, ...this.chosenPorts() };
-    this.setup.browser = browserName();
-    void this.saveSetups();
+    this.setup.browser = thisBrowser();
+    void this.persistSetup();
     this.renderPanel();
   }
 
@@ -735,7 +806,7 @@ export class App {
     this.runIndex = [];
     this.shown = null;
     if (this.view === 'runs') await this.loadEntries();
-    await this.saveSetups();
+    await this.persistSetup(s, true);
     this.render();
     // A new setup wants a name.
     const name = document.getElementById('setup-name') as HTMLInputElement | null;
@@ -751,7 +822,7 @@ export class App {
     this.shown = null;
     await this.loadRuns();
     if (this.view === 'runs') await this.loadEntries();
-    void this.saveSetups();
+    void this.makeCurrent(id);
     this.render();
   }
 
@@ -922,9 +993,9 @@ export class App {
     text.value = this.setup.description;
     text.addEventListener('change', () => {
       this.setup.description = text.value.trim();
-      void this.saveSetups();
+      void this.persistSetup();
     });
-    const rt = roundTripMs(this.setup);
+    const rt = this.setup.roundTripMs;
     return h(
       'div',
       { class: 'field setup-desc' },
@@ -1041,7 +1112,7 @@ export class App {
     const clock = simulated ? this.simClock : performanceClock;
     // Simulated devices are set up for the run the way a user sets up real ones (follower grid, drift clock).
     if (simulated) this.rig.configure(settings);
-    const floor: Floor = this.setup.floor ?? this.floor ?? { inputMs: 1 };
+    const floor: SetupFloor = this.setup.floor ?? this.floor ?? { inputMs: 1 };
     const ports: RunPorts = {};
     if (need.input && input) ports.input = { id: input.id, name: input.name };
     if (need.output && output) ports.output = { id: output.id, name: output.name };
@@ -1158,7 +1229,7 @@ export class App {
       setupId: this.setup.id,
       setupName: this.setup.name,
       ports: r.ports,
-      browser: browserName(),
+      browser: thisBrowser(),
       floor: r.floor,
       date: r.started.toISOString(),
       durationMs: outcome.durationMs,
@@ -1168,7 +1239,8 @@ export class App {
       result: outcome.result,
       judgement: outcome.judgement,
     };
-    recordRun(this.setup, run);
+    const change = runChange(run);
+    change?.(this.setup);
     this.shown = run;
     this.runCache.set(run.id, run);
     this.runIndex = [...this.runIndex, store.summarise(run)];
@@ -1178,11 +1250,19 @@ export class App {
     if (this.storageOff) return;
     try {
       this.runIndex = await store.saveRun(run);
-      await this.saveSetups();
     } catch {
       this.storageOff = true;
       this.notice = 'Saving the run failed (storage full or not allowed). It stays until you close the tab.';
       this.renderPanel();
+      return;
+    }
+    // Under core's lock, so another tab writing the same setup at this moment is not lost.
+    if (change) {
+      try {
+        await updateSetup(run.setupId, change);
+      } catch (e) {
+        this.savingFailed(e);
+      }
     }
   }
 
