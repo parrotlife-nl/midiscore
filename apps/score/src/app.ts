@@ -1013,6 +1013,7 @@ export class App {
       if (loc) this.setSelection(this.score!.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi]?.events[loc.ei]?.id ?? null);
     } else if ((k === 'a' || k === 'A') && sel) this.edit(C.toggleMark(s, sel, 'accent'));
     else if ((k === 's' || k === 'S') && sel) this.edit(C.toggleMark(s, sel, 'staccato'));
+    else if ((k === 'w' || k === 'W') && sel) this.edit(C.toggleMark(s, sel, 'trill'));
     else if ((k === 'g' || k === 'G') && sel) this.edit(C.toggleGhost(s, sel));
     else if ((k === 'v' || k === 'V') && sel) this.moveVoice(sel);
     else handled = false;
@@ -1724,7 +1725,7 @@ export class App {
       '<kbd>↑</kbd><kbd>↓</kbd> semitone · <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> octave',
       '<kbd>1</kbd>–<kbd>6</kbd> 16th…whole · <kbd>.</kbd> dot · <kbd>T</kbd> tie',
       '<kbd>J</kbd> respell · <kbd>Del</kbd> rest · <kbd>N</kbd> note on rest',
-      '<kbd>A</kbd> accent · <kbd>S</kbd> staccato · <kbd>G</kbd> ghost · <kbd>V</kbd> other voice',
+      '<kbd>A</kbd> accent · <kbd>S</kbd> staccato · <kbd>W</kbd> trill · <kbd>G</kbd> ghost · <kbd>V</kbd> other voice',
       '<kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo',
     ].join('<br>') });
   }
@@ -1736,7 +1737,7 @@ export class App {
     const beatLen = 1920 / s.measures[loc.mi].meter.unit;
     const at = fracToTicks(e.at);
     const beat = Math.round((at / beatLen + 1) * 100) / 100;
-    const dname = `${e.dur.dots ? 'dotted ' : ''}${DUR_NAMES[e.dur.base] ?? ''}${e.dur.tuplet ? ' (triplet)' : ''}`;
+    const dname = e.grace ? 'grace note' : `${e.dur.dots ? 'dotted ' : ''}${DUR_NAMES[e.dur.base] ?? ''}${e.dur.tuplet ? ' (triplet)' : ''}`;
     let what = '';
     if (e.kind === 'rest') what = e.measureRest ? 'Bar rest' : `Rest, ${dname}`;
     else if (loc.note && e.notes.length > 1) what = `${this.noteName(part.drum, loc.note)} in a chord, ${dname}`;
@@ -1755,11 +1756,11 @@ export class App {
           !part.drum && b('Oct ↑', 'Octave up (Ctrl+↑)', () => C.changePitch(s, id, 12)),
           !part.drum && b('Oct ↓', 'Octave down (Ctrl+↓)', () => C.changePitch(s, id, -12)),
           !part.drum && b('Respell', 'F♯ ↔ G♭ (J)', () => C.respellNote(s, id)),
-          !part.drum && h('button', { class: 'btn', title: 'Move to the other voice on this staff (V)', onclick: () => this.moveVoice(id) }, loc.vi ? 'To upper voice' : 'To lower voice'),
+          !part.drum && !e.grace && h('button', { class: 'btn', title: 'Move to the other voice on this staff (V)', onclick: () => this.moveVoice(id) }, loc.vi ? 'To upper voice' : 'To lower voice'),
         ),
       );
     }
-    if (!(e.kind === 'rest' && e.measureRest) && !e.dur.tuplet) {
+    if (!(e.kind === 'rest' && e.measureRest) && !e.dur.tuplet && !e.grace) {
       const durs: [number, string, string][] = [[16, '16th', '1'], [8, '8th', '2'], [4, 'Quarter', '3'], [2, 'Half', '4'], [1, 'Whole', '6']];
       box.append(h('div', { class: 'btnrow' }, ...durs.map(([v, l, k]) => h('button', { class: `btn ${e.dur.base === v ? 'on' : ''}`, title: `${l} (${k})`, onclick: () => this.edit(C.setDuration(s, id, v)) }, l)), b('Dot', 'Dot (.)', () => C.toggleDot(s, id))));
     }
@@ -1767,11 +1768,12 @@ export class App {
       const has = (m: string) => e.marks.includes(m as never);
       box.append(
         h('div', { class: 'btnrow' },
-          !part.drum && h('button', { class: `btn ${e.notes.some((n) => n.tieToNext) ? 'on' : ''}`, title: 'Tie (T)', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
+          !part.drum && !e.grace && h('button', { class: `btn ${e.notes.some((n) => n.tieToNext) ? 'on' : ''}`, title: 'Tie (T)', onclick: () => this.edit(C.toggleTie(s, id)) }, 'Tie'),
           h('button', { class: `btn ${has('accent') ? 'on' : ''}`, title: 'Accent (A)', onclick: () => this.edit(C.toggleMark(s, id, 'accent')) }, 'Accent'),
           h('button', { class: `btn ${has('staccato') ? 'on' : ''}`, title: 'Staccato (S)', onclick: () => this.edit(C.toggleMark(s, id, 'staccato')) }, 'Staccato'),
+          !part.drum && !e.grace && h('button', { class: `btn ${this.trilled(s, id) ? 'on' : ''}`, title: 'Trill, over the whole tied note (W)', onclick: () => this.edit(C.toggleMark(s, id, 'trill')) }, 'Trill'),
           part.drum && h('button', { class: `btn ${e.notes.some((n) => n.ghost) ? 'on' : ''}`, title: 'Ghost note (G)', onclick: () => this.edit(C.toggleGhost(s, id)) }, 'Ghost'),
-          b('Delete', 'Make it a rest (Delete)', () => C.deleteNote(s, id)),
+          b('Delete', e.grace ? 'Remove the grace note (Delete)' : 'Make it a rest (Delete)', () => C.deleteNote(s, id)),
         ),
       );
     } else box.append(h('div', { class: 'btnrow' }, b('Enter note', 'Put a note on this rest (N)', () => C.enterNote(s, id))));
@@ -1784,6 +1786,11 @@ export class App {
     });
     box.append(h('div', { class: 'kv' }, h('span', {}, 'Chord'), h('div', { class: 'field' }, chordIn, h('button', { class: 'btn', onclick: setC }, 'Set'))));
     return box;
+  }
+
+  /** Whether the selected note is trilled: the trill sits on the first note of its tie chain. */
+  private trilled(s: ScoreModel, id: string) {
+    return C.tieChainStart(s, id)?.e.marks.includes('trill') === true;
   }
 
   private noteName(drum: boolean, n: { pitch: number; spelling: { step: string; alter: number; octave: number } }) {

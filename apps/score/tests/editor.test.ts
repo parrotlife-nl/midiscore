@@ -198,6 +198,78 @@ describe('editing (§5.5)', () => {
     expect(C.moveToVoice(t, t.parts[0].staves[0].measures[0].voices[0].events[0].id)).toMatch(/lower voice has a tuplet there/);
   });
 
+  test('grace notes: selected and deleted, take no length, tie or voice; go with their main note', () => {
+    // C D (grace E♭) E F, quarters; then a held G tied over into bar 2.
+    const raw = file(F.smf([
+      { ch: 0, p: 60, on: 0, len: 470 },
+      { ch: 0, p: 62, on: 480, len: 470 },
+      { ch: 0, p: 63, on: 925, len: 30 },
+      { ch: 0, p: 64, on: 960, len: 470 },
+      { ch: 0, p: 65, on: 1440, len: 470 },
+    ]));
+    const s = run(raw).score;
+    const evs = s.parts[0].staves[0].measures[0].voices[0].events;
+    const gi = evs.findIndex((e) => e.grace);
+    const g = evs[gi];
+    expect(g.kind === 'note' && g.notes[0].pitch).toBe(63);
+    // Arrows reach it like any note, between D and E.
+    expect(C.neighbour(s, evs[gi - 1].id, 1)).toBe(g.id);
+    expect(C.neighbour(s, g.id, 1)).toBe(evs[gi + 1].id);
+    // It has no length, tie, trill or other voice to change.
+    expect(C.setDuration(s, g.id, 4)).toBe(s);
+    expect(C.toggleDot(s, g.id)).toBe(s);
+    expect(C.toggleTie(s, g.id)).toBe(s);
+    expect(C.toggleMark(s, g.id, 'trill')).toBe(s);
+    expect(C.moveToVoice(s, g.id)).toMatch(/grace note stays/);
+    // Pitch edits work on it.
+    const up = C.changePitch(s, g.id, 1);
+    expect((up.parts[0].staves[0].measures[0].voices[0].events[gi] as NoteEvent).notes[0].pitch).toBe(64);
+    // Delete removes it without leaving a rest: the bar reads as before the grace.
+    const del = C.deleteNote(s, g.id);
+    expect(bar(del)).toBe('C4:4 D4:4 E4:4 F4:4');
+    expect(del.parts[0].staves[0].measures[0].voices[0].events.some((e) => e.grace)).toBe(false);
+    expect(del.measures[0].edited).toBe(true);
+    // Deleting its main note takes the grace along: a rest has nothing to lead into.
+    const main = C.deleteNote(s, evs[gi + 1].id);
+    expect(bar(main)).toBe('C4:4 D4:4 r4 F4:4');
+    // Lengthening D over E drops E and its grace.
+    const long = C.setDuration(s, evs[gi - 1].id, 2);
+    expect(bar(long)).toBe('C4:4 D4:2 F4:4');
+    // Moving E to the lower voice takes its grace along.
+    const two = transcribe(raw, channelsOf(raw).map((c) => ({ ...c, twoVoices: true })), { ...defaultSettings(), key: { fifths: 0, mode: 'major' } }).score;
+    const tev = two.parts[0].staves[0].measures[0].voices[0].events;
+    const moved = C.moveToVoice(two, tev[tev.findIndex((e) => e.grace) + 1].id) as ScoreModel;
+    const lower = moved.parts[0].staves[0].measures[0].voices[1].events;
+    expect(lower.filter((e) => e.kind === 'note').map((e) => [!!e.grace, (e as NoteEvent).notes[0].pitch])).toEqual([[true, 63], [false, 64]]);
+    expect(moved.parts[0].staves[0].measures[0].voices[0].events.some((e) => e.grace)).toBe(false);
+  });
+
+  test('trill: toggled on a note, on the first note of a tie chain, kept by edits, refused on drums', () => {
+    // A whole-note G tied into a half note, then a quarter A.
+    const s = run(file(F.smf([{ ch: 0, p: 67, on: 0, len: 2870 }, { ch: 0, p: 69, on: 2880, len: 470 }]))).score;
+    const first = s.parts[0].staves[0].measures[0].voices[0].events[0] as NoteEvent;
+    expect(first.notes[0].tieToNext).toBe(true);
+    const cont = s.parts[0].staves[0].measures[1].voices[0].events[0];
+    // Toggling it on the tied continuation puts it on the first note, which carries it over the chain.
+    const t = C.toggleMark(s, cont.id, 'trill');
+    expect(t.parts[0].staves[0].measures[0].voices[0].events[0].marks).toEqual(['trill']);
+    expect(t.parts[0].staves[0].measures[1].voices[0].events[0].marks).toEqual([]);
+    expect(t.measures[0].edited).toBe(true);
+    expect(C.tieChainStart(t, cont.id)?.e.id).toBe(first.id);
+    // Off again, from either note.
+    expect(C.toggleMark(t, first.id, 'trill').parts[0].staves[0].measures[0].voices[0].events[0].marks).toEqual([]);
+    // Pitch, spelling and length edits keep it; delete takes it with the note.
+    const up = C.changePitch(t, first.id, 2);
+    expect(up.parts[0].staves[0].measures[0].voices[0].events[0].marks).toEqual(['trill']);
+    expect(C.respellNote(t, first.id).parts[0].staves[0].measures[0].voices[0].events[0].marks).toEqual(['trill']);
+    const short = C.setDuration(t, first.id, 2);
+    expect(short.parts[0].staves[0].measures[0].voices[0].events[0].marks).toEqual(['trill']);
+    expect(C.deleteNote(t, first.id).parts[0].staves[0].measures[0].voices[0].events[0].marks).toEqual([]);
+    const drums = run(file(F.drumLoop())).score;
+    const hit = drums.parts[0].staves[0].measures[0].voices[0].events.find((e) => e.kind === 'note')!;
+    expect(C.toggleMark(drums, hit.id, 'trill')).toBe(drums);
+  });
+
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
     expect(s.harmony[0].symbol.kind).toBe('maj7');
