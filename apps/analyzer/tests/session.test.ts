@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { analyzeEvents, fileToInputs } from '../src/engine';
 import { SESSION_KEY, SessionAutosave } from '../src/project/autosave';
-import { sessionProblems } from '../src/project/check';
+import { schemaProblems } from '@miditools/core';
+
+const SCHEMA = 'analyzer-session.schema.json';
 import { parseSession, sessionText, toSession, type SessionState } from '../src/project/session';
 import { defaultLayout, parseLayout } from '../src/ui/layout';
 import { Markers } from '../src/ui/markers';
@@ -47,20 +49,20 @@ describe('analyzer-session project file', () => {
   test('a session object passes the schema check; a damaged one does not', () => {
     const f = toSession(state(), new Date('2026-12-12T10:00:00Z'));
     expect(f).toMatchObject({ app: 'miditools', kind: 'analyzer-session', schemaVersion: 1, created: '2026-12-12T10:00:00.000Z' });
-    expect(sessionProblems(f)).toEqual([]);
-    expect(sessionProblems({ ...f, extra: 1 })).toContain('(root): unexpected extra');
+    expect(schemaProblems(f, SCHEMA)).toEqual([]);
+    expect(schemaProblems({ ...f, extra: 1 }, SCHEMA)).toContain('(root): unknown key extra');
     expect(() => parseSession(withField({ options: { ...f.options, window: '8' } }))).toThrow(/damaged: \/options\/window/);
   });
 
   test('every written session passes the schema check, even with timestamps the file cannot hold', () => {
     const s = state();
-    expect(sessionProblems(toSession(s))).toEqual([]);
+    expect(schemaProblems(toSession(s), SCHEMA)).toEqual([]);
     const bad = { ...s, events: [...s.events, { port: 'file', t: NaN, bytes: [0x90, 60, 1] }, { port: 'file', t: -5, bytes: [0x80, 60, 0] }, { port: 'file', t: Infinity, bytes: [0xf8] }], markers: [...s.markers, { ...s.markers[0], id: 3, t: NaN }] };
     const f = toSession(bad);
-    expect(sessionProblems(f)).toEqual([]);
+    expect(schemaProblems(f, SCHEMA)).toEqual([]);
     expect(f.raw.events).toHaveLength(s.events.length);
     expect(f.markers.map((m) => m.id)).toEqual([1, 2]);
-    expect(sessionProblems(toSession({ ...s, events: [], markers: [] }))).toEqual([]);
+    expect(schemaProblems(toSession({ ...s, events: [], markers: [] }), SCHEMA)).toEqual([]);
     expect(() => parseSession(sessionText(bad))).not.toThrow();
   });
 

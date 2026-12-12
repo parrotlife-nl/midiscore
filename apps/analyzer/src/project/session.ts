@@ -8,7 +8,7 @@
 import type { EngineInput, EngineOptions } from '../engine';
 import { LayoutError, parseLayout, type Layout } from '../ui/layout';
 import type { Marker } from '../ui/markers';
-import { sessionProblems } from './check';
+import { schemaProblems } from '@miditools/core';
 
 export const SESSION_KIND = 'analyzer-session';
 export const SESSION_SCHEMA_VERSION = 1;
@@ -68,7 +68,7 @@ export function parseSession(text: string): SessionState {
         : `This session has schema version ${v}; this Analyzer reads version ${SESSION_SCHEMA_VERSION} only.`,
     );
   }
-  const problems = sessionProblems(d);
+  const problems = schemaProblems(d, 'analyzer-session.schema.json');
   if (problems.length) throw new Error(`This Analyzer session is damaged: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? ` (and ${problems.length - 3} more)` : ''}.`);
   const f = d as unknown as AnalyzerSession;
   let layout: Layout;
