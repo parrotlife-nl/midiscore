@@ -12,13 +12,7 @@ import {
 } from '@miditools/notation';
 import { GENERAL_MIDI_ID, closestVoice, drumVoices, generalMidi, voiceNote, type DeviceProfile } from '@miditools/core';
 
-/**
- * A channel with the device that plays it: a profile id; General MIDI when absent. Kept here until notation's
- * ChannelSettings carries it (asked of Core in #8); the project file already keeps it, as channels allow more fields.
- */
-export type ScoreChannel = ChannelSettings & { device?: string };
-
-export const deviceOf = (c: ScoreChannel): string => c.device ?? GENERAL_MIDI_ID;
+export const deviceOf = (c: ChannelSettings): string => c.device ?? GENERAL_MIDI_ID;
 
 /** The notation layer for a drum channel played by `p`: one entry per drum voice, in note order. */
 export function drumMapFor(p: DeviceProfile): DrumMapEntry[] {
@@ -36,7 +30,7 @@ export function drumMapFor(p: DeviceProfile): DrumMapEntry[] {
 }
 
 /** Sets the channel's device; a drum channel takes the device's voices. */
-export function setDevice(c: ScoreChannel, p: DeviceProfile): void {
+export function setDevice(c: ChannelSettings, p: DeviceProfile): void {
   if (p.id === GENERAL_MIDI_ID) delete c.device;
   else c.device = p.id;
   if (c.drum) c.drumMap = drumMapFor(p);

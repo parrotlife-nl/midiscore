@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { generalMidi } from '@miditools/core';
 import { defaultChannel, defaultDrumMap } from '@miditools/notation';
 import { resolveAll } from '../../../scripts/profiles';
-import { deviceOf, drumMapFor, setDevice, type ScoreChannel } from '../src/devices';
+import { deviceOf, drumMapFor, setDevice } from '../src/devices';
 
 const tr8s = resolveAll('profiles').find((p) => p.id === 'tr8s')!;
 
@@ -27,14 +27,14 @@ describe('devices on the channel panel (§5.2)', () => {
   });
 
   test('setting the device: a drum voice takes the device’s map; General MIDI clears the field', () => {
-    const c: ScoreChannel = defaultChannel(9);
+    const c = defaultChannel(9);
     setDevice(c, tr8s);
     expect(deviceOf(c)).toBe('tr8s');
     expect(c.drumMap).toEqual(drumMapFor(tr8s));
     setDevice(c, generalMidi());
     expect(c.device).toBeUndefined();
     expect(c.drumMap).toEqual(defaultDrumMap());
-    const melodic: ScoreChannel = defaultChannel(0);
+    const melodic = defaultChannel(0);
     const before = melodic.drumMap;
     setDevice(melodic, tr8s);
     expect([melodic.device, melodic.drumMap]).toEqual(['tr8s', before]);
