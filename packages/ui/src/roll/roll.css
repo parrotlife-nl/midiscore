@@ -1,0 +1,13 @@
+/* Editable piano roll; colours, spacing and fonts only from tokens.css. */
+.mt-roll { flex: 1; min-height: 240px; display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--frame-1); font: var(--fs-body) var(--font-ui); color: var(--text); }
+.mt-roll-tools { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
+.mt-roll-tools label { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--fs-label); color: var(--text-dim); }
+.mt-roll-tools select { width: auto; min-height: 22px; padding: 0 var(--s1); font: inherit; color: var(--text); background: var(--frame-2); border: 1px solid var(--line); }
+.mt-roll-btn { font: inherit; min-height: 22px; padding: 0 var(--s2); color: var(--text); background: var(--frame-2); border: 1px solid var(--line); cursor: pointer; }
+.mt-roll-btn:hover { border-color: var(--text-dim); }
+.mt-roll-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mt-roll-area { position: relative; flex: 1; min-height: 0; }
+.mt-roll-area canvas { position: absolute; left: 0; top: 0; display: block; }
+.mt-roll-scroll { position: absolute; inset: 0; overflow: auto; cursor: default; touch-action: none; }
+.mt-roll-scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.mt-roll-status { margin: 0; padding: var(--s1) var(--s2); font-size: var(--fs-label); color: var(--text-dim); border-top: 1px solid var(--line); }

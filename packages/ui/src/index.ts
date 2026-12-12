@@ -6,3 +6,9 @@ export * from './dom';
 export * from './pianoroll';
 export * from './shelf';
 export * from './storage';
+export { EditableRoll, type RollOptions, type RollTool } from './roll/editable';
+export {
+  ROLL_GRIDS, barAt, barRange, bbt, gridTicks, isBlackKey, noteAt, noteName, noteRect, notesAtLabel, notesInBox, rollBars,
+  rollLanes, rowName, snapTo, tickToX, xToTick,
+  type DrumNamer, type RollBar, type RollData, type RollLane, type RollLayout, type RollMeter, type RollNote, type RollRect,
+} from './roll/model';
