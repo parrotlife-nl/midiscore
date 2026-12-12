@@ -259,7 +259,13 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
           case 'note': {
             for (const c of Array.from(el.children)) if (!NOTE_READ.has(c.localName) && c.localName !== 'lyric') leave(c.localName);
             const notations = kid(el, 'notations');
-            if (notations) for (const c of Array.from(notations.children)) if (!NOTATIONS_READ.has(c.localName)) leave(c.localName);
+            if (notations)
+              for (const c of Array.from(notations.children)) {
+                // A trill mark and its wavy line are read (the line is redrawn from the ties); other ornaments are left out.
+                if (c.localName === 'ornaments') {
+                  if (Array.from(c.children).some((o) => o.localName !== 'trill-mark' && o.localName !== 'wavy-line')) leave('ornaments');
+                } else if (!NOTATIONS_READ.has(c.localName)) leave(c.localName);
+              }
             const isChord = !!kid(el, 'chord');
             const dur = Number(txt(el, 'duration') ?? 0) * (480 / divisions);
             const typeName = txt(el, 'type');
@@ -292,6 +298,7 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
             const arts = kid(nots, 'articulations');
             if (arts) for (const a of Array.from(arts.children)) ev.marks.push(a.localName === 'accent' ? 'accent' : a.localName === 'staccato' ? 'staccato' : 'tenuto');
             if (kid(kid(nots, 'technical'), 'open')) ev.marks.push('open');
+            if (kid(kid(nots, 'ornaments'), 'trill-mark')) ev.marks.push('trill');
             let e: Event;
             if (restEl) e = { ...ev, kind: 'rest', measureRest: restEl.getAttribute('measure') === 'yes' || undefined };
             else e = { ...ev, kind: 'note', notes: [readNote(el, info.unpitched, drum)] };
