@@ -1336,10 +1336,21 @@ export class App {
   }
 
   /** Sets the device that plays a voice; a drum voice takes its drum sounds and names (§5.2). */
+  /** The latest device pick per voice, so a profile that loads late can't overwrite a newer pick. */
+  private devicePicks = new WeakMap<ScoreChannel, number>();
+
   private async pickDevice(c: ScoreChannel, id: string) {
+    const pick = (this.devicePicks.get(c) ?? 0) + 1;
+    this.devicePicks.set(c, pick);
     try {
       const p = await this.profiles.profile(id);
-      this.changeTranscription(() => setDevice(c, p));
+      if (this.devicePicks.get(c) !== pick) return;
+      // Only a drum voice's notation depends on the device; a melodic voice just records it.
+      if (c.drum) this.changeTranscription(() => setDevice(c, p));
+      else {
+        setDevice(c, p);
+        this.queueSave();
+      }
     } catch (e) {
       this.flash(`Could not load the device: ${(e as Error).message}`, true);
       this.renderChannels();
