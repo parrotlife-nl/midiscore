@@ -236,3 +236,6 @@ table.data tbody th { color: var(--text); }
 .export-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .export-why { font-size: var(--fs-label); color: var(--text-dim); margin: 0; }
 .export-why[hidden] { display: none; }
+.export-list li[hidden] { display: none; }
+.export-range { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
+.open-panel .mt-shelf { align-self: stretch; }
