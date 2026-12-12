@@ -6,7 +6,7 @@ import { channelsOf, engraver, file } from '../../../tests/helpers';
 import { scoreToMei } from '../src/engrave/mei';
 import { exportMidiNotated } from '../src/export/midi';
 import { exportMusicXml } from '../src/musicxml/export';
-import { importMusicXml } from '../src/musicxml/import';
+import { importMusicXml, importMusicXmlReport } from '../src/musicxml/import';
 import { defaultSettings } from '../src/model/settings';
 import type { ScoreModel } from '../src/model/score';
 import { durTicks } from '../src/transcribe/beams';
@@ -118,12 +118,45 @@ describe('two voices per staff (Score proposal §9)', () => {
   test('MIDI export plays every note once', () => {
     const { score } = piano(true);
     const m = parseMidi(exportMidiNotated(score));
-    const ons = m.tracks.slice(1).flatMap((t) => t.filter((e) => e.type === 'noteOn' && e.velocity > 0).map((e) => (e as { noteNumber: number }).noteNumber));
-    expect(ons.sort((a, b) => a - b)).toEqual(notes().map((n) => n.p).sort((a, b) => a - b));
+    const ons = m.tracks.slice(1).flatMap((t) => {
+      let tick = 0;
+      return t.flatMap((e) => {
+        tick += e.deltaTime;
+        return e.type === 'noteOn' && e.velocity > 0 ? [[tick, e.noteNumber]] : [];
+      });
+    });
+    const byTime = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1];
+    // The input is played on the grid, so every note sounds at its own onset in the notated export.
+    expect(ons.sort(byTime)).toEqual(notes().map((n) => [n.on, n.p]).sort(byTime));
+  });
+
+  test('assignVoices: a chord whose notes end apart splits, the higher note up', () => {
+    const chord = (lowOff: number) => [{ at: 0, notes: [{ pitch: 72, on: 0, off: 470 }, { pitch: 60, on: 0, off: lowOff }] }];
+    // C5 a quarter over C4 a whole: two lines.
+    expect(assignVoices(chord(1900), () => 0)).toEqual([[0, 1]]);
+    // Both a quarter: one chord in one voice.
+    expect(assignVoices(chord(470), () => 0)).toEqual([[0, 0]]);
   });
 
   test('assignVoices: one line stays in the upper voice', () => {
     const line = [60, 62, 64, 65].map((p, i) => ({ at: i * 480, notes: [{ pitch: p, on: i * 480, off: i * 480 + 470 }] }));
     expect(assignVoices(line, () => 0)).toEqual([[0], [0], [0], [0]]);
+  });
+});
+
+describe('MusicXML import checks every voice of a bar against the meter', () => {
+  const xml = (lower: string) => `<?xml version="1.0"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${'<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>'.repeat(4)}<backup><duration>4</duration></backup>${lower}</measure></part></score-partwise>`;
+  const low = (dur: number, type: string) => `<note><pitch><step>C</step><octave>3</octave></pitch><duration>${dur}</duration><voice>2</voice><type>${type}</type></note>`;
+
+  test('two voices that each fill the bar give no problem', () => {
+    const r = importMusicXmlReport(xml(low(4, 'whole')));
+    expect(r.report).toEqual([]);
+    expect(r.score.parts[0].staves[0].measures[0].voices.map((v) => v.events.length)).toEqual([4, 1]);
+  });
+
+  test('a lower voice longer than the meter makes the bar overfull', () => {
+    expect(importMusicXmlReport(xml(low(4, 'whole') + low(1, 'quarter'))).report).toEqual(['Bar 1 of Piano is overfull: 5 beats in a 4/4 bar.']);
   });
 });

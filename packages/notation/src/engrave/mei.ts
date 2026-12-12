@@ -78,14 +78,12 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
     const tstamp = (ticks: number) => +(1 + ticks / unitTicks).toFixed(4);
     staves.forEach(({ p, st, clef }, si) => {
       const sm = st.measures[mi];
-      out.push(`<staff n="${si + 1}">`);
       // Verovio stems a bar's first layer up and its second down when both are present.
       (sm?.voices.length ? sm.voices : [{ events: [] }]).forEach((v, vi) => {
-        out.push(`<layer n="${vi + 1}">`);
+        out.push(`${vi === 0 ? `<staff n="${si + 1}">` : '</layer>'}<layer n="${vi + 1}">`);
         writeEvents(out, v.events, p.drum, clef);
-        out.push('</layer>');
       });
-      out.push('</staff>');
+      out.push('</layer></staff>');
       // ties, slurs
       for (const list of flat[si]) for (let k = 0; k < list.length; k++) {
         const { e, mi: emi } = list[k];
