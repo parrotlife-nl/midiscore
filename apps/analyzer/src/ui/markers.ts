@@ -49,7 +49,13 @@ export class Markers {
     this.next = 1;
   }
 
-  toJSON(): { markers: Marker[] } {
+  /** The markers of a reopened session; the next one dropped follows the highest id. */
+  restore(list: Marker[]): void {
+    this.list = [...list];
+    this.next = list.reduce((n, m) => Math.max(n, m.id), 0) + 1;
+  }
+
+  toJSON():{ markers: Marker[] } {
     return { markers: this.list };
   }
 }
