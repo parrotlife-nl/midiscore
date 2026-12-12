@@ -113,7 +113,7 @@ export const CASES: SimCase[] = [
       });
       return outcome;
     },
-    derived: (o) => ({ adviceMentionsDelay: /TR-8S plays 6 ms late when slaved: delay its track by −6 ms/.test(o.judgement?.advice ?? '') }),
+    derived: (o) => ({ adviceMentionsDelay: /The device plays 6 ms late when slaved: delay its track by −6 ms/.test(o.judgement?.advice ?? '') }),
   },
   {
     name: 'drift-3ms-per-minute',

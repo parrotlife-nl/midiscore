@@ -80,7 +80,7 @@ export const clockFollowRunner: Runner = (ctx) =>
       },
       async finish(stoppedEarly) {
         const r = raw();
-        return { raw: r, ...(await analysed(ctx, 'clock-follow', r, { stoppedEarly, deviceName: input?.name })) };
+        return { raw: r, ...(await analysed(ctx, 'clock-follow', r, { stoppedEarly })) };
       },
     };
   });

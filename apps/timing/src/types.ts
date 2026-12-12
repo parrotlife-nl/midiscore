@@ -119,6 +119,8 @@ export interface FollowResult {
   sd: number;
   /** Start → first note. */
   startResponse: number | null;
+  /** Odd 16ths against even ones when the pattern swings (offset and spread are then without it). */
+  swingMs?: number;
   /** Beats after the tempo step until the spread is back within acceptable; null = never, undefined = no step. */
   tempoChangeBeats?: number | null;
   /** [ms since start, offset] per note. */

@@ -41,7 +41,8 @@ function clockNumbers(r: ClockStabilityResult): { key: KeyNumber[]; more: [strin
     ['Phase jitter max', ms(r.phaseJitter.max)],
     ['Interval jitter P50', ms(r.intervalJitter.p50)],
     ['Interval jitter max', ms(r.intervalJitter.max)],
-    ['Median pulse interval', ms(r.intervalJitter.medianInterval)],
+    // From the fitted tempo: on a 1 ms timestamp grid the median interval reads a whole number of ms.
+    ['Pulse interval', r.bpm > 0 ? ms(60_000 / (r.bpm * 24)) : '–'],
   ];
   if (r.tempoAccuracy) more.push(['Tempo deviation', `${r.tempoAccuracy.ppm.toFixed(0)} ppm`]);
   return { key, more };
@@ -75,6 +76,13 @@ export function numbersFor(result: TestResult): { key: KeyNumber[]; more: [strin
         { label: result.offsetFlagged ? 'Follow offset (flagged)' : 'Follow offset', value: ms(result.offset), explanation: explain('follow-offset') },
         { label: 'Start response', value: ms(result.startResponse), explanation: 'Time from Start to the first note.' },
       ];
+      if (result.swingMs !== undefined) {
+        key.push({
+          label: 'Swing',
+          value: `${result.swingMs > 0 ? '+' : ''}${ms(result.swingMs)}`,
+          explanation: 'Every second 16th against the straight grid; offset and spread are measured without it.',
+        });
+      }
       if (result.tempoChangeBeats !== undefined) {
         key.push({
           label: 'Tempo change',
