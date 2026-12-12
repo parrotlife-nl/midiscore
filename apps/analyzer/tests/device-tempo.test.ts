@@ -148,4 +148,29 @@ describe('tempo set on the device', () => {
     expect(sent[1].options).toMatchObject({ nominalBpm: 120 });
     vi.unstubAllGlobals();
   });
+
+  test('opening a session file brings back its device tempo, and the card shows it', async () => {
+    vi.stubGlobal('Worker', class { postMessage() {} });
+    const { App } = await import('../src/ui/app');
+    const { sessionText } = await import('../src/project/session');
+    const { defaultLayout } = await import('../src/ui/layout');
+    const app = new App() as unknown as { openProject(name: string, text: string, keep?: boolean): void; cardEnv(): CardEnv };
+    const text = sessionText({
+      source: 'live',
+      name: 'Live session',
+      events: [{ t: 0, port: 'demo', bytes: [0xf8] }],
+      ports: [],
+      voices: [],
+      options: { window: '16', clockPort: null, harmonyOff: [], nominalBpm: 121.5 },
+      layout: defaultLayout(),
+      markers: [],
+    });
+    app.openProject('take.mtproj', text, false);
+    const env = app.cardEnv();
+    expect(env.nominalBpm).toBe(121.5);
+    const body = tempoCard.create();
+    body.update(clockSnap(null), { spark: 'tempo' }, env);
+    expect(body.el.querySelector<HTMLInputElement>('input.device-bpm')!.value).toBe('121.5');
+    vi.unstubAllGlobals();
+  });
 });
