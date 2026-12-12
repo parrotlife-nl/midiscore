@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as F from '../../../tests/fixtures/build';
 import { channelsOf, file, run } from '../../../tests/helpers';
-import { defaultSettings, eventText, perform, summarize, transcribe, type ScoreModel } from '@miditools/notation';
+import { defaultSettings, eventText, perform, summarize, transcribe, type NoteEvent, type ScoreModel } from '@miditools/notation';
 import * as C from '../src/editor/commands';
 
 const bar = (s: ScoreModel, pi = 0, mi = 0) => summarize(s).split('\n').filter((l) => /^\s+\d+\|/.test(l))[mi + pi * s.measures.length].replace(/^\s+\d+\|\s*/, '');
@@ -122,6 +122,82 @@ describe('editing (§5.5)', () => {
     // Re-transcribing every bar, edited ones too, keeps the user's tempo change.
     expect(C.mergeRetranscribed(t1, s, 0, 2, true).measures[1].tempo).toBe(80);
   });
+  test('two voices: select, navigate, edit, move between voices', () => {
+    // Bar 1: a held whole-note C4 under moving quarters E4 F4 G4 A4 (two lines); bar 2: one line of quarters.
+    const raw = file(F.smf([
+      { ch: 0, p: 60, on: 0, len: 1900 },
+      ...[64, 65, 67, 69].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 })),
+      ...[72, 71, 69, 67].map((p, i) => ({ ch: 0, p, on: 1920 + i * 480, len: 470 })),
+    ]));
+    const s = transcribe(raw, channelsOf(raw).map((c) => ({ ...c, twoVoices: true })), { ...defaultSettings(), key: { fifths: 0, mode: 'major' } }).score;
+    expect(bar(s, 0, 0)).toBe('E4:4 F4:4 G4:4 A4:4 || C4:1');
+    expect(bar(s, 0, 1)).toBe('C5:4 B4:4 A4:4 G4:4');
+    const lower = s.parts[0].staves[0].measures[0].voices[1].events[0];
+    const upper = (i: number, x = s, mi = 0) => x.parts[0].staves[0].measures[mi].voices[0].events[i];
+    expect(C.locate(s, lower.id)).toMatchObject({ mi: 0, vi: 1, ei: 0 });
+    // Left/right stays in the voice; Alt+down reaches the lower voice from the upper one.
+    expect(C.neighbour(s, upper(0).id, 1)).toBe(upper(1).id);
+    expect(C.neighbour(s, lower.id, 1)).toBeNull();
+    expect(C.staffNeighbour(s, upper(0).id, 1)).toBe(lower.id);
+    // Edits work on the lower voice like any other.
+    expect(bar(C.changePitch(s, lower.id, -1), 0, 0)).toBe('E4:4 F4:4 G4:4 A4:4 || B3:1');
+    // The upper voice is in the way of the whole note, and the other way round.
+    expect(C.moveToVoice(s, lower.id)).toMatch(/upper voice already has a note/);
+    expect(C.moveToVoice(s, upper(0).id)).toMatch(/lower voice already has a note/);
+    // Bar 2 has one voice: moving a note down makes the lower voice, keeps the event (and its id), and back again removes it.
+    const b = upper(1, s, 1);
+    const down = C.moveToVoice(s, b.id) as ScoreModel;
+    expect(bar(down, 0, 1)).toBe('C5:4 r4 A4:4 G4:4 || r4 B4:4 r2');
+    expect(C.locate(down, b.id)).toMatchObject({ mi: 1, vi: 1 });
+    const back = C.moveToVoice(down, b.id) as ScoreModel;
+    expect(bar(back, 0, 1)).toBe('C5:4 B4:4 A4:4 G4:4');
+    expect(back.parts[0].staves[0].measures[1].voices).toHaveLength(1);
+    // Deleting the only note of a lower voice removes the voice.
+    const del = C.deleteNote(down, b.id);
+    expect(del.parts[0].staves[0].measures[1].voices).toHaveLength(1);
+    const drums = run(file(F.drumLoop())).score;
+    const hit = drums.parts[0].staves[0].measures[0].voices[0].events.find((e) => e.kind === 'note')!;
+    expect(C.moveToVoice(drums, hit.id)).toMatch(/drum staff has one voice/);
+  });
+
+  test('two voices: key changes respell both voices; joins keep notes; tuplets block a move', () => {
+    // Bar 1: a held C#4 under moving quarters; bar 2: a held C#4 again, with the same upper line.
+    const raw = file(F.smf([0, 1].flatMap((b) => [
+      { ch: 0, p: 61, on: b * 1920, len: 1900 },
+      ...[68, 70, 72, 73].map((p, i) => ({ ch: 0, p, on: b * 1920 + i * 480, len: 470 })),
+    ])));
+    const s = transcribe(raw, channelsOf(raw).map((c) => ({ ...c, twoVoices: true })), { ...defaultSettings(), key: { fifths: 2, mode: 'major' } }).score;
+    expect(bar(s, 0, 1)).toBe('G#4:4 A#4:4 B#4:4 C#5:4 || C#4:1');
+    const k = C.setKey(s, { fifths: -5, mode: 'major' }, 1);
+    expect(bar(k, 0, 1)).toBe('Ab4:4 Bb4:4 C5:4 Db5:4 || Db4:1');
+    // A whole event joining a chord: its notes keep their ids, a pitch already there sounds once, marks come along.
+    const line = file(F.smf([
+      ...[60, 62, 64, 65].map((p, i) => ({ ch: 0, p, on: i * 480, len: 470 })),
+    ]));
+    const one = transcribe(line, channelsOf(line).map((c) => ({ ...c, twoVoices: true })), { ...defaultSettings(), key: { fifths: 0, mode: 'major' } }).score;
+    const first = one.parts[0].staves[0].measures[0].voices[0].events[0];
+    const down = C.moveToVoice(C.toggleMark(one, first.id, 'accent'), first.id) as ScoreModel;
+    const lowerNote = (down.parts[0].staves[0].measures[0].voices[1].events[0] as NoteEvent).notes[0];
+    // Put a copy of it back in the upper voice: a new C4 quarter at beat 1, then join it down.
+    const up = C.enterNote(down, down.parts[0].staves[0].measures[0].voices[0].events[0].id);
+    const upper = up.parts[0].staves[0].measures[0].voices[0].events[0] as NoteEvent;
+    const joined = C.moveToVoice(C.changePitch(up, upper.id, 7), upper.id) as ScoreModel;
+    const chord = joined.parts[0].staves[0].measures[0].voices[1].events[0] as NoteEvent;
+    expect(chord.notes.map((n) => n.pitch)).toEqual([60, 67]);
+    expect(chord.marks).toContain('accent');
+    expect(C.locate(joined, lowerNote.id)).toMatchObject({ vi: 1 });
+    expect(C.locate(joined, upper.notes[0].id)).toMatchObject({ vi: 1 });
+    // A tuplet in the other voice is in the way: refilling the bar would drop the moved note.
+    const t = C.clone(one);
+    const tup = { actual: 3, normal: 2, group: 't1' };
+    t.parts[0].staves[0].measures[0].voices[1] = { events: [
+      ...[0, 1, 2].map((i) => ({ id: `tr${i}`, kind: 'rest' as const, at: { n: i, d: 12 }, dur: { base: 8, dots: 0, tuplet: tup }, marks: [] })),
+      { id: 'tn', kind: 'note' as const, at: { n: 1, d: 4 }, dur: { base: 4, dots: 0 }, marks: [], notes: [{ id: 'tnn', pitch: 48, vel: 80, spelling: { step: 'C', alter: 0, octave: 3 } }] },
+      { id: 'tr', kind: 'rest' as const, at: { n: 1, d: 2 }, dur: { base: 2, dots: 0 }, marks: [] },
+    ] };
+    expect(C.moveToVoice(t, t.parts[0].staves[0].measures[0].voices[0].events[0].id)).toMatch(/lower voice has a tuplet there/);
+  });
+
   test('chord symbols: add, change, delete, reject', () => {
     let s = C.setChord(melody(), 0, 0, 'Cmaj7') as ScoreModel;
     expect(s.harmony[0].symbol.kind).toBe('maj7');
