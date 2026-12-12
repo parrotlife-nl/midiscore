@@ -100,6 +100,6 @@ test('opening MusicXML says what the score keeps as written or leaves out', asyn
     .replace('<measure number="2">', '<measure number="2">\n      <print new-system="yes"/>')
     .replace('<type>quarter</type><staff>1</staff></note>', '<type>quarter</type><staff>1</staff><lyric><text>la</text></lyric></note>');
   await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
-  await expect(page.locator('#status')).toContainText('Opened hand.musicxml: 1 part, 2 bars. Kept as written: <lyric>. Not imported: <print>.');
+  await expect(page.locator('#status')).toContainText('Opened hand.musicxml: 1 part, 2 bars. Kept but not editable: 1 lyric line. Not imported: 1 layout instruction.');
   await expectNotation(page);
 });
