@@ -270,7 +270,7 @@ describe('EditableRoll selection', () => {
     expect(changed).toHaveBeenCalledTimes(3);
     // other keys are left to the browser
     expect(key('a').defaultPrevented).toBe(false);
-    expect(key('c', { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(key('z', { ctrlKey: true }).defaultPrevented).toBe(false);
     expect(changed).toHaveBeenCalledTimes(3);
   });
 

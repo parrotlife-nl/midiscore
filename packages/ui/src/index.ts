@@ -6,7 +6,8 @@ export * from './dom';
 export * from './pianoroll';
 export * from './shelf';
 export * from './storage';
-export { EditableRoll, type RollOptions, type RollTool } from './roll/editable';
+export { EditableRoll, type RollMerge, type RollOptions, type RollTool } from './roll/editable';
+export { applyEdits, nudgeEdits, rollKeyAction, type NudgeKind, type NudgeTotal, type RollKeyAction } from './roll/keys';
 export {
   barEdgeNear, drawSpan, loopFromDrag, moveDelta, moveLoopEdge, notesWord, resizeEnds, velBarAt, velFromY, velocityLine,
   type RollEdit,
