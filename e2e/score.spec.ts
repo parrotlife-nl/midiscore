@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { bassline } from '../tests/fixtures/build';
+import { bassline, drumLoop } from '../tests/fixtures/build';
 
 // Verovio draws each page as an <svg class="definition-scale"> inside an outer <svg>; a note head proves real engraving.
 async function expectNotation(page: Page) {
@@ -101,5 +101,26 @@ test('opening MusicXML says what the score keeps as written or leaves out', asyn
     .replace('<type>quarter</type><staff>1</staff></note>', '<type>quarter</type><staff>1</staff><lyric><text>la</text></lyric></note>');
   await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
   await expect(page.locator('#status')).toContainText('Opened hand.musicxml: 1 part, 2 bars. Kept but not editable: 1 lyric line. Not imported: 1 layout instruction.');
+  await expectNotation(page);
+});
+
+test('a voice’s device gives its drum sounds their names (§5.2)', async ({ page }) => {
+  await page.goto('/score/');
+  await page.locator('input[type=file]').setInputFiles({ name: 'drums.mid', mimeType: 'audio/midi', buffer: Buffer.from(drumLoop()) });
+  await expectNotation(page);
+  // The drum map is folded away by default, so its inputs are found by label attribute rather than by role.
+  const names = page.locator('#channels input[aria-label="Instrument name"]');
+  await expect(names.first()).toHaveValue('Kick');
+  const device = page.getByLabel('Device on channel 10');
+  // The published devices arrive after the page; the TR-8S is one of them.
+  await expect(device.locator('option[value="tr8s"]')).toBeAttached();
+  // The profile the page loads is the one to compare with: one instrument per TR-8S drum voice, in note order,
+  // named as in that profile.
+  const loaded = page.waitForResponse((r) => r.url().endsWith('/tr8s.json'));
+  await device.selectOption('tr8s');
+  const tr8s = (await (await loaded).json()) as { voices: Record<string, { name: string; note: number | null }> };
+  const expected = Object.values(tr8s.voices).filter((v) => v.note !== null).sort((a, b) => a.note! - b.note!).map((v) => v.name);
+  await expect(names).toHaveCount(expected.length);
+  for (const [i, name] of expected.entries()) await expect(names.nth(i)).toHaveValue(name);
   await expectNotation(page);
 });
