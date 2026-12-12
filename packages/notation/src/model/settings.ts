@@ -13,6 +13,8 @@ export interface ChannelSettings {
   clef?: ClefName;
   /** Two braced staves, treble and bass, split at middle C (proposal §6.9); ignored for drums. */
   grandStaff: boolean;
+  /** Split independent lines on each staff into two voices (upper and lower); ignored for drums. */
+  twoVoices: boolean;
   useForChords: boolean;
   dynamics: boolean;
   articulations: boolean;
@@ -98,6 +100,7 @@ export function defaultChannel(channel: number, name?: string): ChannelSettings 
     order: channel,
     drumMap: defaultDrumMap(),
     grandStaff: false,
+    twoVoices: false,
     useForChords: true,
     dynamics: true,
     articulations: true,

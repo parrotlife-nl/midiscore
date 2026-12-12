@@ -42,9 +42,11 @@ export function perform(score: ScoreModel): Performance {
   for (const part of score.parts) {
     const ch = part.channel ?? 0;
     for (const st of part.staves) {
-      const open = new Map<number, PlayNote>(); // pitch → note waiting for tie end
+      // Per voice: pitch → note waiting for its tie end; a tie never joins notes of two voices.
+      const open: Map<number, PlayNote>[] = [];
       st.measures.forEach((m, mi) => {
-        for (const v of m.voices) {
+        m.voices.forEach((v, vi) => {
+          const waiting = (open[vi] ??= new Map());
           for (const e of v.events) {
             const s = barStarts[mi] + fracToTicks(e.at);
             const len = e.kind === 'rest' && e.measureRest ? barTicks(score.measures[mi].meter) : durTicks(e);
@@ -52,7 +54,7 @@ export function perform(score: ScoreModel): Performance {
             if (e.kind !== 'note') continue;
             const stacc = e.marks.includes('staccato');
             for (const n of e.notes) {
-              const prev = open.get(n.pitch);
+              const prev = waiting.get(n.pitch);
               let pn: PlayNote;
               if (prev && prev.end === s) {
                 prev.end = s + len;
@@ -64,15 +66,15 @@ export function perform(score: ScoreModel): Performance {
                 pn = { partId: part.id, channel: ch, drum: part.drum, pitch: n.pitch, vel, start: s, end: s + len, ids: [e.id] };
                 notes.push(pn);
               }
-              if (n.tieToNext && !part.drum) open.set(n.pitch, pn);
+              if (n.tieToNext && !part.drum) waiting.set(n.pitch, pn);
               else {
-                open.delete(n.pitch);
+                waiting.delete(n.pitch);
                 if (stacc && pn.ids.length === 1) pn.end = pn.start + Math.max(60, Math.round(len * 0.5));
                 else if (!part.drum) pn.end = Math.max(pn.start + 30, pn.end - 10);
               }
             }
           }
-        }
+        });
       });
     }
   }

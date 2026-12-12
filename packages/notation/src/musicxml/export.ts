@@ -88,7 +88,7 @@ export function exportMusicXml(score: ScoreModel): string {
     o.push(`<part id="${p.id}">`);
     const multi = p.staves.length > 1;
     // Ties and slurs are followed per staff: a grand staff's hands are separate lines.
-    const track = p.staves.map(() => ({ tied: new Set<number>(), slurNum: new Map<string, number>() }));
+    const track = p.staves.map(() => ({ tied: [new Set<number>()], slurNum: new Map<string, number>() }));
     let nextSlur = 1;
     score.measures.forEach((info, mi) => {
       const prev = score.measures[mi - 1];
@@ -108,9 +108,7 @@ export function exportMusicXml(score: ScoreModel): string {
         const m = st.measures[mi];
         if (!m) return;
         if (k > 0) o.push(`<backup><duration>${barTicks(info.meter)}</duration></backup>`);
-        const voice = k * 4 + 1;
         const staffXml = multi ? `<staff>${k + 1}</staff>` : '';
-        const events = m.voices[0]?.events ?? [];
         // directions by position
         const dirs: { at: number; xml: string }[] = [];
         if (pi === 0 && k === 0) {
@@ -132,27 +130,42 @@ export function exportMusicXml(score: ScoreModel): string {
         dirs.sort((a, b) => a.at - b.at);
 
         let di = 0;
-        const beamLevels = computeBeamLevels(events);
-        events.forEach((e, ei) => {
-          const start = fracToTicks(e.at);
-          const len = e.kind === 'rest' && e.measureRest ? barTicks(info.meter) : durTicks(e);
-          const nextStart = ei + 1 < events.length ? fracToTicks(events[ei + 1].at) : Infinity;
-          while (di < dirs.length && dirs[di].at < nextStart) {
-            const off = Math.max(0, dirs[di].at - start);
-            o.push(off ? dirs[di].xml.replace(/<\/direction>$/, `<offset>${off}</offset></direction>`).replace(/<\/harmony>$/, `<offset>${off}</offset></harmony>`) : dirs[di].xml);
-            di++;
-          }
-          const tupletStart = e.dur.tuplet && events[ei - 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
-          const tupletStop = e.dur.tuplet && events[ei + 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
-          if (e.kind === 'rest') {
-            o.push(`<note><rest${e.measureRest ? ' measure="yes"' : ''}/><duration>${len}</duration><voice>${voice}</voice>${e.measureRest ? '' : typeXml(e)}${staffXml}${tupletXml(e, tupletStart, tupletStop)}${(e.extras ?? []).map((x) => x.xml).join('')}</note>`);
-            return;
-          }
-          e.notes.forEach((n, ni) => {
-            o.push(noteXml(p, e, n, ni, len, voice, staffXml, track[k].tied, track[k].slurNum, () => nextSlur++, beamLevels[ei], tupletStart && ni === 0, tupletStop && ni === 0));
+        const two = m.voices.length > 1;
+        (m.voices.length ? m.voices : [{ events: [] }]).forEach(({ events }, vi) => {
+          const voice = k * 4 + 1 + vi;
+          // A second voice starts again at the bar line; forwards keep its gaps so the next backup lands on the bar line.
+          let cursor = 0;
+          if (vi > 0) o.push(`<backup><duration>${barTicks(info.meter)}</duration></backup>`);
+          const forward = (to: number) => {
+            if (vi > 0 && to > cursor) o.push(`<forward><duration>${to - cursor}</duration><voice>${voice}</voice>${staffXml}</forward>`);
+          };
+          const stem = two ? (vi === 0 ? 'up' : 'down') : undefined;
+          const tied = (track[k].tied[vi] ??= new Set());
+          const beamLevels = computeBeamLevels(events);
+          events.forEach((e, ei) => {
+            const start = fracToTicks(e.at);
+            const len = e.kind === 'rest' && e.measureRest ? barTicks(info.meter) : durTicks(e);
+            forward(start);
+            cursor = Math.max(cursor, start + len);
+            const nextStart = ei + 1 < events.length ? fracToTicks(events[ei + 1].at) : Infinity;
+            while (vi === 0 && di < dirs.length && dirs[di].at < nextStart) {
+              const off = Math.max(0, dirs[di].at - start);
+              o.push(off ? dirs[di].xml.replace(/<\/direction>$/, `<offset>${off}</offset></direction>`).replace(/<\/harmony>$/, `<offset>${off}</offset></harmony>`) : dirs[di].xml);
+              di++;
+            }
+            const tupletStart = e.dur.tuplet && events[ei - 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
+            const tupletStop = e.dur.tuplet && events[ei + 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
+            if (e.kind === 'rest') {
+              o.push(`<note><rest${e.measureRest ? ' measure="yes"' : ''}/><duration>${len}</duration><voice>${voice}</voice>${e.measureRest ? '' : typeXml(e)}${staffXml}${tupletXml(e, tupletStart, tupletStop)}${(e.extras ?? []).map((x) => x.xml).join('')}</note>`);
+              return;
+            }
+            e.notes.forEach((n, ni) => {
+              o.push(noteXml(p, e, n, ni, len, voice, staffXml, tied, track[k].slurNum, () => nextSlur++, beamLevels[ei], tupletStart && ni === 0, tupletStop && ni === 0, stem));
+            });
           });
+          forward(barTicks(info.meter));
+          if (vi === 0) while (di < dirs.length) o.push(dirs[di++].xml);
         });
-        while (di < dirs.length) o.push(dirs[di++].xml);
       });
       if (info.barline === 'end' && mi === score.measures.length - 1) o.push('<barline location="right"><bar-style>light-heavy</bar-style></barline>');
       for (const st of p.staves) for (const x of st.measures[mi]?.extras ?? []) o.push(x.xml);
@@ -196,6 +209,7 @@ function noteXml(
   beams: string[] | undefined,
   tStart: boolean | undefined,
   tStop: boolean | undefined,
+  stem: 'up' | 'down' | undefined,
 ): string {
   const parts: string[] = [`<note dynamics="${((n.vel * 100) / 90).toFixed(2)}">`];
   if (ni > 0) parts.push('<chord/>');
@@ -210,6 +224,7 @@ function noteXml(
   parts.push(typeXml(e));
   if (n.accid && !p.drum) parts.push(`<accidental${n.cautionary ? ' cautionary="yes" parentheses="yes"' : ''}>${ACCID_NAME[n.accid]}</accidental>`);
   if (p.drum) parts.push('<stem>up</stem>');
+  else if (stem) parts.push(`<stem>${stem}</stem>`);
   if (n.head === 'x' || n.ghost) parts.push(`<notehead${n.ghost ? ' parentheses="yes"' : ''}>${n.head === 'x' ? 'x' : 'normal'}</notehead>`);
   if (staffXml) parts.push(staffXml);
   if (ni === 0 && beams) beams.forEach((b, i) => parts.push(`<beam number="${i + 1}">${b}</beam>`));

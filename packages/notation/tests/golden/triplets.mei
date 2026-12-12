@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+<meiHead><fileDesc><titleStmt>
+<title>Untitled</title>
+</titleStmt><pubStmt/></fileDesc></meiHead>
+<music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" key.sig="4s" key.mode="minor">
+<staffGrp bar.thru="false">
+<staffDef n="1" lines="5" clef.shape="G" clef.line="2"><label>Lead</label><labelAbbr>Lead</labelAbbr></staffDef>
+</staffGrp></scoreDef><section>
+<measure n="1" xml:id="m1" right="end">
+<staff n="1"><layer n="1">
+<tuplet num="3" numbase="2" bracket.visible="false">
+<beam><note xml:id="nhs002" pname="b" oct="3" dur="8"><accid accid="s"/></note><note xml:id="nhs004" pname="c" oct="4" dur="8"><accid accid.ges="s"/></note><note xml:id="nhs006" pname="c" oct="4" dur="8"><accid accid="ss"/></note></beam>
+</tuplet>
+<tuplet num="3" numbase="2" bracket.visible="false">
+<beam><note xml:id="nhs008" pname="d" oct="4" dur="8"><accid accid.ges="s"/></note><note xml:id="nhs00a" pname="e" oct="4" dur="8"></note><note xml:id="nhs00c" pname="b" oct="3" dur="8"><accid accid.ges="s"/></note></beam>
+</tuplet>
+<tuplet num="3" numbase="2" bracket.visible="false">
+<beam><note xml:id="nhs00e" pname="c" oct="4" dur="8"><accid accid="s"/></note><note xml:id="nhs00g" pname="c" oct="4" dur="8"><accid accid="ss"/></note><note xml:id="nhs00i" pname="d" oct="4" dur="8"><accid accid.ges="s"/></note></beam>
+</tuplet>
+<tuplet num="3" numbase="2" bracket.visible="false">
+<beam><note xml:id="nhs00k" pname="e" oct="4" dur="8"></note><note xml:id="nhs00m" pname="b" oct="3" dur="8"><accid accid.ges="s"/></note><note xml:id="nhs00o" pname="c" oct="4" dur="8"><accid accid="s"/></note></beam>
+</tuplet>
+</layer></staff>
+<tempo staff="1" tstamp="1" midi.bpm="100" place="above" type="plain">    = 100</tempo>
+</measure>
+</section></score></mdiv></body></music></mei>
