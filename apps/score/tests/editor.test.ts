@@ -113,6 +113,10 @@ describe('editing (§5.5)', () => {
     // Back to the opening tempo at bar 2: that change goes, and bar 3's change to it is now redundant.
     const t3 = C.setTempo(t2, base, 1) as ScoreModel;
     expect([t3.measures[1].tempo, t3.measures[2].tempo]).toEqual([undefined, undefined]);
+    // A clock tempo isn't round; the marking's 0.1 is what counts.
+    const odd = C.clone(t1);
+    odd.measures[0].tempo = 119.9997;
+    expect((C.setTempo(odd, 120, 1) as ScoreModel).measures[1].tempo).toBeUndefined();
     expect(C.setTempo(s, 80, 0)).toMatch(/bar 2/);
     expect(C.setTempo(s, 5, 1)).toMatch(/between 20 and 400/);
     // Re-transcribing every bar, edited ones too, keeps the user's tempo change.

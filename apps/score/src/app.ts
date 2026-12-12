@@ -1510,9 +1510,12 @@ export class App {
       const compound = meter.unit >= 8 && meter.count % 3 === 0;
       const toShown = (bpm: number) => Math.round((compound ? (bpm * 2) / 3 : bpm) * 10) / 10;
       const label = `Tempo from bar ${loc.mi + 1}`;
-      const input = h('input', { type: 'number', min: '20', max: '400', step: '1', value: String(toShown(C.tempoAt(s, loc.mi))), 'aria-label': label, title: compound ? 'Dotted quarter notes per minute' : 'Quarter notes per minute' });
+      const [lo, hi] = [toShown(20), toShown(400)];
+      const input = h('input', { type: 'number', min: String(lo), max: String(hi), step: 'any', value: String(toShown(C.tempoAt(s, loc.mi))), 'aria-label': label, title: compound ? 'Dotted quarter notes per minute' : 'Quarter notes per minute' });
       input.addEventListener('change', () => {
         const v = Number(input.value);
+        // Checked in the unit the field shows; setTempo checks again in quarter notes.
+        if (!input.value || !(v >= lo && v <= hi)) return this.flash(`Tempo must be between ${lo} and ${hi}.`, true);
         this.edit(C.setTempo(this.score!, Math.round((compound ? (v * 3) / 2 : v) * 10) / 10, loc.mi));
       });
       root.append(h('div', { class: 'kv' }, h('span', {}, `${label} (${compound ? '♩.' : '♩'})`), input));

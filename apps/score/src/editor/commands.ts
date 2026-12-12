@@ -396,10 +396,12 @@ export function setTempo(score: ScoreModel, bpm: number, from: number): ScoreMod
   if (from < 1 || from >= score.measures.length) return 'A tempo change starts at bar 2 or later.';
   if (!(bpm >= 20 && bpm <= 400)) return 'Tempo must be between 20 and 400.';
   const s = clone(score);
-  if (tempoAt(s, from - 1) === bpm) delete s.measures[from].tempo;
+  // Tempos from a clock or a MIDI file aren't round: compare as the marking shows them, to 0.1.
+  const same = (a: number, b: number) => Math.round(a * 10) === Math.round(b * 10);
+  if (same(tempoAt(s, from - 1), bpm)) delete s.measures[from].tempo;
   else s.measures[from].tempo = bpm;
   const next = s.measures.findIndex((m, mi) => mi > from && m.tempo !== undefined);
-  if (next > 0 && s.measures[next].tempo === bpm) delete s.measures[next].tempo;
+  if (next > 0 && same(s.measures[next].tempo!, bpm)) delete s.measures[next].tempo;
   markEdited(s, from);
   return s;
 }
