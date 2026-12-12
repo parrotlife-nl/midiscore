@@ -247,3 +247,10 @@ const off = onShelfChange((c) => refresh());   // { type: 'put' | 'rename' | 're
   queue, across tabs through the Web Lock `miditools-shelf-index`. Listing removes file records the index doesn't
   list (an interrupted put or remove), under the same lock.
 - The ready-made panel and button are in `@miditools/ui` (`mountShelf`, `putOnShelfButton`).
+
+## ZIP and folders
+
+- `zipFiles(files)` → a ZIP `Blob`; `unzipFiles(zip)` → `{ name, bytes }[]`. JSZip is loaded on first use. Repeated names are numbered by `uniqueNames(names, taken?)`: " (2)" before the extension, compared without case.
+- `canWriteFolders()`: true in Chrome and Edge (File System Access). `writeToFolder(files)` writes into a folder the user picks and never overwrites a file already there; it returns `{ folder, written, renamed }`, or null when the user cancels.
+- `readFolder(match?)` → the folder's own files (not subfolders), sorted by name; it uses a `webkitdirectory` input where File System Access is missing. Elsewhere, write several files as a ZIP with `download`.
+
