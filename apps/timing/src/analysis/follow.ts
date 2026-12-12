@@ -58,8 +58,23 @@ export function tempoChangeResponse(times: readonly number[], offsets: readonly 
 export interface FollowOptions {
   floorMs: number;
   stoppedEarly: boolean;
-  /** The follower's port name, for the advice line. */
-  deviceName?: string;
+}
+
+/** Notes per 16th parity needed before an even/odd difference counts as swing. */
+const SWING_MIN_NOTES = 16;
+
+/**
+ * Swing: odd 16ths sit a steady amount after (or before) the even ones, further apart than either group spreads.
+ * Returns that amount, or null for a straight pattern.
+ */
+export function swing(offsets: readonly number[], slots: readonly number[], floorMs: number): number | null {
+  const even = offsets.filter((_, i) => slots[i]! % 2 === 0);
+  const odd = offsets.filter((_, i) => slots[i]! % 2 === 1);
+  if (even.length < SWING_MIN_NOTES || odd.length < SWING_MIN_NOTES) return null;
+  const e = followSpread(even);
+  const o = followSpread(odd);
+  const d = o.offset - e.offset;
+  return Math.abs(d) >= Math.max(3, 3 * floorMs) && Math.abs(d) > Math.max(e.spread, o.spread) ? d : null;
 }
 
 export function analyzeFollow(raw: FollowRaw, o: FollowOptions): { result: FollowResult; judgement: Judgement } {
@@ -78,8 +93,12 @@ export function analyzeFollow(raw: FollowRaw, o: FollowOptions): { result: Follo
       ),
     };
   }
-  const offsets = notes.map((t) => t - expected[nearestIndex(expected, t)]!);
-  const s = followSpread(offsets);
+  const slots = notes.map((t) => nearestIndex(expected, t));
+  const offsets = notes.map((t, i) => t - expected[slots[i]!]!);
+  const swingMs = raw.noteEvery === '16th' ? swing(offsets, slots, o.floorMs) : null;
+  // With swing, every second 16th is late on purpose: offset and spread are judged with it taken out.
+  const straight = swingMs === null ? offsets : offsets.map((v, i) => (slots[i]! % 2 === 1 ? v - swingMs : v));
+  const s = followSpread(straight);
   const result: FollowResult = {
     test: 'clock-follow',
     notes: notes.length,
@@ -90,18 +109,25 @@ export function analyzeFollow(raw: FollowRaw, o: FollowOptions): { result: Follo
     startResponse: notes[0]! - raw.startSent,
     offsets: notes.map((t, i) => [t - raw.startSent, offsets[i]!]),
   };
+  if (swingMs !== null) result.swingMs = swingMs;
   if (raw.tempoStepAt !== undefined) {
     const after = raw.clockSent.filter((t) => t >= raw.tempoStepAt!);
     const beatMs = after.length >= 2 ? ((after[after.length - 1]! - after[0]!) / (after.length - 1)) * 24 : 500;
-    result.tempoChangeBeats = tempoChangeResponse(notes, offsets, raw.tempoStepAt, beatMs);
+    result.tempoChangeBeats = tempoChangeResponse(notes, straight, raw.tempoStepAt, beatMs);
   }
   const parts = [part('follow-spread', s.spread, { samples: notes.length, floorMs: o.floorMs, stoppedEarly: o.stoppedEarly })];
   const advice: string[] = [];
+  if (swingMs !== null) {
+    advice.push(
+      `Every second 16th comes ${Math.round(Math.abs(swingMs))} ms ${swingMs > 0 ? 'after' : 'before'} the straight grid: swing (shuffle) is on in the device's pattern. ` +
+        'Offset and spread are measured with it taken out; turn shuffle off for a straight measurement.',
+    );
+  }
   const shift = Math.round(s.offset);
   // A constant offset of a couple of ms or more is worth compensating, flagged or not.
   if (Math.abs(shift) >= 2) {
     advice.push(
-      `${o.deviceName ?? 'This device'} plays ${Math.abs(shift)} ms ${shift > 0 ? 'late' : 'early'} when slaved: ` +
+      `The device plays ${Math.abs(shift)} ms ${shift > 0 ? 'late' : 'early'} when slaved: ` +
         `delay its track by ${shift > 0 ? '−' : '+'}${Math.abs(shift)} ms.`,
     );
   }
