@@ -20,7 +20,8 @@ async function mxl(xml: string, container = true): Promise<Uint8Array> {
 describe('opening MusicXML (§5.8)', () => {
   test('a .musicxml file becomes the score it was exported from', async () => {
     const s = score();
-    const back = await readMusicXml(enc(exportMusicXml(s)));
+    const { score: back, report } = await readMusicXml(enc(exportMusicXml(s)));
+    expect(report).toEqual([]);
     expect(back.measures.length).toBe(s.measures.length);
     expect(back.parts.map((p) => p.name)).toEqual(s.parts.map((p) => p.name));
   });
@@ -30,7 +31,7 @@ describe('opening MusicXML (§5.8)', () => {
     for (const container of [true, false]) {
       const b = await mxl(xml, container);
       expect(isMusicXml('song.mxl', b)).toBe(true);
-      expect((await readMusicXml(b)).measures.length).toBe(score().measures.length);
+      expect((await readMusicXml(b)).score.measures.length).toBe(score().measures.length);
     }
   });
 
@@ -46,7 +47,8 @@ describe('opening MusicXML (§5.8)', () => {
   const HAND = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8');
 
   test('a hand-written grand staff: pitches, durations, tie, second staff, key and time change', async () => {
-    const s = await readMusicXml(enc(HAND));
+    const { score: s, report } = await readMusicXml(enc(HAND));
+    expect(report).toEqual([]);
     expect(s.meta.title).toBe('Hand');
     expect(s.measures.map((m) => [m.meter.count, m.meter.unit, m.key?.fifths])).toEqual([[4, 4, 1], [3, 4, -2]]);
     expect(s.parts).toHaveLength(1);
@@ -63,5 +65,14 @@ describe('opening MusicXML (§5.8)', () => {
     expect(bar(0, 1)).toEqual(['78F1/4@0', 'r/2@1']);
     expect(bar(1, 0)).toEqual(['43G/1@0']);
     expect(bar(1, 1)).toEqual(['46B-1/4@0', '50D/2@1']);
+  });
+
+  test('what the score cannot hold is reported: a lyric kept as written, a print layout left out', async () => {
+    const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8')
+      .replace('<measure number="2">', '<measure number="2">\n      <print new-system="yes"/>')
+      .replace('<type>quarter</type><staff>1</staff></note>', '<type>quarter</type><staff>1</staff><lyric><text>la</text></lyric></note>');
+    const { score, report } = await readMusicXml(enc(xml));
+    expect(score.measures).toHaveLength(2);
+    expect(report).toEqual(['Kept as written: <lyric>.', 'Not imported: <print>.']);
   });
 });
