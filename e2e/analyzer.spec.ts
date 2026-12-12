@@ -286,3 +286,32 @@ test('export the demo session as a MIDI file, its event log and the analysis bar
   expect(json.bars.length).toBeGreaterThanOrEqual(2);
   await expect(page.locator('#status')).toContainText(`Saved ${bars.suggestedFilename()}.`);
 });
+
+test('put the demo session on the shelf, open it from there, and save the dashboard as a PNG', async ({ page }) => {
+  await page.goto('/analyzer/');
+  await recordDemo(page);
+  await expect(page.getByLabel('Position (bar:beat)')).toHaveText(/^([3-9]|\d{2,}):[1-4]$/, { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.locator('#status')).toContainText('Stopped.');
+
+  const exportBtn = page.getByRole('button', { name: 'Export', exact: true });
+  await exportBtn.click();
+  const panel = page.getByRole('region', { name: 'Export' });
+  const [png] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Dashboard as PNG' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/^analyzer-\d{4}-\d\d-\d\d-\d{4}\.png$/);
+  expect([...readFileSync((await png.path())!).subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  await panel.getByRole('button', { name: 'Put session on shelf' }).click();
+  await expect(page.locator('#status')).toContainText(/"analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid" is on the shelf\./);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Open…', exact: true }).click();
+  const open = page.getByRole('region', { name: 'Open' });
+  const entry = open.getByRole('button', { name: /^Open analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid$/ });
+  await entry.click();
+  await expect(open).toBeHidden();
+  await expect(page.locator('#status')).toContainText(/Opened analyzer-\d{4}-\d\d-\d\d-\d{4}\.mid/);
+  // The demo plays at 112 BPM in C; the file brings both back.
+  await expect(readout(page, 'tempo')).toHaveText(/^11[12]\.\d BPM$/);
+  await expect(readout(page, 'key')).not.toHaveText('–');
+});
