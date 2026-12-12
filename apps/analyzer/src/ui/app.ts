@@ -696,8 +696,8 @@ export class App {
         clock: true,
         port: 'file',
         startMs: 0,
-        // A damaged file is still analysed as far as it reads; say what was left out.
-        onSkipped: (skipped) => this.flash(`Part of ${f.name} could not be read: ${skipped.join(' ')}`, true),
+        // A damaged file is still analysed as far as it reads; core's notes say what was left out or repaired.
+        onSkipped: (skipped) => this.flash(`Opened ${f.name} with notes: ${skipped.join(' ')}`),
       });
     } catch (err) {
       this.flash(`Could not read ${f.name}: ${err instanceof Error ? err.message : String(err)}`, true);

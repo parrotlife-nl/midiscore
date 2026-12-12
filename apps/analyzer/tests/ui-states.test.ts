@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { verdict, writeMidiFile } from '@miditools/core';
 import { emptySnapshot, fileToInputs, type Snapshot } from '../src/engine';
 import { CARDS } from '../src/ui/cards';
@@ -114,6 +114,13 @@ describe('a damaged MIDI file', () => {
     const inputs = fileToInputs(whole.subarray(0, whole.length - 8), { clock: false, onSkipped: (s) => (skipped = s) });
     expect(inputs.some((e) => e.bytes[0] === 0x90 && e.bytes[1] === 60)).toBe(true);
     expect(skipped.length).toBeGreaterThan(0);
+  });
+
+  test('an SMPTE-timed file is refused before any note about it is reported', () => {
+    const smpte = writeMidiFile({ format: 0, division: { fps: 25, ticksPerFrame: 40 }, tracks: [{ events: [], end: 0 }], chunks: [] });
+    const onSkipped = vi.fn();
+    expect(() => fileToInputs(smpte, { clock: false, onSkipped })).toThrow('SMPTE-timed MIDI files are not supported; save it with ticks per quarter note');
+    expect(onSkipped).not.toHaveBeenCalled();
   });
 
   test('a file without a MIDI header is refused', () => {

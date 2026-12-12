@@ -22,8 +22,9 @@ interface Timed extends EngineInput {
 
 export function fileToInputs(data: Uint8Array, options: FileStreamOptions): EngineInput[] {
   const { file, skipped } = readMidiFile(data);
-  if (skipped.length) options.onSkipped?.(skipped);
   if (!('ppq' in file.division)) throw new Error('SMPTE-timed MIDI files are not supported; save it with ticks per quarter note');
+  // Notes from core's reader, about damage or about what it repaired (a missing end marker); shown after the refusal check.
+  if (skipped.length) options.onSkipped?.(skipped);
   const ppq = file.division.ppq;
   const defaultPort = options.port ?? 'file';
   const start = options.startMs ?? 0;
