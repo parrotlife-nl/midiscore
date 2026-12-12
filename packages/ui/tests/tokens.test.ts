@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const design = readFileSync(new URL('../../../DESIGN.md', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../src/tokens.css', import.meta.url), 'utf8');
+const ROOT = decodeURIComponent(new URL('../../..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1').replace(/\/$/, '');
+const design = readFileSync(join(ROOT, 'DESIGN.md'), 'utf8');
+const css = readFileSync(join(ROOT, 'packages/ui/src/tokens.css'), 'utf8');
 const cssValue = (name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1].trim();
 
 describe('tokens.css mirrors DESIGN.md', () => {
