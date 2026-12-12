@@ -1034,7 +1034,14 @@ export class App {
       const l = C.locate(now, cand);
       if (l) return this.setSelection(l.event.kind === 'note' && l.event.notes.length === 1 ? l.event.id : cand);
     }
-    this.setSelection(null);
+    // A unison joined a chord that already had its pitch: select that chord.
+    const at = fracToTicks(loc.event.at);
+    const bar = now.parts[loc.pi].staves[loc.si].measures[loc.mi];
+    // The other voice: the lower one when moving down; when moving up, the upper one, and it is index 0 either way
+    // once an emptied lower voice is gone.
+    const other = bar.voices[loc.vi === 0 ? 1 : 0] ?? bar.voices[0];
+    const there = other.events.find((x) => x.kind === 'note' && fracToTicks(x.at) === at);
+    this.setSelection(there?.id ?? null);
   }
 
   undo() {

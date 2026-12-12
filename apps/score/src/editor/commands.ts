@@ -314,17 +314,18 @@ export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string 
   const end = start + durTicks(e);
   const dst = sm.voices[to]?.events ?? [];
   const join = dst.find((x) => x.kind === 'note' && fracToTicks(x.at) === start && durTicks(x) === durTicks(e)) as NoteEvent | undefined;
-  const blocked = dst.some((x) => x !== join && (x.kind === 'note' || x.dur.tuplet) && fracToTicks(x.at) < end && fracToTicks(x.at) + durTicks(x) > start);
-  if (blocked) return `The ${to ? 'lower' : 'upper'} voice already has a note there.`;
+  const over = (x: Event) => x !== join && fracToTicks(x.at) < end && fracToTicks(x.at) + durTicks(x) > start;
+  const other = to ? 'lower' : 'upper';
+  if (dst.some((x) => over(x) && x.kind === 'note')) return `The ${other} voice already has a note there.`;
+  if (dst.some((x) => over(x) && x.dur.tuplet)) return `The ${other} voice has a tuplet there.`;
   const whole = !(loc.note && e.notes.length > 1);
   const moving = whole ? e.notes : [loc.note!];
   const list = eventsOf(s, loc.pi, loc.si, loc.vi);
-  const prev = list[list.findIndex((x) => x.e === e) - 1]?.e;
-  const prevAt = list[list.findIndex((x) => x.e === e) - 1];
-  if (prev?.kind === 'note' && prevAt) {
-    for (const pn of prev.notes) if (pn.tieToNext && moving.some((m) => m.pitch === pn.pitch)) {
+  const prev = list[list.findIndex((x) => x.e === e) - 1];
+  if (prev?.e.kind === 'note') {
+    for (const pn of prev.e.notes) if (pn.tieToNext && moving.some((m) => m.pitch === pn.pitch)) {
       delete pn.tieToNext;
-      markEdited(s, prevAt.mi);
+      markEdited(s, prev.mi);
     }
   }
   for (const n of moving) delete n.tieToNext;
@@ -431,7 +432,7 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
   }
   for (const [pi, p] of s.parts.entries()) {
     if (p.drum) continue;
-    // Every voice: a lower voice is respelled like the upper one, each along its own line.
+    // Every voice (a staff has at most two): the lower one is respelled like the upper one, each along its own line.
     for (let si = 0; si < p.staves.length; si++) for (let vi = 0; vi < 2; vi++) eventsOf(s, pi, si, vi).forEach(({ mi, e }, i, list) => {
       if (e.kind !== 'note' || mi < from || mi >= to) return;
       const prev = list[i - 1];
