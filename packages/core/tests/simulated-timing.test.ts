@@ -198,3 +198,66 @@ describe('coarse input timestamps', () => {
     expect(result.floorMs).toBe(1);
   });
 });
+
+describe('clock source: autoStartMs', () => {
+  test('starts that long after the first listener arrives and goes quiet when the last one leaves', () => {
+    const clock = new VirtualClock();
+    clock.advanceTo(100);
+    const src = createClockSource({ clock, bpm: 120, autoStartMs: 50 });
+    const got: MidiMessage[] = [];
+    const off = src.addListener((m) => got.push(m));
+    clock.advanceTo(150 + 10 * PULSE);
+    expect(got[0]!.data[0]).toBe(0xfa);
+    expect(got[0]!.timeStamp).toBe(150);
+    expect(got.filter((m) => m.data[0] === 0xf8)).toHaveLength(11);
+    off();
+    const n = got.length;
+    clock.advanceTo(2000);
+    expect(got).toHaveLength(n);
+  });
+
+  test('without it, a listener alone starts nothing', () => {
+    const clock = new VirtualClock();
+    const got = collect(createClockSource({ clock, bpm: 120 }));
+    clock.advanceTo(1000);
+    expect(got).toEqual([]);
+  });
+
+  test('refuses a negative delay', () => {
+    expect(() => createClockSource({ clock: new VirtualClock(), bpm: 120, autoStartMs: -1 })).toThrow(RangeError);
+  });
+});
+
+describe('follower: setPulsesPerNote', () => {
+  function runs(change: (f: ReturnType<typeof createFollower>) => void) {
+    const clock = new VirtualClock();
+    const scheduler = new Scheduler({ clock, ticks: clock.ticks() });
+    const f = createFollower({ clock });
+    const got = collect(f.input);
+    const ons = () => got.filter((m) => m.data[0] === 0x99).map((m) => m.timeStamp);
+    const clk = scheduler.midiClock(f.output, { bpm: 120 });
+    clk.start(1000);
+    clk.stop(1000 + 2 * 500);
+    clock.advanceTo(2500);
+    const first = ons();
+    change(f);
+    const clk2 = scheduler.midiClock(f.output, { bpm: 120 });
+    clk2.start(3000);
+    clk2.stop(3000 + 2 * 500);
+    clock.advanceTo(4500);
+    return { first, second: ons().slice(first.length) };
+  }
+
+  test('sixteenths in one run, beats in the next, on the same ports', () => {
+    const { first, second } = runs((f) => f.setPulsesPerNote(24));
+    expect(first).toEqual([1000, 1125, 1250, 1375, 1500, 1625, 1750, 1875]);
+    expect(second).toEqual([3000, 3500]);
+  });
+
+  test('refuses a grid that is not a whole number of pulses', () => {
+    const f = createFollower({ clock: new VirtualClock() });
+    expect(() => f.setPulsesPerNote(0)).toThrow(RangeError);
+    expect(() => f.setPulsesPerNote(2.5)).toThrow(RangeError);
+    expect(() => createFollower({ clock: new VirtualClock(), pulsesPerNote: 0 })).toThrow(RangeError);
+  });
+});
