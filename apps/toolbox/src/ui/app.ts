@@ -3,7 +3,7 @@
  * The centre area shows the current file, a recipe being edited, or the Batch view (see recipes.ts).
  */
 import { download, readMidiFile, Scheduler, writeMidiFile, type ShelfDevice, type ShelfPut } from '@miditools/core';
-import { h, mountShelf, mountStorageView, putOnShelfButton } from '@miditools/ui';
+import { EditableRoll, barRange, bbt, h, mountShelf, mountStorageView, putOnShelfButton, rollBars, type RollBar, type RollEdit, type RollMerge, type RollNote } from '@miditools/ui';
 import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
@@ -17,8 +17,7 @@ import { RecipeUI } from './recipes';
 import { summaryOf, type SummaryView } from './summary';
 import { EventList } from './events';
 import { Player } from './player';
-import { barsOf, bbt, type Bar } from './roll/model';
-import { EditableRoll, type Target } from './roll/roll';
+import { deviceDrumName } from './names';
 import { ScopePicker, barTicks } from './scope';
 
 interface Opened {
@@ -43,7 +42,7 @@ interface View {
   shown: NamedFile | null;
   notes: Note[];
   summary: SummaryView | null;
-  bars: Bar[];
+  bars: RollBar[];
   length: number;
 }
 
@@ -58,6 +57,13 @@ const GROUPS: [OpGroup, string][] = [
 /** Above these the page says the file is large and the roll may be cut short. */
 const LARGE_NOTES = 20_000;
 const LARGE_BYTES = 2_000_000;
+
+/** A note as it should be selected after an edit: where it ends up. */
+type Target = { track: number; ch: number; pitch: number; start: number; end: number };
+const targetKey = (t: Target) => `${t.track}:${t.ch}:${t.pitch}:${t.start}:${t.end}`;
+/** A note's roll id: its note-on's track and event index, unique in one version of the file. */
+const noteId = (n: Note) => `${n.on[0]}:${n.on[1]}`;
+const rollNote = (n: Note, prefix = ''): RollNote => ({ id: prefix + noteId(n), track: n.track, ch: n.ch, pitch: n.pitch, vel: n.vel, start: n.start, end: n.end });
 
 export class App {
   files: Opened[] = [];
@@ -83,9 +89,14 @@ export class App {
   /** Changes with every history change; a keyboard nudge merges into the previous step only while it matches. */
   private histRev = 0;
   private rollFile = -1;
+  /** The shown notes by roll id (the note-on's track and event index), to turn the roll's edits into history edits. */
+  private byId = new Map<string, Note>();
+  /** The notes a nudge run started from: a restated run refers to them, not to the notes after its last step. */
+  private runBase = new Map<string, Note>();
+  private runKey = '';
   roll = new EditableRoll({
-    edit: (edits, label, select, merge) => this.edit(edits, label, select, merge),
-    token: () => this.histRev,
+    drumName: (pitch) => deviceDrumName(pitch),
+    edit: (edits, label, merge) => this.rollEdit(edits, label, merge),
     seek: (tick) => this.seek(tick),
     setLoop: (range) => this.setLoop(range),
     selectionChanged: () => {
@@ -116,6 +127,7 @@ export class App {
 
   init(root: HTMLElement) {
     const { app, top, panes, files, main, side, status, input } = this.el;
+    Object.assign(this.roll.el, { roll: this.roll }); // the e2e tests read note positions from the roll
     app.append(top, panes, files, main, side, status, input);
     this.player.onTick = (tick) => this.onPlayTick(tick);
     this.player.onStop = () => this.renderTransport();
@@ -209,7 +221,7 @@ export class App {
   /** The current operation as a step, with the chosen scope when the operation honours one. */
   private opStep(): Step | null {
     if (!this.op) return null;
-    const sc = this.op.scoped && this.view ? this.scope.scope(this.view.bars, this.roll.selectedNotes()) : undefined;
+    const sc = this.op.scoped && this.view ? this.scope.scope(this.view.bars, this.selectedNotes()) : undefined;
     return { op: this.op.id, ...(sc ? { scope: sc } : {}), ...this.opValues };
   }
 
@@ -218,19 +230,71 @@ export class App {
     if (st) this.push(st, this.op!.name);
   }
 
-  /** A hand edit from the roll or the event list: one history step, or merged into the previous one. */
-  edit(edits: Edit[], label: string, select: Target[], merge?: number): number {
+  /** A hand edit from the roll or the event list: one history step, or in place of the previous one (`replace`). */
+  edit(edits: Edit[], label: string, select: Target[] = [], replace = false) {
     const c = this.cur;
-    if (!c || !edits.length) return this.histRev;
+    if (!c) return;
     const last = c.history.last;
-    if (merge !== undefined && merge === this.histRev && last && isEditStep(last)) c.history.update(c.history.steps.length - 1, { ...last, label, edits });
-    else c.history.push({ op: 'edit', label, file: this.outIndex, edits } satisfies EditStep);
+    if (replace && last && isEditStep(last)) {
+      if (edits.length) c.history.update(c.history.steps.length - 1, { ...last, label, edits });
+      else c.history.remove(c.history.steps.length - 1); // a nudge run pressed back to where it started
+    } else if (edits.length) c.history.push({ op: 'edit', label, file: this.outIndex, edits } satisfies EditStep);
+    else return;
     const r = c.history.result();
     const per = r.perStep[r.perStep.length - 1];
     this.flash(r.error ? `${label}: ${r.error}` : per?.warnings.length ? `${label}: ${per.warnings.join(' ')}` : label, !!r.error || !!per?.warnings.length);
     this.changed();
-    this.roll.selectTargets(select);
-    return this.histRev;
+    // Edited notes get new ids (their event positions move), so the selection follows what they became.
+    const want = new Map<string, number>();
+    for (const t of select) want.set(targetKey(t), (want.get(targetKey(t)) ?? 0) + 1);
+    const ids: string[] = [];
+    for (const [id, n] of this.byId) {
+      const k = targetKey(n);
+      const left = want.get(k);
+      if (left) {
+        ids.push(id);
+        want.set(k, left - 1);
+      }
+    }
+    // Selecting none first makes the roll restate its "1 note selected" line, which it keeps while the selected ids
+    // stay the same even when the note changed (asked of Core in #8).
+    this.roll.selectNone();
+    this.roll.select(ids);
+  }
+
+  /** The roll's selection as the shown file's notes. */
+  private selectedNotes(): Note[] {
+    return [...this.roll.selectedIds].flatMap((id) => this.byId.get(id) ?? []);
+  }
+
+  /** The roll's edits as history edits; a nudge run's restated edits replace the step its first nudge made. */
+  private rollEdit(edits: RollEdit[], label: string, merge?: RollMerge) {
+    const replace = !!merge?.replaces && merge.key === this.runKey && isEditStep(this.cur?.history.last ?? { op: '' });
+    if (!replace) this.runBase = new Map(this.byId);
+    this.runKey = merge?.key ?? '';
+    const from = replace ? this.runBase : this.byId;
+    const out: Edit[] = [];
+    const select: Target[] = [];
+    for (const e of edits) {
+      if (e.kind === 'add') {
+        out.push({ t: 'add', track: e.track, ch: e.ch, pitch: e.pitch, vel: e.vel, start: e.start, end: e.end });
+        select.push(e);
+        continue;
+      }
+      const n = from.get(e.id);
+      if (!n) continue;
+      if (e.kind === 'move') {
+        out.push({ t: 'move', n: n.on, dt: e.dt, dp: e.dp });
+        select.push({ ...n, start: n.start + e.dt, end: n.end + e.dt, pitch: n.pitch + e.dp });
+      } else if (e.kind === 'resize') {
+        out.push({ t: 'resize', n: n.on, end: e.end });
+        select.push({ ...n, end: e.end });
+      } else if (e.kind === 'velocity') {
+        out.push({ t: 'vel', n: n.on, vel: e.vel });
+        select.push(n);
+      } else out.push({ t: 'del', n: n.on });
+    }
+    this.edit(out, label, select, replace);
   }
 
   seek(tick: number) {
@@ -283,7 +347,7 @@ export class App {
     else {
       const sel = this.roll.selectionRange();
       const bars = this.scope.mode === 'bars' ? barTicks(v.bars, ...this.scope.bars) : null;
-      this.player.loop = sel ? this.roll.barRange(sel) : bars ?? [0, v.bars.length ? v.bars[v.bars.length - 1].tick + v.bars[v.bars.length - 1].len : v.length];
+      this.player.loop = sel ? barRange(v.bars, sel) : bars ?? [0, v.bars.length ? v.bars[v.bars.length - 1].tick + v.bars[v.bars.length - 1].len : v.length];
     }
     this.roll.loop = this.player.loop;
     const lp = this.player.loop;
@@ -361,10 +425,19 @@ export class App {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     const inField = t.matches('select, input');
-    if (this.centre === 'file' && this.roll.focused && !(mod && (k === 'z' || k === 'y')) && this.roll.key(e)) {
-      e.preventDefault();
+    if (e.defaultPrevented) return; // the roll used the key
+    if (this.centre === 'file' && this.roll.focused && e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      // Louder or softer by one: not in core's key map yet (asked in #8).
+      const sel = this.selectedNotes();
+      if (sel.length) {
+        e.preventDefault();
+        const d = e.key === 'ArrowUp' ? 1 : -1;
+        const label = d > 0 ? 'Louder' : 'Softer';
+        this.edit(sel.map((n) => ({ t: 'vel', n: n.on, vel: Math.max(1, Math.min(127, n.vel + d)) })), sel.length === 1 ? `${label} note` : `${label} ${sel.length} notes`, sel);
+      }
       return;
     }
+
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
       const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
       if (act) {
@@ -392,7 +465,7 @@ export class App {
     const notes = shown ? pairNotes(shown.file) : [];
     const length = shown ? fileLength(shown.file).ticks : 0;
     const summary = shown ? summaryOf(shown.file, shown.name) : null;
-    return { ...r, shown, notes, summary, length, bars: shown ? barsOf(meterMap(shown.file), summary!.ppq, length) : [] };
+    return { ...r, shown, notes, summary, length, bars: shown ? rollBars(meterMap(shown.file).map((m) => ({ tick: m.tick, count: m.num, unit: m.den })), summary!.ppq, length) : [] };
   }
 
   render() {
@@ -401,7 +474,7 @@ export class App {
       this.rollFile = this.cur.id;
       this.player.stop();
       this.player.loop = this.roll.loop = null;
-      this.roll.selected.clear();
+      this.roll.selectNone();
       this.roll.playhead = 0;
       this.player.seekTick(0);
     }
@@ -505,7 +578,17 @@ export class App {
     m.replaceChildren(...notices, h('section', { id: 'inspector', 'aria-label': 'Inspector' }, this.summaryEl(v), this.problemsEl(v)), outs ?? '', v.outputs.length ? tabs : '', stage);
     this.renderTransport();
     if (stage === this.roll.el && v.shown)
-      this.roll.setData({ notes: v.notes, ppq: v.summary!.ppq, meters: meterMap(v.shown.file), length: v.length, trackNames: v.shown.file.tracks.map(trackName), ghost: this.cur.origNotes });
+    {
+      this.byId = new Map(v.notes.map((n) => [noteId(n), n]));
+      this.roll.setData({
+        notes: v.notes.map((n) => rollNote(n)),
+        ppq: v.summary!.ppq,
+        meters: meterMap(v.shown.file).map((m) => ({ tick: m.tick, count: m.num, unit: m.den })),
+        length: v.length,
+        trackNames: v.shown.file.tracks.map(trackName),
+        ghost: this.cur.origNotes.map((n) => rollNote(n, 'g')),
+      });
+    }
     if (hadFocus && stage === this.roll.el) this.roll.focus();
   }
 
@@ -590,7 +673,7 @@ export class App {
             else this.renderPreview();
           }),
           op.id === 'mapToDevice' && this.view?.shown ? mappingTable(this.view.shown.file, this.opValues, (text) => { this.opValues = { ...this.opValues, overrides: text }; this.renderSide(); }) : null,
-          op.scoped && this.view?.summary ? this.scope.el(this.view.summary.tracks, this.view.bars, this.roll.selectedNotes()) : h('p', { class: 'lbl' }, 'Works on the whole file.'),
+          op.scoped && this.view?.summary ? this.scope.el(this.view.summary.tracks, this.view.bars, this.selectedNotes()) : h('p', { class: 'lbl' }, 'Works on the whole file.'),
           this.el.preview,
           h('button', { class: 'btn primary', disabled: !has, onclick: () => this.apply() }, 'Apply'))
       : h('p', { class: 'lbl' }, 'Pick an operation to see its options and what it would change.');
