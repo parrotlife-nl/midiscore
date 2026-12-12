@@ -8,6 +8,7 @@ export * from './transcribe/clef';
 export * from './transcribe/notate';
 export * from './transcribe/summary';
 export * from './transcribe/keychanges';
+export * from './transcribe/tempoestimate';
 export * from './engrave/engraver';
 export * from './engrave/mei';
 export * from './engrave/verovio-browser';
