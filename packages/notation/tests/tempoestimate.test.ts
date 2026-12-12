@@ -1,0 +1,163 @@
+import { describe, expect, test } from 'vitest';
+import type { RawRecording } from '@miditools/core';
+import { estimateTempo } from '../src/transcribe/tempoestimate';
+
+/** Deterministic jitter in ±ms, so a human-like take is the same on every run. */
+function jitter(ms: number) {
+  let s = 12345;
+  return () => {
+    s = (s * 1103515245 + 12345) % 2 ** 31;
+    return ((s / 2 ** 31) * 2 - 1) * ms;
+  };
+}
+type N = { beat: number; ch?: number; p?: number; v?: number };
+/** A live take: notes at beat positions, `bpm` beats per minute, bar 1 at `origin` ms, with jitter. */
+function take(notes: N[], bpm: number, origin: number, j = 12): RawRecording {
+  const r = jitter(j);
+  const beat = 60000 / bpm;
+  const events = notes
+    .flatMap(({ beat: b, ch = 0, p = 64, v = 80 }) => {
+      const t = origin + b * beat + r();
+      return [{ t, bytes: [0x90 | ch, p, v] }, { t: t + beat * 0.4, bytes: [0x80 | ch, p, 0] }];
+    })
+    .sort((a, b) => a.t - b.t);
+  return { source: 'live', events, timing: { clock: false } };
+}
+/** A take whose beat times come from `at(beat)` (ms), for drift and rubato. */
+function curve(notes: N[], at: (beat: number) => number): RawRecording {
+  const events = notes
+    .flatMap(({ beat: b, ch = 0, p = 64, v = 80 }) => [{ t: at(b), bytes: [0x90 | ch, p, v] }, { t: at(b) + 150, bytes: [0x80 | ch, p, 0] }])
+    .sort((a, b) => a.t - b.t);
+  return { source: 'live', events, timing: { clock: false } };
+}
+const range = (n: number, f: (i: number) => N | N[]) => Array.from({ length: n }, (_, i) => f(i)).flat();
+const FOUR = { count: 4, unit: 4 };
+
+describe('tempo estimation without clock (§6.2, phase 3)', () => {
+  test('a melody of quarters and eighths at 96 BPM, bass on the downbeats', () => {
+    // 16 bars: bass on beat 1, a melody on every beat and the "and" of 2 and 4.
+    const notes = range(16, (bar) => [
+      { beat: bar * 4, p: 40, v: 100 },
+      ...[0, 1, 1.5, 2, 3, 3.5].map((b) => ({ beat: bar * 4 + b, p: 64 + (b * 2) % 7 })),
+    ]);
+    const e = estimateTempo(take(notes, 96, 5000), FOUR)!;
+    expect(e.bpm).toBeGreaterThan(95);
+    expect(e.bpm).toBeLessThan(97);
+    expect(Math.abs(e.origin - 5000)).toBeLessThan(20);
+    expect(e.alternatives).toEqual([48, 192]);
+  });
+
+  test('the take starts with a pickup: bar 1 is the kick, not the first note', () => {
+    // Drums: kick on 1 and 3 of 12 bars, hi-hat on every eighth; the take starts on beat 4 of the bar before.
+    const notes = [
+      { beat: -1, ch: 9, p: 42 },
+      ...range(12, (bar) => [
+        ...[0, 2].map((b) => ({ beat: bar * 4 + b, ch: 9, p: 36, v: 110 })),
+        ...range(8, (i) => ({ beat: bar * 4 + i / 2, ch: 9, p: 42, v: 60 })),
+      ]),
+    ];
+    const e = estimateTempo(take(notes, 124, 8000), FOUR)!;
+    expect(Math.abs(e.bpm - 124)).toBeLessThan(1);
+    // The first downbeat at or before the pickup: one bar before bar 1 of the take.
+    expect(Math.abs(e.origin - (8000 - 4 * (60000 / 124)))).toBeLessThan(20);
+  });
+
+  test('16ths at 90 BPM come out as 90, not 180 or 360', () => {
+    const notes = range(8 * 16, (i) => ({ beat: i / 4, p: 60 + (i % 5), v: i % 4 === 0 ? 105 : 70 }));
+    expect(Math.abs(estimateTempo(take(notes, 90, 1000, 6), FOUR)!.bpm - 90)).toBeLessThan(1);
+  });
+
+  test('3/4 with accents on beat 1, counted in quarters', () => {
+    const notes = range(12, (bar) => [0, 1, 2].map((b) => ({ beat: bar * 3 + b, v: b === 0 ? 115 : 70 })));
+    const e = estimateTempo(take(notes, 140, 3000), { count: 3, unit: 4 })!;
+    expect(Math.abs(e.bpm - 140)).toBeLessThan(1);
+    expect(Math.abs(e.origin - 3000)).toBeLessThan(20);
+  });
+
+  test('6/8: the beat is the dotted quarter, the bpm counts quarters', () => {
+    // 72 dotted quarters per minute = 108 quarters; eighths on every eighth, accent on 1.
+    const notes = range(12 * 6, (i) => ({ beat: i / 3, v: i % 6 === 0 ? 115 : 70 }));
+    const e = estimateTempo(take(notes, 72, 2000, 8), { count: 6, unit: 8 })!;
+    expect(Math.abs(e.bpm - 108)).toBeLessThan(1.5);
+  });
+
+  test('a take that drifts from 120 to 123 over 32 bars: the average, with bar 1 in place', () => {
+    const notes = range(32, (bar) => [0, 1, 1.5, 2, 3, 3.5].map((b) => ({ beat: bar * 4 + b, p: b === 0 ? 40 : 64, v: b === 0 ? 110 : 80 })));
+    // Tempo rises linearly in beats: bpm(b) = 120 + 3 * b / 128; time is the integral of 60000 / bpm.
+    const at = (b: number) => 4000 + (60000 * 128 / 3) * Math.log((120 + (3 * b) / 128) / 120);
+    const e = estimateTempo(curve(notes, at), FOUR)!;
+    expect(e.bpm).toBeGreaterThan(120.5);
+    expect(e.bpm).toBeLessThan(123);
+    expect(Math.abs(e.origin - 4000)).toBeLessThan(25);
+  });
+
+  test('rubato: each beat up to 4 % longer or shorter, around 100', () => {
+    const r = jitter(0.04);
+    const times = [2000];
+    for (let b = 1; b <= 16 * 4 + 1; b++) times.push(times[b - 1] + 600 * (1 + r()));
+    const at = (b: number) => times[Math.floor(b)] + (b % 1) * (times[Math.floor(b) + 1] - times[Math.floor(b)]);
+    const notes = range(16, (bar) => [0, 1, 2, 2.5, 3].map((b) => ({ beat: bar * 4 + b, p: b === 0 ? 40 : 64, v: b === 0 ? 110 : 80 })));
+    const e = estimateTempo(curve(notes, at), FOUR)!;
+    expect(Math.abs(e.bpm - 100)).toBeLessThan(3);
+    expect(Math.abs(e.origin - 2000)).toBeLessThan(40);
+  });
+
+  test('five minutes of steady 16ths at 140: found, and quickly', () => {
+    const notes = range(175 * 16, (i) => ({ beat: i / 4, p: i % 16 === 0 ? 40 : 60 + (i % 5), v: i % 4 === 0 ? 105 : 70 }));
+    const raw = take(notes, 140, 1000, 4);
+    const t0 = performance.now();
+    const e = estimateTempo(raw, FOUR)!;
+    expect(performance.now() - t0).toBeLessThan(300);
+    expect(Math.abs(e.bpm - 140)).toBeLessThan(0.5);
+  });
+
+  test('6/8 at a slow dotted quarter of 60 with running eighths: 90 quarters per minute, not 270', () => {
+    const notes = range(12 * 6, (i) => ({ beat: i / 2, v: i % 6 === 0 ? 115 : 70, p: i % 6 === 0 ? 40 : 64 }));
+    // 60 dotted quarters per minute = 180 eighths = 90 quarters; `take` counts in its own beats, here eighths at 180.
+    const e = estimateTempo(take(notes.map((n) => ({ ...n, beat: n.beat * 2 })), 180, 2000, 8), { count: 6, unit: 8 })!;
+    expect(Math.abs(e.bpm - 90)).toBeLessThan(1.5);
+    expect(Math.abs(e.origin - 2000)).toBeLessThan(25);
+  });
+
+  test('swung eighths at 120 come out as 120, not 90 or 180', () => {
+    const notes = range(16 * 4, (i) => [{ beat: i, p: i % 4 === 0 ? 40 : 64, v: i % 4 === 0 ? 110 : 85 }, { beat: i + 2 / 3, p: 62, v: 70 }]);
+    expect(Math.abs(estimateTempo(take(notes, 120, 1500, 8), FOUR)!.bpm - 120)).toBeLessThan(1.5);
+  });
+
+  test('eighths at 72 may read as 144: half and double are offered', () => {
+    const notes = range(16 * 8, (i) => ({ beat: i / 2, p: i % 8 === 0 ? 40 : 64, v: i % 8 === 0 ? 110 : 80 }));
+    const e = estimateTempo(take(notes, 72, 1000, 8), FOUR)!;
+    expect([e.bpm, ...e.alternatives].some((x) => Math.abs(x - 72) < 1)).toBe(true);
+  });
+
+  test('a stray soft note well before the first downbeat: still found, the stray in a pickup bar', () => {
+    const notes = range(16, (bar) => [
+      { beat: bar * 4, p: 40, v: 100 },
+      ...[0, 1, 1.5, 2, 3, 3.5].map((b) => ({ beat: bar * 4 + b, p: 64 + (b * 2) % 7 })),
+    ]);
+    // 96 BPM: the pulse is an eighth of 312 ms; the stray is 400 ms early, off that grid.
+    const e = estimateTempo(take([{ beat: -400 / 625, v: 30 }, ...notes], 96, 5000), FOUR)!;
+    expect(e).not.toBeNull();
+    expect(Math.abs(e.bpm - 96)).toBeLessThan(1);
+    expect(Math.abs(e.origin - (5000 - 4 * 625))).toBeLessThan(20);
+  });
+
+  test('a first note 60 ms early does not move bar 1', () => {
+    const notes = range(16, (bar) => [
+      { beat: bar * 4, p: 40, v: 100 },
+      ...[0, 1, 1.5, 2, 3, 3.5].map((b) => ({ beat: bar * 4 + b, p: 64 + (b * 2) % 7 })),
+    ]);
+    const raw = take(notes, 96, 5000, 0);
+    // The bass and melody of bar 1 beat 1 come together, 60 ms early.
+    raw.events.forEach((e) => { if (e.t < 5001) e.t -= 60; });
+    const e = estimateTempo(raw, FOUR)!;
+    expect(Math.abs(e.origin - 5000)).toBeLessThan(15);
+  });
+
+  test('too few notes, or no steady beat: no estimate', () => {
+    expect(estimateTempo(take(range(5, (i) => ({ beat: i })), 100, 0), FOUR)).toBeNull();
+    const r = jitter(1);
+    const random = range(40, () => ({ beat: Math.abs(r()) * 37 }));
+    expect(estimateTempo(take(random, 100, 0, 0), FOUR)).toBeNull();
+  });
+});
