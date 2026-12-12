@@ -29,9 +29,9 @@ The complete, machine-checked list of production packages and licences is produc
 by `npm run check:licenses`, which fails the build when anything outside the
 allow-list appears.
 
-## Toolbox ZIP downloads — JSZip and its dependencies
+## ZIP files — JSZip and its dependencies
 
-Loaded on demand when Toolbox writes a ZIP file.
+Loaded on demand when a tool writes or reads a ZIP file (core's `zipFiles` and `unzipFiles`).
 
 | Package | Licence | Copyright |
 |---|---|---|
