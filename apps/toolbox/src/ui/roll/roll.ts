@@ -52,7 +52,7 @@ type Drag =
   | { kind: 'velbar'; note: Note; vel: number }
   | { kind: 'velline'; x0: number; v0: number; x1: number; v1: number }
   /** On the ruler: a click moves the playhead, a drag sets a loop of whole bars, dragging a loop edge moves it. */
-  | { kind: 'ruler'; x0: number; edge: 0 | 1 | null; moved: boolean; shift: boolean };
+  | { kind: 'ruler'; x0: number; edge: 0 | 1 | null; moved: boolean; shift: boolean; before: [number, number] | null };
 
 /** Keyboard nudges of one kind in a row merge into one step, built from the notes as they were before the first. */
 interface Nudge {
@@ -153,6 +153,8 @@ export class EditableRoll {
     this.scroller.addEventListener('pointermove', (e) => this.onMove(e));
     this.scroller.addEventListener('pointerup', (e) => this.onUp(e));
     this.scroller.addEventListener('pointercancel', () => {
+      // A cancelled ruler drag leaves the loop as it was, not half-dragged and out of step with playback.
+      if (this.drag?.kind === 'ruler') this.loop = this.drag.before;
       this.drag = null;
       this.draw();
     });
@@ -686,7 +688,7 @@ export class EditableRoll {
     e.preventDefault();
     this.scroller.setPointerCapture(e.pointerId);
     if (y < RULER_H) {
-      this.drag = { kind: 'ruler', x0: x, edge: this.loopEdgeAt(x), moved: false, shift: e.shiftKey };
+      this.drag = { kind: 'ruler', x0: x, edge: this.loopEdgeAt(x), moved: false, shift: e.shiftKey, before: this.loop };
       return;
     }
     if (y > this.h - VEL_H) {
