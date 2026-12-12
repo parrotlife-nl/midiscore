@@ -87,6 +87,7 @@ export class App {
     edit: (edits, label, select, merge) => this.edit(edits, label, select, merge),
     token: () => this.histRev,
     seek: (tick) => this.seek(tick),
+    setLoop: (range) => this.setLoop(range),
     selectionChanged: () => {
       if (this.op?.scoped && this.scope.mode === 'notes') this.renderSide();
     },
@@ -259,6 +260,22 @@ export class App {
     this.renderTransport();
   }
 
+  /** Back to the start, or to the loop's start while looping; playback keeps going if it was playing. */
+  toStart() {
+    this.seek(this.player.loop?.[0] ?? 0);
+    this.roll.follow();
+  }
+
+  setLoop(range: [number, number]) {
+    const v = this.view;
+    if (!v) return;
+    this.player.loop = this.roll.loop = range;
+    this.flash(`Loop bars ${bbt(v.bars, range[0]).split(':')[0]}–${bbt(v.bars, range[1] - 1).split(':')[0]}`);
+    if (this.roll.playhead < range[0] || this.roll.playhead >= range[1]) this.seek(range[0]);
+    this.roll.draw();
+    this.renderTransport();
+  }
+
   toggleLoop() {
     const v = this.view;
     if (!v?.shown) return;
@@ -340,7 +357,7 @@ export class App {
       return;
     }
     if (!mod && !e.altKey && !inField && this.centre === 'file') {
-      const act = e.key === ' ' ? () => this.togglePlay() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
+      const act = e.key === ' ' ? () => this.togglePlay() : e.key === 'Home' ? () => this.toStart() : k === 'b' ? () => this.toggleAB() : k === 'l' ? () => this.toggleLoop() : null;
       if (act) {
         e.preventDefault();
         act();
@@ -488,8 +505,9 @@ export class App {
     const v = this.view;
     const ok = !!v?.shown && v.notes.length > 0;
     this.el.transport.replaceChildren(
-      h('button', { class: `btn small ${p.playing ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space)', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
-      h('button', { class: `btn small ${p.loop ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L)', onclick: () => this.toggleLoop() }, 'Loop'),
+      h('button', { class: 'btn small', disabled: !ok, 'aria-label': 'To start', title: 'Back to the start, or to the loop’s start (Home). Click the bar ruler to start somewhere else.', onclick: () => this.toStart() }, '⏮'),
+      h('button', { class: `btn small ${p.playing ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.playing), title: 'Play or stop (Space). Click the bar ruler to move the playhead.', onclick: () => this.togglePlay() }, p.playing ? 'Stop' : 'Play'),
+      h('button', { class: `btn small ${p.loop ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(!!p.loop), title: 'Loop the selection, the bar range or the whole file (L). Or drag along the bar ruler to set a loop; drag its markers to change it.', onclick: () => this.toggleLoop() }, 'Loop'),
       h('span', { class: 'ab', role: 'group', 'aria-label': 'Before and after', title: 'Hear the original (A) or the edited file (B) from the same position (B key toggles)' },
         h('button', { class: `btn small ${p.which === 'a' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'a'), 'aria-label': 'A: original', onclick: () => p.which !== 'a' && this.toggleAB() }, 'A'),
         h('button', { class: `btn small ${p.which === 'b' ? 'on' : ''}`, disabled: !ok, 'aria-pressed': String(p.which === 'b'), 'aria-label': 'B: edited', onclick: () => p.which !== 'b' && this.toggleAB() }, 'B')),
@@ -613,7 +631,7 @@ export class App {
       h('span', { class: `msg ${this.msg.err ? 'err' : ''}`, role: 'status', 'aria-live': 'polite' }, this.msg.text),
       h('span', { class: 'spacer' }),
       h('span', {}, 'Works without Web MIDI: files never leave this computer.'),
-      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play ', h('kbd', {}, 'B'), ' A/B ', h('kbd', {}, 'L'), ' loop ', h('kbd', {}, 'Ctrl+Z'), ' undo'),
+      h('span', { class: 'keys' }, h('kbd', {}, 'Space'), ' play ', h('kbd', {}, 'Home'), ' start ', h('kbd', {}, 'B'), ' A/B ', h('kbd', {}, 'L'), ' loop ', h('kbd', {}, 'Ctrl+Z'), ' undo'),
       h('a', { href: '/', title: 'All Miditools tools' }, 'Miditools'),
     );
   }
