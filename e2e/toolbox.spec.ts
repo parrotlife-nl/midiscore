@@ -458,3 +458,81 @@ test('saved recipes: a reminder to export them, gone once they are exported', as
   await expect(page.locator('.mt-storage-row')).toHaveCount(1);
   await expect(page.locator('.mt-storage-row[data-ns="toolbox"]')).toContainText('Toolbox');
 });
+
+/** Eight bars of quarter notes on track 2 and an unnamed drum track on channel 10. */
+function eightBars(): Buffer {
+  const meta: MidiEvent[] = [
+    { deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: 500000 },
+    { deltaTime: 0, meta: true, type: 'timeSignature', numerator: 4, denominator: 4, metronome: 24, thirtyseconds: 8 },
+    { deltaTime: 0, meta: true, type: 'endOfTrack' },
+  ];
+  const beats = (channel: number, pitch: (i: number) => number): MidiEvent[] => [
+    ...Array.from({ length: 32 }, (_, i): MidiEvent[] => [
+      { deltaTime: 0, type: 'noteOn', channel, noteNumber: pitch(i), velocity: 90 },
+      { deltaTime: 480, type: 'noteOff', channel, noteNumber: pitch(i), velocity: 0 },
+    ]).flat(),
+    { deltaTime: 0, meta: true, type: 'endOfTrack' },
+  ];
+  return Buffer.from(writeMidi({ header: { format: 1, numTracks: 3, ticksPerBeat: 480 }, tracks: [meta, beats(0, (i) => 60 + (i % 5)), beats(9, (i) => (i % 2 ? 38 : 36))] }));
+}
+
+test('playhead and loop on the ruler, back to the start, and a track extracted from the Summary', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'eight.mid', mimeType: 'audio/midi', buffer: eightBars() });
+  const pos = page.getByLabel('Position');
+  await expect(pos).toHaveText('1:1:0');
+  const roll = page.locator('.rollscroll');
+  const box = (await roll.boundingBox())!;
+  const rulerY = box.y + 10;
+
+  // A click on the ruler moves the playhead; To start brings it back.
+  await page.mouse.click(box.x + 132 + 200, rulerY);
+  await expect(pos).not.toHaveText('1:1:0');
+  await page.getByRole('button', { name: 'To start' }).click();
+  await expect(pos).toHaveText('1:1:0');
+
+  // A drag along the ruler sets a loop of whole bars.
+  await page.mouse.move(box.x + 132 + 5, rulerY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 132 + 160, rulerY, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('#status')).toContainText(/Loop bars 1–\d/);
+  await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true');
+  const first = await page.locator('#status').textContent();
+  // Dragging its end marker moves it; the marker shows a resize cursor.
+  const end = Number(/1–(\d+)/.exec(first!)![1]);
+  let markerX = 0;
+  for (let x = box.x + 132 + 100; x < box.x + 132 + 300 && !markerX; x += 2) {
+    await page.mouse.move(x, rulerY);
+    if ((await roll.evaluate((el) => (el as HTMLElement).style.cursor)) === 'ew-resize') markerX = x + 2;
+  }
+  expect(markerX).toBeGreaterThan(0);
+  await page.mouse.move(markerX, rulerY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 132 + 400, rulerY, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('#status')).not.toHaveText(first!);
+  expect(Number(/1–(\d+)/.exec((await page.locator('#status').textContent())!)![1])).toBeGreaterThan(end);
+
+  // The unnamed drum track is labelled, and Extract opens its form with the track filled in.
+  const summary = page.getByRole('region', { name: 'Summary' });
+  await expect(summary.locator('tr', { hasText: 'Drums' })).toHaveCount(1);
+  await summary.getByRole('button', { name: 'Extract track 3' }).click();
+  const form = page.getByRole('region', { name: 'Extract a track options' });
+  await expect(form.getByRole('spinbutton')).toHaveValue('3');
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(summary.getByLabel('Tracks', { exact: true })).toHaveText('2');
+  await expect(page.locator('#top .fname')).toContainText('eight-track3');
+});
+
+test('the shelf: a file put on it can be removed again', async ({ page }) => {
+  await page.goto('/toolbox/');
+  await page.getByLabel('Open MIDI files').setInputFiles({ name: 'faulty.mid', mimeType: 'audio/midi', buffer: faulty() });
+  await page.getByRole('button', { name: 'Put on shelf' }).click();
+  const shelf = page.getByLabel('Shared shelf');
+  await expect(shelf.locator('.mt-shelf-row')).toHaveCount(1);
+  await shelf.getByRole('button', { name: /^Remove/ }).click();
+  await shelf.getByRole('button', { name: /^Remove/ }).click();
+  await expect(shelf.locator('.mt-shelf-row')).toHaveCount(0);
+  await expect(shelf).toContainText('The shelf is empty');
+});

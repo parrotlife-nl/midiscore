@@ -480,7 +480,7 @@ export class EditableRoll {
       g.globalAlpha = 0.05;
       g.fillRect(this.x(this.loop[0]), RULER_H, this.x(this.loop[1]) - this.x(this.loop[0]), noteBottom - RULER_H);
       g.globalAlpha = 0.5;
-      g.fillStyle = c.accent;
+      g.fillStyle = c.focus;
       g.fillRect(Math.round(this.x(this.loop[0])) - 1, RULER_H, 1, noteBottom - RULER_H);
       g.fillRect(Math.round(this.x(this.loop[1])), RULER_H, 1, noteBottom - RULER_H);
       g.globalAlpha = 1;
@@ -589,7 +589,7 @@ export class EditableRoll {
     if (this.loop) {
       // The loop as a band with a marker at each end, which can be dragged.
       const [la, lb] = [this.x(this.loop[0]), this.x(this.loop[1])];
-      g.fillStyle = c.accent;
+      g.fillStyle = c.focus; // not the playhead's colour, so the two never look alike
       g.globalAlpha = 0.3;
       g.fillRect(la, 0, lb - la, RULER_H - 1);
       g.globalAlpha = 1;
