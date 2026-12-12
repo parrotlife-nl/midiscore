@@ -274,8 +274,10 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
                 tuplet: tm ? { actual: Number(txt(tm, 'actual-notes')), normal: Number(txt(tm, 'normal-notes')), group: '' } : undefined,
               },
               marks: [] as Mark[],
+              grace: kid(el, 'grace') ? true : undefined,
             };
             if (!ev.dur.tuplet) delete ev.dur.tuplet;
+            if (!ev.grace) delete ev.grace;
             const nots = kid(el, 'notations');
             const arts = kid(nots, 'articulations');
             if (arts) for (const a of Array.from(arts.children)) ev.marks.push(a.localName === 'accent' ? 'accent' : a.localName === 'staccato' ? 'staccato' : 'tenuto');
@@ -327,7 +329,7 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
     sms.forEach((list, k) =>
       list.forEach((sm, mi) => {
         let g = 0;
-        const evs = sm.voices[0].events;
+        const evs = sm.voices[0].events.filter((e) => !e.grace);
         evs.forEach((e, i) => {
           if (e.dur.tuplet) {
             if (!evs[i - 1]?.dur.tuplet) g++;
@@ -359,6 +361,8 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
         const k = Math.min(staves.length - 1, Math.max(0, Number(txt(el, 'staff') ?? 1) - 1));
         const st = state[k];
         st.ei++;
+        // Grace notes are never beamed with the notes around them.
+        if (kid(el, 'grace')) continue;
         const b = kids(el, 'beam').find((x) => x.getAttribute('number') === '1')?.textContent;
         if (b === 'begin') {
           st.open = true;

@@ -45,6 +45,7 @@ import { FALLBACK_DRUM, defaultChannel, type ChannelSettings, type Transcription
 import { chooseClef, suggestGrandStaff } from './clef';
 import { barContext, splitSpan } from './notate';
 import { assignBeams } from './beams';
+import { graceEvents, graceNotes } from './grace';
 
 export interface TranscriptionInfo {
   keyCandidates: KeyCandidate[];
@@ -75,6 +76,8 @@ interface Onset {
   firstEventId?: string;
   lastEventId?: string;
   marks: Mark[];
+  /** Grace events before this onset, in playing order (§6.10). */
+  graces?: ONote[][];
 }
 
 const LEVELS = ['pp', 'p', 'mp', 'mf', 'f', 'ff'];
@@ -109,7 +112,11 @@ export function transcribe(
   const perCh = new Map<number, { onsets: Onset[]; staves: Onset[][]; beats: BeatGrid[] }>();
   for (const ch of visible) {
     const cfg = chanCfg(ch);
-    const notes = all.filter((n) => n.ch === ch);
+    const chNotes = all.filter((n) => n.ch === ch);
+    // Grace notes take no time in the bar, so they are left out of quantisation and its grid choice.
+    const graceGroups = cfg.drum ? [] : graceNotes(chNotes, uns, bars, gridFor);
+    const isGrace = new Set(graceGroups.flatMap((g) => g.graces.flat()));
+    const notes = chNotes.filter((n) => !isGrace.has(n));
     const on = notes.map((n) => Math.max(0, uns(n.on)));
     const { q, beats } = quantizeOnsets(on, bars, gridFor);
     const byAt = new Map<number, ONote[]>();
@@ -127,6 +134,11 @@ export function transcribe(
     const chords: Onset[] = [...byAt.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([at, ns]) => ({ at, notes: ns.sort((a, b) => a.pitch - b.pitch), L: 0, gap: 0, held: 0, stacc: false, marks: [] }));
+    for (const g of graceGroups) {
+      const at = q[notes.indexOf(g.main)];
+      const chord = chords.find((c) => c.at === at)!;
+      chord.graces = g.graces.map((ns) => ns.map((n) => ({ pitch: n.pitch, vel: n.vel, raw: n, on: uns(n.on), off: uns(n.off) })).sort((a, b) => a.pitch - b.pitch));
+    }
     const lengths = (onsets: Onset[]) => {
       for (let i = 0; i < onsets.length; i++) {
         const o = onsets[i];
@@ -292,7 +304,14 @@ const HAND_SPAN = 12;
 function splitHands(chords: Onset[]): [Onset[], Onset[]] {
   const upper: Onset[] = [];
   const lower: Onset[] = [];
-  const add = (list: Onset[], o: Onset, notes: ONote[]) => notes.length && list.push({ ...o, notes, marks: [] });
+  const add = (list: Onset[], o: Onset, notes: ONote[]) => {
+    if (!notes.length) return;
+    // Grace notes go with the hand holding the main-note pitch nearest to them.
+    const g = o.graces?.at(-1)?.[0].pitch ?? 0;
+    const nearest = o.notes.reduce((best, n) => (Math.abs(n.pitch - g) < Math.abs(best.pitch - g) ? n : best));
+    const graces = o.graces && notes.includes(nearest) ? o.graces : undefined;
+    list.push({ ...o, notes, marks: [], graces });
+  };
   for (const o of chords) {
     const lo = o.notes[0].pitch;
     const hi = o.notes[o.notes.length - 1].pitch;
@@ -408,6 +427,7 @@ function buildPart(
         const pieces = splitSpan(ctx, sg.start, sg.end, 'note', drum);
         const use = drum ? pieces.slice(0, 1) : pieces;
         const base: Note[] = sg.first ? mkNotes(o, sg.onset) : (carryNotes ?? mkNotes(o, sg.onset));
+        if (sg.first && o.graces) evs.push(...graceEvents(o.graces, base, sg.start, key));
         use.forEach((pc, k) => {
           const last = k === use.length - 1;
           const notes = base.map((n) => ({ ...n, id: k === 0 && sg.first ? n.id : newId('m'), tieToNext: drum ? undefined : last ? sg.tieOut || undefined : true }));
