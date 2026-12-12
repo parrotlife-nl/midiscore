@@ -55,11 +55,11 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
   }
   out.push('</staffGrp></scoreDef><section>');
 
-  // index of all events in reading order per staff, for ties
+  // index of all events in reading order per staff and voice, for ties and slurs: they stay within one voice
   const flat = staves.map(({ st }) => {
-    const list: { e: Event; mi: number }[] = [];
-    st.measures.slice(0, nMeasures).forEach((m, mi) => m.voices[0]?.events.forEach((e) => list.push({ e, mi })));
-    return list;
+    const lists: { e: Event; mi: number }[][] = [];
+    st.measures.slice(0, nMeasures).forEach((m, mi) => m.voices.forEach((v, vi) => v.events.forEach((e) => (lists[vi] ??= []).push({ e, mi }))));
+    return lists;
   });
 
   for (let mi = 0; mi < nMeasures; mi++) {
@@ -78,12 +78,16 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
     const tstamp = (ticks: number) => +(1 + ticks / unitTicks).toFixed(4);
     staves.forEach(({ p, st, clef }, si) => {
       const sm = st.measures[mi];
-      out.push(`<staff n="${si + 1}"><layer n="1">`);
-      writeEvents(out, sm?.voices[0]?.events ?? [], p.drum, clef);
-      out.push('</layer></staff>');
+      out.push(`<staff n="${si + 1}">`);
+      // Verovio stems a bar's first layer up and its second down when both are present.
+      (sm?.voices.length ? sm.voices : [{ events: [] }]).forEach((v, vi) => {
+        out.push(`<layer n="${vi + 1}">`);
+        writeEvents(out, v.events, p.drum, clef);
+        out.push('</layer>');
+      });
+      out.push('</staff>');
       // ties, slurs
-      const list = flat[si];
-      for (let k = 0; k < list.length; k++) {
+      for (const list of flat[si]) for (let k = 0; k < list.length; k++) {
         const { e, mi: emi } = list[k];
         if (emi !== mi || e.kind !== 'note') continue;
         for (const n of e.notes) {
