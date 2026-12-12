@@ -17,16 +17,20 @@ const at = (m: M, x: number, y: number) => [m[0] * x + m[2] * y + m[4], m[1] * x
 /**
  * Where a page's content stream draws, in points from the bottom-left corner: the points of painted paths and the
  * origins of text, through the transformation matrices. Clipping paths (ended with `n`) draw nothing and are left
- * out, and so is text set in `footerSize`, the page number, which belongs in the bottom margin.
+ * out, and so is text set in `footerSize`, the page number, which belongs in the bottom margin. `fromForms` counts
+ * the points that came from form XObjects (the music glyphs), so a test can tell the glyphs were really followed.
+ *
+ * Only what jsPDF and svg2pdf write is handled: no T* TD ' " text operators, no image XObjects, no unescaped
+ * parentheses inside strings, and text is measured at its origin, not its glyph extents.
  */
 function inkBounds(pdf: Pdf, content: string, footerSize: number) {
-  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, fromForms: 0 };
   const add = ([x, y]: number[]) => ((b.minX = Math.min(b.minX, x)), (b.maxX = Math.max(b.maxX, x)), (b.minY = Math.min(b.minY, y)), (b.maxY = Math.max(b.maxY, y)));
-  run(pdf, content, [1, 0, 0, 1, 0, 0], footerSize, add);
+  run(pdf, content, [1, 0, 0, 1, 0, 0], footerSize, add, () => b.fromForms++);
   return b;
 }
 
-function run(pdf: Pdf, content: string, start: M, footerSize: number, add: (p: number[]) => void) {
+function run(pdf: Pdf, content: string, start: M, footerSize: number, add: (p: number[]) => void, onForm: () => void) {
   const tokens = content.match(/\((?:\\.|[^\\)])*\)|\[|\]|\/[^\s/[\]()<>]+|<[0-9a-fA-F\s]*>|[^\s/[\]()<>]+/g) ?? [];
   let ctm: M = start;
   let name = '';
@@ -65,7 +69,7 @@ function run(pdf: Pdf, content: string, start: M, footerSize: number, add: (p: n
       // A form XObject (svg2pdf draws each music glyph as one): its own stream, through its matrix.
       case 'Do': {
         const form = pdf.forms.get(name);
-        if (form) run(pdf, form.content, mul(form.matrix, ctm), footerSize, add);
+        if (form) run(pdf, form.content, mul(form.matrix, ctm), footerSize, (p) => (add(p), onForm()), onForm);
         break;
       }
     }
@@ -140,6 +144,7 @@ test('the PDF has A4 and Letter pages, 15 mm margins, the title and page numbers
       expect(Math.abs(Number(num![1]) - w / 2)).toBeLessThan(10);
       expect(Number(num![2])).toBeCloseTo((8 * 72) / 25.4, 0);
       const ink = inkBounds(pdf, content, 10);
+      expect(ink.fromForms).toBeGreaterThan(100);
       expect(ink.minX).toBeGreaterThanOrEqual(margin - 1);
       expect(ink.minY).toBeGreaterThanOrEqual(margin - 1);
       expect(ink.maxX).toBeLessThanOrEqual(w - margin + 1);
