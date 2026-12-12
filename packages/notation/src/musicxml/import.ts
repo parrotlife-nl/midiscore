@@ -52,6 +52,8 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
   const left = new Map<string, number>();
   const kept = new Map<string, number>();
   const leave = (name: string) => left.set(name, (left.get(name) ?? 0) + 1);
+  // Problems in the file itself, by bar: Score reads such bars as written, so the user should look at them.
+  const problems: string[] = [];
   const keep = (name: string) => kept.set(name, (kept.get(name) ?? 0) + 1);
   const extra = (el: Element) => {
     keep(el.localName);
@@ -99,9 +101,13 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
       if (pi === 0) measures[mi] = { meter };
       smAt(0, mi);
       let pos = 0;
+      let end = 0;
+      let mismatches = 0;
       let last: Event | null = null;
+      const bar = `Bar ${xm.getAttribute('number') ?? mi + 1} of ${info.name}`;
       for (const el of Array.from(xm.children)) {
         if (!MEASURE_READ.has(el.localName)) leave(el.localName);
+        end = Math.max(end, pos);
         switch (el.localName) {
           case 'barline': {
             // The final light-heavy bar is the score's own end barline; any other barline is kept as written.
@@ -189,6 +195,13 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
             if (notations) for (const c of Array.from(notations.children)) if (!NOTATIONS_READ.has(c.localName)) leave(c.localName);
             const isChord = !!kid(el, 'chord');
             const dur = Number(txt(el, 'duration') ?? 0) * (480 / divisions);
+            const typeName = txt(el, 'type');
+            if (!isChord && !kid(el, 'grace') && typeName && BASE[typeName]) {
+              const tmod = kid(el, 'time-modification');
+              const dots = kids(el, 'dot').length;
+              const written = (1920 / BASE[typeName]) * (2 - 1 / 2 ** dots) * (tmod ? Number(txt(tmod, 'normal-notes')) / Number(txt(tmod, 'actual-notes')) : 1);
+              if (Math.abs(written - dur) > 1) mismatches++;
+            }
             if (isChord && last && last.kind === 'note') {
               last.notes.push(readNote(el, info.unpitched, drum));
               break;
@@ -235,6 +248,12 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
           }
         }
       }
+      end = Math.max(end, pos);
+      const length = (meter.count * 1920) / meter.unit;
+      const beats = (t: number) => `${+(t / (1920 / meter.unit)).toFixed(2)}`;
+      if (end > length + 1) problems.push(`${bar} is overfull: ${beats(end)} beats in a ${meter.count}/${meter.unit} bar.`);
+      else if (end < length - 1 && xm.getAttribute('implicit') !== 'yes') problems.push(`${bar} is underfull: ${beats(end)} beats in a ${meter.count}/${meter.unit} bar.`);
+      if (mismatches) problems.push(`${bar}: ${mismatches === 1 ? 'a note\'s <duration> does not match its <type>' : `${mismatches} notes' <duration> do not match their <type>`}.`);
     });
     // A staff without a note in some bar gets a bar rest there.
     const nBars = Math.max(...sms.map((l) => l.length));
@@ -296,6 +315,9 @@ export function importMusicXmlReport(xml: string): MusicXmlImport {
   const report: string[] = [];
   if (kept.size) report.push(`Kept as written: ${count(kept)}.`);
   if (left.size) report.push(`Not imported: ${count(left)}.`);
+  const MAX = 10;
+  report.push(...problems.slice(0, MAX));
+  if (problems.length > MAX) report.push(`And ${problems.length - MAX} more bars like these.`);
   return {
     score: {
       schemaVersion: SCHEMA_VERSION,
