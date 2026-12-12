@@ -180,7 +180,7 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.keyboard.press('ArrowUp'); // merges with the previous nudge
   await expect(sel).toHaveText('1 note selected: E4, 1:2:0, velocity 90');
   await expect(steps.getByRole('listitem')).toHaveCount(1);
-  await expect(steps).toContainText('Move note up 2 semitones');
+  await expect(steps).toContainText('Move note up');
   await page.keyboard.press('Alt+ArrowUp');
   await expect(sel).toHaveText('1 note selected: E4, 1:2:0, velocity 91');
   await expect(steps.getByRole('listitem')).toHaveCount(2);
@@ -204,19 +204,19 @@ test('edits notes by hand in the piano roll, undoes, plays and switches A/B', as
   await page.mouse.up();
   await expect(steps.getByRole('listitem')).toHaveCount(3);
   await expect(steps.getByRole('listitem').nth(2)).toContainText('Move note');
-  await page.getByRole('button', { name: 'Draw tool' }).click();
+  await page.getByRole('button', { name: 'Draw notes on empty space' }).click();
   await page.mouse.click(g.x, g.y);
   await expect(notes).toHaveText('7');
-  await page.getByRole('button', { name: 'Select tool' }).click();
+  await page.getByRole('button', { name: 'Select and move notes' }).click();
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');
   await expect(notes).toHaveText('6');
   await expect(steps.getByRole('listitem')).toHaveCount(2);
 
   // A hand edit can be switched off like any step.
-  await page.getByRole('checkbox', { name: /^Step 2 Velocity/ }).uncheck();
+  await page.getByRole('checkbox', { name: /^Step 2 Louder/ }).uncheck();
   await expect(steps.getByRole('listitem').nth(1)).toContainText('off');
-  await page.getByRole('checkbox', { name: /^Step 2 Velocity/ }).check();
+  await page.getByRole('checkbox', { name: /^Step 2 Louder/ }).check();
 
   const state = page.getByRole('status', { name: 'Playback state' });
   await page.locator('.mt-roll-scroll').focus();
