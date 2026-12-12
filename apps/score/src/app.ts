@@ -639,8 +639,9 @@ export class App {
     this.renderAll();
     this.queueSave();
     const opened = `Opened ${fileName}: ${score.parts.length} part${score.parts.length === 1 ? '' : 's'}, ${score.measures.length} bars.`;
-    // Like a MIDI file's skipped parts: what the score cannot show or edit is said, not dropped silently.
-    this.flash(report.length ? `${opened} ${report.join(' ')}` : opened, report.length > 0);
+    // Like a MIDI file's skipped parts: what the score cannot show or edit is said, not dropped silently; it is a
+    // warning only when something was left out, since what is kept as written goes back out on export.
+    this.flash(report.length ? `${opened} ${report.join(' ')}` : opened, report.some((l) => l.startsWith('Not imported')));
   }
 
   async downloadProject() {

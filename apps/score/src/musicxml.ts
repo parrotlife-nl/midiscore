@@ -1,6 +1,7 @@
 /**
  * Opening MusicXML (proposal §5.8): `.musicxml` text or compressed `.mxl`. Goes straight into the score model, with
- * no raw recording, through notation's reader, which reports what it kept as written or left out. JSZip is imported on demand so the page loads without it.
+ * no raw recording, through notation's reader, which reports what it kept as written or left out. JSZip is imported
+ * on demand so the page loads without it.
  */
 import { importMusicXmlReport, type MusicXmlImport } from '@miditools/notation';
 
