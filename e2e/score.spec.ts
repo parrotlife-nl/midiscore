@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { bassline, drumLoop } from '../tests/fixtures/build';
+import { bassline, drumLoop, smf } from '../tests/fixtures/build';
 
 // Verovio draws each page as an <svg class="definition-scale"> inside an outer <svg>; a note head proves real engraving.
 async function expectNotation(page: Page) {
@@ -27,6 +27,26 @@ test('opens a MIDI file and engraves it', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
   await expect(page.locator('#status')).toContainText('Opened bassline.mid');
+  await expectNotation(page);
+});
+
+test('a detected key change is proposed and applied with one click', async ({ page }) => {
+  await page.goto('/score/');
+  // 20 bars walking G major's scale, then 12 walking E♭ major's.
+  const major = [0, 2, 4, 5, 7, 9, 11];
+  const walk = [0, 2, 4, 0, 1, 3, 5, 4, 6, 4, 2, 0, 3, 1, 6, 0];
+  const notes = Array.from({ length: 32 * 4 }, (_, i) => {
+    const tonic = i < 20 * 4 ? 7 : 3;
+    return { ch: 0, p: 60 + ((tonic + major[walk[i % walk.length]]) % 12), on: i * 480, len: 470 };
+  });
+  await page.locator('input[type=file]').setInputFiles({ name: 'modulates.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await expectNotation(page);
+  const inspector = page.locator('#inspector');
+  await expect(inspector).toContainText('Key change at bar 21: E♭ major?');
+  await inspector.getByRole('button', { name: 'Change to E♭ major' }).click();
+  await expect(inspector).not.toContainText('Key change at bar 21');
+  await page.keyboard.press('Control+z');
+  await expect(inspector).toContainText('Key change at bar 21: E♭ major?');
   await expectNotation(page);
 });
 

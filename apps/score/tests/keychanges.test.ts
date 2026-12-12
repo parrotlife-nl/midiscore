@@ -1,0 +1,51 @@
+import { describe, expect, test } from 'vitest';
+import * as F from '../../../tests/fixtures/build';
+import { file, run } from '../../../tests/helpers';
+import { detectKeyChanges } from '../src/keychanges';
+
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+/** Bars of quarter notes walking up and down a key's major scale from its tonic (MIDI pitch class), tonic stressed. */
+function bars(tonicPc: number, count: number, startBar: number) {
+  const out: { ch: number; p: number; on: number; len: number }[] = [];
+  const walk = [0, 2, 4, 0, 1, 3, 5, 4, 6, 4, 2, 0, 3, 1, 6, 0];
+  for (let b = 0; b < count; b++)
+    for (let q = 0; q < 4; q++) {
+      const deg = walk[(b * 4 + q) % walk.length];
+      out.push({ ch: 0, p: 60 + ((tonicPc + MAJOR[deg]) % 12), on: (startBar + b) * 1920 + q * 480, len: 470 });
+    }
+  return out;
+}
+const score = (notes: ReturnType<typeof bars>) => run(file(F.smf(notes)), { key: { fifths: 1, mode: 'major' } }).score;
+const G = 7;
+const Eb = 3;
+const A = 9;
+
+describe('key changes (§6.8, phase 3)', () => {
+  test('16 bars of G major then 16 of E♭ major: one change, at bar 17', () => {
+    const s = score([...bars(G, 16, 0), ...bars(Eb, 16, 16)]);
+    const ch = detectKeyChanges(s, { fifths: 1, mode: 'major' });
+    expect(ch.map((c) => [c.measure, c.key.fifths])).toEqual([[16, -3]]);
+    expect(ch[0].candidates[0]).toMatchObject({ fifths: -3 });
+  });
+
+  test('a 4-bar excursion is not a key change', () => {
+    const s = score([...bars(G, 12, 0), ...bars(Eb, 4, 12), ...bars(G, 16, 16)]);
+    expect(detectKeyChanges(s, { fifths: 1, mode: 'major' })).toEqual([]);
+  });
+
+  test('there and back: G, then A major for 12 bars, then G again', () => {
+    const s = score([...bars(G, 12, 0), ...bars(A, 12, 12), ...bars(G, 12, 24)]);
+    expect(detectKeyChanges(s, { fifths: 1, mode: 'major' }).map((c) => [c.measure, c.key.fifths])).toEqual([[12, 3], [24, 1]]);
+  });
+
+  test('the same signature throughout, or a piece too short for two windows: nothing proposed', () => {
+    expect(detectKeyChanges(score(bars(G, 32, 0)), { fifths: 1, mode: 'major' })).toEqual([]);
+    expect(detectKeyChanges(score([...bars(G, 8, 0), ...bars(Eb, 7, 8)]), { fifths: 1, mode: 'major' })).toEqual([]);
+  });
+
+  test('drum parts are left out', () => {
+    const drums = Array.from({ length: 32 * 4 }, (_, i) => ({ ch: 9, p: 36 + (i % 5), on: i * 480, len: 100 }));
+    const s = run(file(F.smf([...bars(G, 32, 0), ...drums])), { key: { fifths: 1, mode: 'major' } }).score;
+    expect(detectKeyChanges(s, { fifths: 1, mode: 'major' })).toEqual([]);
+  });
+});
