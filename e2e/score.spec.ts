@@ -144,6 +144,27 @@ test('a key change is set from the selected bar and removed again', async ({ pag
   await expectNotation(page);
 });
 
+test('a tempo change is set from the selected bar and removed again', async ({ page }) => {
+  await page.goto('/score/');
+  const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml');
+  await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: xml });
+  await expectNotation(page);
+  const inspector = page.locator('#inspector');
+  const bar2 = page.locator('#score g.measure').nth(1);
+  await bar2.locator(':scope > g.staff').nth(1).locator('g.note').first().dispatchEvent('click');
+  await expect(inspector).toContainText('B♭2, quarter');
+  const tempo = inspector.getByLabel('Tempo from bar 2');
+  await tempo.fill('90');
+  await tempo.dispatchEvent('change');
+  await expect(inspector).toContainText('Tempo changes here.');
+  // The marking is drawn above bar 2.
+  await expect(page.locator('#score g.tempo', { hasText: '= 90' })).toHaveCount(1);
+  await inspector.getByRole('button', { name: 'Back to 120' }).click();
+  await expect(inspector).not.toContainText('Tempo changes here.');
+  await expect(page.locator('#score g.tempo', { hasText: '= 90' })).toHaveCount(0);
+  await expectNotation(page);
+});
+
 test('opening MusicXML says what the score keeps as written or leaves out', async ({ page }) => {
   await page.goto('/score/');
   const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8')

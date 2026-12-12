@@ -61,8 +61,9 @@ putOnShelfButton(headerEl, make, { label: 'Put on shelf', say: (text, error) => 
 
 ## Editable piano roll (`src/roll/`)
 
-One lane per track and channel, drum lanes (channel 10) with voice names, a bar ruler, a velocity lane (read-only
-for now) and a playhead. The roll draws what it is given and reports the selection; it never changes the data.
+One lane per track and channel, drum lanes (channel 10) with voice names, a bar ruler, a velocity lane and a
+playhead. The roll draws what it is given, reports the selection, and sends the user's edits to the host; it never
+changes the data itself.
 
 ```ts
 import { EditableRoll } from '@miditools/ui';
@@ -70,12 +71,22 @@ import { EditableRoll } from '@miditools/ui';
 const roll = new EditableRoll({
   drumName: (pitch, ch) => profile.voices?.[pitch],      // optional; unnamed rows show the note name
   selectionChanged: (ids) => updateScope(ids),           // once per change
+  edit: (edits, label, merge) => {                       // once per gesture, on release
+    if (merge?.replaces) history.undoLast();             // a nudge run restated: replace its step
+    const added = history.apply(edits, label, merge?.key); // your undo step; keep ids of changed notes
+    roll.setData(currentData());
+    return added;                                        // ids of notes `add` created, to select them
+  },
+  seek: (tick) => transport.seek(tick),                  // ruler click
+  setLoop: (range) => transport.loop(range),             // ruler drag: whole bars
+  drawVelocity: 100,                                     // drawn notes with nothing selected
 });
 host.append(roll.el);
 roll.setData({ notes, ppq, meters: [{ tick: 0, count: 4, unit: 4 }], length, trackNames, ghost: original });
 roll.playhead = tick; roll.playing = true; roll.follow(); roll.draw();
 roll.selectedNotes(); roll.selectionRange();             // [startTick, endTick] or null
 roll.select(ids); roll.selectAll(); roll.selectNone();
+roll.setTool('draw'); roll.deleteSelected();
 roll.refreshColors();                                    // after the host switches its theme class
 roll.destroy();                                          // when the roll leaves the page
 ```
@@ -83,14 +94,50 @@ roll.destroy();                                          // when the roll leaves
 - Notes are `RollNote { id, track, ch, pitch, vel, start, end }` in ticks. Selection follows `id`, so the host
   decides identity: give an edited note the same id and it stays selected across `setData`; ids that vanish drop out.
 - Click selects a note, Shift or Ctrl+click toggles one, dragging on empty space draws a box (Shift adds), and a
-  click in the name column picks a lane or a row. With the roll focused, Ctrl+A (Cmd+A) selects all notes and Escape
-  selects none. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
+  click in the name column picks a lane or a row. Escape during a drag cancels it: nothing is sent, and the loop and the selection stay as they were before the
+  press. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
 - Colours are read from the CSS tokens once and again when `prefers-color-scheme` changes; a host that switches
   its theme another way calls `refreshColors()`.
-- `destroy()` disconnects the resize observer, cancels the pending first fit and removes the colour-scheme
-  listener; later `setData` and `draw` calls do nothing.
+- `destroy()` disconnects the resize observer, cancels the pending first fit, cancels a drag under way like Escape
+  and removes the colour-scheme listener; later `setData` and `draw` calls do nothing.
 - Only lanes and notes inside the view are drawn; `lastDrawStats` (`{ lanes, notes }`) and `lastDrawMs` report the
   last frame, for tests and the large-file check.
+- Edits are `RollEdit`s: `{ kind: 'move', id, dt, dp }`, `{ kind: 'resize', id, end }`, `{ kind: 'velocity', id,
+  vel }`, `{ kind: 'delete', id }` and `{ kind: 'add', track, ch, pitch, vel, start, end }`, with a short label
+  ("Move 3 notes", "Draw note"). During a drag the roll shows a preview; the list arrives once, on release. Return
+  the ids of added notes from `edit` to select them (right away if `setData` already ran, else at the next one).
+- Drag a note to move the selection (time on the grid, pitch by rows; drum hits only onto the lane's drum rows),
+  drag its right edge to resize the selection (never shorter than a grid step, or a tick with snapping off); Alt
+  drags off the grid. The draw tool adds a note where you drag on empty space (at least a grid step, the last
+  selected note's velocity, else `drawVelocity`), and removes a drum hit you draw on. In the velocity lane, drag a
+  bar to set that note's velocity (a selected note's bar sets the whole selection to it, in one edit), or drag a line to set the velocities of the notes it crosses (the selected ones,
+  or all when none is selected), clamped 1–127. On the ruler a click seeks (snapped), a drag sets a loop of whole
+  bars and dragging a loop edge moves it to another bar line; `roll.loop` shows it until the host sets it.
+- Keys act only while the roll's scroll area has focus (never while typing in its toolbar), and are prevented only
+  when they did something. Ctrl stands for Cmd too:
+
+  | Key | With a selection |
+  | --- | --- |
+  | Left / Right | move a grid step (a sixteenth with the grid off); Alt: one tick |
+  | Up / Down | a semitone; Shift: an octave; drum notes move to the lane's next drum row |
+  | Ctrl+Left / Right | resize the end by a grid step, never shorter than a step (a tick with the grid off) |
+  | Delete, Backspace | delete (`deleteSelected()`) |
+  | Ctrl+C / X | copy / cut ("Cut 3 notes", one edit) to the roll's own clipboard, not the system's |
+  | Ctrl+D | duplicate right after the selection's end, on the grid ("Duplicate 3 notes") |
+  | Ctrl+V | paste at the playhead, snapped, into the copied tracks and channels ("Paste 3 notes"); needs no selection |
+  | Ctrl+A, Escape | select all; select none |
+
+  Pasted and duplicated notes arrive as `add` edits, so the ids `edit` returns get selected. Nudges clamp like the
+  mouse does.
+- Nudges of one kind in a row (less than a second apart, same selection, no other change to the notes in between)
+  form one undo step: each one calls `edit` with `merge: RollMerge { key, replaces }`. The first has
+  `replaces: false`; the next ones restate the whole run from the notes before it (`move` by the total so far), with
+  `replaces: true`, so the host undoes its previous step (sent with that `key`) and applies these instead. A run
+  pressed back to where it started sends an empty edit list. Other edits come without `merge`.
+- The key map and the nudge maths are pure functions in `roll/keys.ts` (`rollKeyAction`, `nudgeEdits`,
+  `applyEdits`).
+- The drag maths are pure functions in `roll/edit.ts` (`moveDelta`, `resizeEnds`, `drawSpan`, `velFromY`,
+  `velBarAt`, `velocityLine`, `loopFromDrag`, `moveLoopEdge`, `barEdgeNear`).
 - The layout and hit-testing are pure functions in `roll/model.ts` (`rollLanes`, `rollBars`, `noteAt`,
   `notesInBox`, `gridTicks`, `snapTo`, `bbt`, `barRange`); `roll.geometry()` gives the current `RollLayout` to feed
   them.
