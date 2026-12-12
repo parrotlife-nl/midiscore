@@ -26,6 +26,8 @@ export interface ExportSource {
   /** The dashboard grid the PNG is drawn from. */
   dashboard(): HTMLElement;
   say(text: string, err?: boolean): void;
+  /** The session as a project file's text (.mtproj). */
+  project(): string;
 }
 
 /**
@@ -43,7 +45,7 @@ interface Item {
   reason: HTMLElement;
 }
 
-type ItemId = 'midi' | 'csv' | 'barsCsv' | 'barsJson' | 'markers' | 'png' | 'shelf' | 'range';
+type ItemId = 'project' | 'midi' | 'csv' | 'barsCsv' | 'barsJson' | 'markers' | 'png' | 'shelf' | 'range';
 
 export class ExportMenu {
   pop = new Popover('export-panel', 'Export', 'Save the session, its event log, the analysis bar by bar, the markers or a picture of the dashboard; or put the session on the shelf', () => this.refresh());
@@ -81,6 +83,7 @@ export class ExportMenu {
       button.className = 'btn small';
       return button;
     };
+    item('project', 'Session as project (.mtproj)', () => this.save(this.src.project(), 'mtproj', 'application/json'));
     item('midi', 'Session as MIDI file', () => this.save(writeMidiFile(this.model()), 'mid', 'audio/midi'));
     item('csv', 'Event log as CSV (midicsv)', () => this.save(writeMidiCsv(this.model()), 'csv', 'text/csv'));
     item('barsCsv', 'Bar by bar as CSV', () => this.bars('csv'));
@@ -112,7 +115,7 @@ export class ExportMenu {
     this.sig = sig;
     const nothing = events.some((e) => fileEvent(e.bytes)) ? '' : 'Nothing recorded yet: record, or open a file.';
     const bars = nothing || (grid ? '' : 'No bars yet: the analysis has not found the beat.');
-    const why: Record<ItemId, string> = { midi: nothing, csv: nothing, barsCsv: bars, barsJson: bars, markers: markers ? '' : 'No markers yet: press M while it plays.', png: '', shelf: nothing, range: nothing };
+    const why: Record<ItemId, string> = { project: nothing, midi: nothing, csv: nothing, barsCsv: bars, barsJson: bars, markers: markers ? '' : 'No markers yet: press M while it plays.', png: '', shelf: nothing, range: nothing };
     this.rangeRow.hidden = markers < 2;
     this.fillRange(list);
     for (const [id, it] of Object.entries(this.items) as [ItemId, Item][]) {
