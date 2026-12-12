@@ -155,7 +155,10 @@ Every tool reads device data only through these functions (Core spec §3, §5.3)
 
 ```ts
 const profiles = profileLoader();                 // fetches /data/profiles/<PROFILES_VERSION>/, validates, caches
-const index = await profiles.index();             // id, maker, model, device_type, what is known, TODO count
+const index = await profiles.index();             // id, maker, model, device_type, what is known, TODO count, verification
+searchProfiles(index, 'roland tr8', { device_type: 'drum_machine', verification: 'hardware', known: ['notes'] });
+findByIdentity(loadedProfiles, reply);            // first profile whose identity_reply matches, or null
+matchIdentity(reply, 'F0 7E xx 06 02 41 .. F7');  // xx: any byte, ..: any run of bytes (none included)
 const tr8s = await profiles.profile('tr8s');      // 'gm' needs no fetch
 const p = profileOrDefault(assignment?.profile);  // General MIDI when a device has none
 
@@ -174,9 +177,18 @@ p.voices; p.engine; p.sequencer; p.storage; p.timing; p.controls; p.triggers; p.
 Voices are keyed by vocabulary ids (`kick`, `hihat_closed`, `bass`, `synth`; `kick_alt` for an alternate sound),
 each with `name`, `note` (null when melodic), MIDI Guide `channel` where given, and its `controls` (name, `cc` or `nrpn`).
 
+**Browse** (`searchProfiles(index or entries, query, filters)`): every word of the query must appear in maker plus
+model, case and punctuation ignored (`tr8s` finds TR-8S); filters `manufacturer` (exact), `device_type` (one or a
+list), `verification` (at least one fact at that status) and `known` (all listed). Index order is kept. An index
+entry's `verification` lists the statuses its facts carry, strongest first: those of its `sources`, plus `community`
+for MIDI Guide rows; absent when no fact states one.
+
+**Identity** (`matchIdentity`, `findByIdentity`): matches an Identity Reply against `identity.identity_reply`. The
+index carries no patterns, so `findByIdentity` takes loaded profiles.
+
 **Resolving** (`resolveProfile({ controlsCsv, triggersCsv, pin, extension, overrides })`) merges MIDI Guide rows, an
 extension and overrides into one profile and throws `ProfileError` with every broken reference listed. It runs at
-build time for `profiles/` (`scripts/profiles.ts`) and in the browser for user-made profiles. `validateExtension`,
+build time for `profiles/` (`scripts/profiles.ts`; an override in `profiles/overrides/` whose device has no MIDI Guide file or extension fails the build) and in the browser for user-made profiles. `validateExtension`,
 `validateProfile`, `validateProfileIndex` and `validateVocabulary` check the envelope first and refuse another `schemaVersion` with a clear
 message, then the JSON Schema in `profiles/schemas/`. `parseMidiGuideControls` / `writeMidiGuideControls` (and the
 `Triggers` pair) read and write MIDI Guide CSV unchanged, for imports and upstream contributions.

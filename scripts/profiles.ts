@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generalMidi, MIDI_GUIDE_NOTICE, PROFILES_VERSION, resolveProfile } from '../packages/core/src/profiles/index';
 export { PROFILES_PATH } from '../packages/core/src/profiles/index';
-import type { DeviceProfile, MidiGuidePin, ProfileIndex } from '../packages/core/src/profiles/index';
+import type { DeviceProfile, MidiGuidePin, ProfileIndex, VerificationStatus } from '../packages/core/src/profiles/index';
 
 const read = (p: string) => readFileSync(p, 'utf8');
 const json = (p: string): unknown => JSON.parse(read(p));
@@ -26,8 +26,12 @@ export function resolveAll(root: string): DeviceProfile[] {
   const guide = devices(join(root, 'midi-guide'), '.csv');
   const exts = devices(join(root, 'extensions'), '.mtdevice');
   const overrides = devices(join(root, 'overrides'), '.mtdevice');
+  const paths = [...new Set([...guide, ...exts])].sort();
+  // An override corrects a base; one for a device that has none would be dropped without a word.
+  const orphans = overrides.filter((o) => !paths.includes(o));
+  if (orphans.length) throw new Error(`Overrides without a MIDI Guide file or extension: ${orphans.join(', ')}`);
   const out = [generalMidi()];
-  for (const path of [...new Set([...guide, ...exts])].sort()) {
+  for (const path of paths) {
     const csv = join(root, 'midi-guide', `${path}.csv`);
     const triggers = join(root, 'midi-guide', `${path}.triggers.csv`);
     const pin: MidiGuidePin = { repository: source.repository, commit: source.commit, path };
@@ -45,6 +49,15 @@ export function resolveAll(root: string): DeviceProfile[] {
   const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
   if (dup.length) throw new Error(`Duplicate profile ids: ${dup.join(', ')}`);
   return out;
+}
+
+const STATUSES: VerificationStatus[] = ['hardware', 'documentation', 'community', 'untested'];
+
+/** Statuses a profile's facts carry, strongest first. MIDI Guide rows count as community data even without a source line. */
+function verification(p: DeviceProfile): VerificationStatus[] {
+  const has = new Set(p.sources.map((s) => s.status));
+  if (p.base.midi_guide) has.add('community');
+  return STATUSES.filter((s) => has.has(s));
 }
 
 export function profileIndex(profiles: DeviceProfile[]): ProfileIndex {
@@ -69,6 +82,7 @@ export function profileIndex(profiles: DeviceProfile[]): ProfileIndex {
         timing: !!p.timing,
       },
       todo: p.notes.filter((n) => n.startsWith('TODO')).length,
+      ...(verification(p).length ? { verification: verification(p) } : {}),
     })),
     // Each work once, however many profiles draw on it.
     attribution: [...new Map(profiles.flatMap((p) => p.attribution).map((a) => [`${a.work} ${a.source}`, a])).values()],

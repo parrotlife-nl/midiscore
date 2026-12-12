@@ -196,6 +196,8 @@ export interface ProfileIndexEntry {
   file: string;
   known: { notes: boolean; controls: boolean; voices: boolean; engine: boolean; sequencer: boolean; storage: boolean; timing: boolean };
   todo: number;
+  /** Statuses its facts carry, strongest first; absent when no fact states one. */
+  verification?: VerificationStatus[];
 }
 
 export interface ProfileIndex {
