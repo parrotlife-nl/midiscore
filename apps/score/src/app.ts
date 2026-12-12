@@ -1504,6 +1504,26 @@ export class App {
         root.append(h('p', { class: 'lbl' }, `Key changes here. `, h('button', { class: 'linkbtn', onclick: () => this.edit(C.setKey(this.score!, before, loc.mi)) }, `Back to ${keyName(before)}`)));
       }
     }
+    // A tempo change at the selected bar, shown as the marking shows it: a dotted quarter in compound meters.
+    if (loc && loc.mi > 0) {
+      const meter = s.measures[loc.mi].meter;
+      const compound = meter.unit >= 8 && meter.count % 3 === 0;
+      const toShown = (bpm: number) => Math.round((compound ? (bpm * 2) / 3 : bpm) * 10) / 10;
+      const label = `Tempo from bar ${loc.mi + 1}`;
+      const [lo, hi] = [toShown(20), toShown(400)];
+      const input = h('input', { type: 'number', min: String(lo), max: String(hi), step: 'any', value: String(toShown(C.tempoAt(s, loc.mi))), 'aria-label': label, title: compound ? 'Dotted quarter notes per minute' : 'Quarter notes per minute' });
+      input.addEventListener('change', () => {
+        const v = Number(input.value);
+        // Checked in the unit the field shows; setTempo checks again in quarter notes.
+        if (!input.value || !(v >= lo && v <= hi)) return this.flash(`Tempo must be between ${lo} and ${hi}.`, true);
+        this.edit(C.setTempo(this.score!, Math.round((compound ? (v * 3) / 2 : v) * 10) / 10, loc.mi));
+      });
+      root.append(h('div', { class: 'kv' }, h('span', {}, `${label} (${compound ? '♩.' : '♩'})`), input));
+      if (s.measures[loc.mi].tempo !== undefined) {
+        const before = C.tempoAt(s, loc.mi - 1);
+        root.append(h('p', { class: 'lbl' }, 'Tempo changes here. ', h('button', { class: 'linkbtn', onclick: () => this.edit(C.setTempo(this.score!, before, loc.mi)) }, `Back to ${toShown(before)}`)));
+      }
+    }
     const cands = this.info?.keyCandidates;
     if (cands && cands.length === 2 && cands[0].score > 0) {
       const alt = cands.find((c) => c.fifths !== key.fifths || c.mode !== key.mode);
