@@ -28,9 +28,11 @@ describe('key changes (§6.8, phase 3)', () => {
     expect(ch[0].candidates[0]).toMatchObject({ fifths: -3 });
   });
 
-  test('a 4-bar excursion is not a key change', () => {
+  test('a 4- or 7-bar excursion is not a key change', () => {
     const s = score([...bars(G, 12, 0), ...bars(Eb, 4, 12), ...bars(G, 16, 16)]);
     expect(detectKeyChanges(s, { fifths: 1, mode: 'major' })).toEqual([]);
+    const seven = score([...bars(G, 12, 0), ...bars(Eb, 7, 12), ...bars(G, 13, 19)]);
+    expect(detectKeyChanges(seven, { fifths: 1, mode: 'major' })).toEqual([]);
   });
 
   test('there and back: G, then A major for 12 bars, then G again', () => {
@@ -41,6 +43,24 @@ describe('key changes (§6.8, phase 3)', () => {
   test('the same signature throughout, or a piece too short for two windows: nothing proposed', () => {
     expect(detectKeyChanges(score(bars(G, 32, 0)), { fifths: 1, mode: 'major' })).toEqual([]);
     expect(detectKeyChanges(score([...bars(G, 8, 0), ...bars(Eb, 7, 8)]), { fifths: 1, mode: 'major' })).toEqual([]);
+  });
+
+  test('an excursion then a drum-only ending: bars without notes have no key and lend none', () => {
+    const drums = Array.from({ length: 12 * 4 }, (_, i) => ({ ch: 9, p: 36, on: (20 * 4 + i) * 480, len: 100 }));
+    const s = run(file(F.smf([...bars(G, 16, 0), ...bars(Eb, 4, 16), ...drums])), { key: { fifths: 1, mode: 'major' } }).score;
+    expect(detectKeyChanges(s, { fifths: 1, mode: 'major' })).toEqual([]);
+  });
+
+  test('two changes exactly 8 bars apart, and a last section too short to count', () => {
+    const s = score([...bars(G, 12, 0), ...bars(A, 8, 12), ...bars(Eb, 12, 20), ...bars(G, 5, 32)]);
+    const ch = detectKeyChanges(s, { fifths: 1, mode: 'major' });
+    expect(ch.map((c) => [c.measure, c.key.fifths])).toEqual([[12, 3], [20, -3]]);
+    expect(ch[1].measure - ch[0].measure).toBeGreaterThanOrEqual(8);
+  });
+
+  test('the proposed key carries its mode: E♭ major, not C minor', () => {
+    const s = score([...bars(G, 16, 0), ...bars(Eb, 16, 16)]);
+    expect(detectKeyChanges(s, { fifths: 1, mode: 'major' })[0].key).toEqual({ fifths: -3, mode: 'major' });
   });
 
   test('drum parts are left out', () => {

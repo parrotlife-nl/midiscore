@@ -51,7 +51,7 @@ import {
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
-import { detectKeyChanges } from './keychanges';
+import { detectKeyChanges, type KeyChange } from './keychanges';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -460,6 +460,16 @@ export class App {
     }
     this.retranscribe(true);
     this.flash(`Recorded ${Math.round((stop - rec.startT) / 1000)} s. Transcribed ${this.score?.measures.length ?? 0} bars.`);
+  }
+
+  private keyChangeCache: { score: ScoreModel; opening: KeySig; changes: KeyChange[] } | null = null;
+  /** Detection on the score as it stands, once per version of it: the inspector redraws on every click. */
+  private keyChangesOf(score: ScoreModel, opening: KeySig): KeyChange[] {
+    const c = this.keyChangeCache;
+    if (c && c.score === score && c.opening.fifths === opening.fifths && c.opening.mode === opening.mode) return c.changes;
+    const changes = detectKeyChanges(score, opening);
+    this.keyChangeCache = { score, opening, changes };
+    return changes;
   }
 
   play() {
@@ -1510,10 +1520,10 @@ export class App {
       const alt = cands.find((c) => c.fifths !== key.fifths || c.mode !== key.mode);
       if (alt) root.append(h('p', { class: 'lbl' }, `Detected: ${keyName(cands[0])} — or `, h('button', { class: 'linkbtn', onclick: () => setKey({ fifths: alt.fifths, mode: alt.mode }) }, `${keyName(alt)}?`)));
     }
-    // Detected key changes (§6.8) are proposals, as the detected key is: one click applies each. Only for a
-    // transcribed recording; a file's key changes are written in it.
+    // Detected key changes (§6.8) are proposals, as the detected key is: one click applies each. For anything
+    // transcribed (a take or a MIDI file); a MusicXML score has its key changes written in it.
     if (this.raw) {
-      for (const c of detectKeyChanges(s, key).filter((c) => C.keyAt(s, c.measure).fifths !== c.key.fifths)) {
+      for (const c of this.keyChangesOf(s, key).filter((c) => C.keyAt(s, c.measure).fifths !== c.key.fifths)) {
         root.append(h('p', { class: 'suggest' }, `Key change at bar ${c.measure + 1}: ${keyName(c.key)}? `,
           h('button', { class: 'btn', onclick: () => this.edit(C.setKey(this.score!, c.key, c.measure)) }, `Change to ${keyName(c.key)}`)));
       }

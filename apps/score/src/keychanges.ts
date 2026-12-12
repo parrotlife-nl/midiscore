@@ -10,7 +10,7 @@ export interface KeyChange {
   /** Bar index (0-based) where the new key starts. */
   measure: number;
   key: KeySig;
-  /** Best and runner-up key of the bars from `measure` on, as detectKey gives them. */
+  /** detectKey's best and runner-up for the window of bars from `measure` on; the proposed key is the best of them with its signature, or the local key that found the change when neither has it. */
   candidates: KeyCandidate[];
 }
 
@@ -59,13 +59,18 @@ export function detectKeyChanges(score: ScoreModel, opening: KeySig, windowBars 
   if (n < 2 * windowBars) return [];
   // The local key of a bar: detection on the window around it, so the local key turns where most of the window has.
   const before = Math.floor((windowBars - 1) / 2);
+  const sounds = hists.map((h) => h.some((x) => x > 0));
+  // A bar with no notes of its own has no key: a window reaching into the bars around it would lend it theirs.
   const local = hists.map((_, b) => {
+    if (!sounds[b]) return null;
     const from = Math.max(0, Math.min(n - windowBars, b - before));
     const best = detectKey(sum(hists.slice(from, from + windowBars)))[0];
     return best.score >= MIN_SCORE ? best : null;
   });
   const changes: KeyChange[] = [];
   let current = opening;
+  // A change lasts at least a window, so the next one can't start sooner.
+  let earliest = 1;
   let b = 1;
   while (b < n) {
     const k = local[b];
@@ -73,26 +78,35 @@ export function detectKeyChanges(score: ScoreModel, opening: KeySig, windowBars 
       b++;
       continue;
     }
-    // A run of bars with this signature (bars without a clear key don't break it).
+    // A run of bars with this signature; bars without a clear key don't break it, but only the bars in the key count.
     let end = b;
-    while (end < n && (!local[end] || local[end]!.fifths === k.fifths)) end++;
-    if (end - b < windowBars) {
+    let inKey = 0;
+    for (; end < n && (!local[end] || local[end]!.fifths === k.fifths); end++) if (local[end]) inKey++;
+    // The window blurs a bar at the edges of a section (they come out as a blend of the keys on both sides), so a
+    // section of 8 bars shows 7 in its key and one of 7 bars at most 6.
+    if (inKey < windowBars - 1) {
       b = end;
       continue;
     }
     // Place the bar line: the split near the run's start that leaves the fewest notes outside each side's scale.
     let at = b;
     let bestCost = Infinity;
-    for (let x = Math.max(1, b - before - 1); x <= Math.min(n - windowBars, b + before + 1); x++) {
+    // On a tie, the split nearest where the run starts.
+    for (let x = Math.max(earliest, b - before - 1); x <= Math.min(n - windowBars, b + before + 1); x++) {
       let cost = 0;
       for (let y = Math.max(0, b - windowBars); y < Math.min(n, b + windowBars); y++) cost += y < x ? outside(hists[y], current.fifths) : outside(hists[y], k.fifths);
-      if (cost < bestCost) [at, bestCost] = [x, cost];
+      if (cost < bestCost || (cost === bestCost && Math.abs(x - b) < Math.abs(at - b))) [at, bestCost] = [x, cost];
+    }
+    if (bestCost === Infinity) {
+      b = end;
+      continue;
     }
     const candidates = detectKey(sum(hists.slice(at, at + windowBars)));
     const key = candidates.find((c) => c.fifths === k.fifths) ?? k;
     changes.push({ measure: at, key: { fifths: key.fifths, mode: key.mode }, candidates });
     current = key;
-    b = Math.max(end, at + windowBars);
+    earliest = at + windowBars;
+    b = Math.max(end, earliest);
   }
   return changes;
 }
