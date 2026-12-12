@@ -14,6 +14,8 @@ import {
   extractNotes,
   fracToTicks,
   noteExport,
+  rawFromMidiFile,
+  readMidiFile,
   keyName,
   safeName,
   spellingText,
@@ -45,7 +47,6 @@ import {
   type TranscriptionSettings,
 } from '@miditools/notation';
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
-import { importMidi } from './midiimport';
 import { isMusicXml, readMusicXml } from './musicxml';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
@@ -581,14 +582,16 @@ export class App {
   // ------------------------------------------------------------------ files
   /** Opens a MIDI file's bytes, from disk or from the shelf alike; a damaged file opens as far as it can be read. */
   openMidi(buf: Uint8Array, fileName: string) {
-    let read: ReturnType<typeof importMidi>;
+    let raw: RawRecording;
+    let skipped: string[];
     try {
-      read = importMidi(buf, fileName);
+      const read = readMidiFile(buf);
+      skipped = read.skipped;
+      raw = rawFromMidiFile(read.file, fileName);
     } catch (err) {
       return this.flash(`Could not open ${fileName}: ${(err as Error).message}`, true);
     }
     if ((this.raw || this.score) && !confirm(`Open ${fileName}? The current recording and score will be replaced.`)) return;
-    const { raw, skipped } = read;
     this.resetForTake();
     this.raw = raw;
     const s = defaultSettings();
