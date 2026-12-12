@@ -97,7 +97,7 @@ export function decimate(points: [number, number][]): [number, number][] {
 
 /** The final statistics of a run's raw data, through the context's analyser (inline without one). */
 export async function analysed(ctx: RunContext, test: TestId, raw: RawData, actx: Omit<AnalyseContext, 'settings' | 'floor'> & Partial<Pick<AnalyseContext, 'floor'>>): Promise<Analysed> {
-  const out = await (ctx.analyser ?? inlineAnalyser)(test, raw, { settings: ctx.settings, floor: actx.floor ?? ctx.floor, stoppedEarly: actx.stoppedEarly, deviceName: actx.deviceName });
+  const out = await (ctx.analyser ?? inlineAnalyser)(test, raw, { settings: ctx.settings, floor: actx.floor ?? ctx.floor, stoppedEarly: actx.stoppedEarly });
   if (!out) throw new Error(`Timing: ${test} cannot be analysed from ${raw.kind} data`);
   return out;
 }

@@ -157,14 +157,14 @@ describe('follow offsets', () => {
       notes: expected.map((t) => t + 3),
       noteEvery: '16th',
     };
-    const a = analyzeFollow(raw, { floorMs: 0.01, stoppedEarly: false, deviceName: 'TB-3' });
+    const a = analyzeFollow(raw, { floorMs: 0.01, stoppedEarly: false });
     expect(a.result.notes).toBe(320);
     expect(a.result.offset).toBeCloseTo(3, 6);
     expect(a.result.spread).toBeCloseTo(0, 6);
     expect(a.result.startResponse).toBeCloseTo(3, 6);
     expect(a.result.tempoChangeBeats).toBe(0);
     expect(a.judgement.verdict).toBe('tight');
-    expect(a.judgement.advice).toBe('TB-3 plays 3 ms late when slaved: delay its track by −3 ms.');
+    expect(a.judgement.advice).toBe('The device plays 3 ms late when slaved: delay its track by −3 ms.');
   });
 
   test('a follower that lags the tempo step settles after a few beats', () => {
