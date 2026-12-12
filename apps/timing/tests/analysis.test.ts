@@ -11,6 +11,7 @@ import {
   musicianLine,
   pairBeats,
 } from '../src/analysis';
+import { inputGridMs, inputPrecision } from '../src/analysis/selftest';
 import type { ClockRaw, FollowRaw, PingRaw } from '../src/types';
 
 const PULSE = 60000 / (120 * 24);
@@ -164,6 +165,31 @@ describe('follow offsets', () => {
     return out;
   }
 
+  test('swing is found, reported and taken out of offset and spread (as the TR-8S played it)', () => {
+    const sent = clockSent(60);
+    const expected = expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' });
+    // Straight 16ths 3 ms late with ±1 ms wobble; every odd 16th another 36 ms later.
+    const notes = expected.map((t, i) => t + 3 + ((i * 7) % 5) * 0.5 - 1 + (i % 2 === 1 ? 36 : 0));
+    const a = analyzeFollow({ kind: 'follow', clockSent: sent, startSent: 1000, notes, noteEvery: '16th' }, { floorMs: 0.1, stoppedEarly: false });
+    expect(a.result.swingMs).toBeCloseTo(36, 0);
+    expect(a.result.offset).toBeCloseTo(3, 0);
+    expect(a.result.spread).toBeLessThan(3);
+    expect(a.judgement.verdict).not.toBe('loose');
+    expect(a.judgement.advice).toMatch(/^Every second 16th comes 36 ms after the straight grid: swing \(shuffle\) is on/);
+    // The per-note offsets stay as measured, for the chart and the CSV.
+    expect(Math.max(...a.result.offsets.map(([, o]) => o))).toBeGreaterThan(38);
+  });
+
+  test('a straight pattern, and notes on every beat, have no swing', () => {
+    const sent = clockSent(60);
+    const expected = expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' });
+    const straight = expected.map((t, i) => t + 3 + ((i * 7) % 5) * 0.5);
+    expect(analyzeFollow({ kind: 'follow', clockSent: sent, startSent: 1000, notes: straight, noteEvery: '16th' }, { floorMs: 0.1, stoppedEarly: false }).result.swingMs).toBeUndefined();
+    const beats = expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: 'beat' });
+    const onBeats = beats.map((t, i) => t + 3 + (i % 2) * 36);
+    expect(analyzeFollow({ kind: 'follow', clockSent: sent, startSent: 1000, notes: onBeats, noteEvery: 'beat' }, { floorMs: 0.1, stoppedEarly: false }).result.swingMs).toBeUndefined();
+  });
+
   test('expected positions are every 6th pulse from Start (or every 24th)', () => {
     const sent = clockSent(4);
     expect(expectedPositions({ clockSent: sent, startSent: 1000, noteEvery: '16th' })).toHaveLength(16);
@@ -209,6 +235,30 @@ describe('follow offsets', () => {
     expect(a.result.offset).toBeGreaterThan(FOLLOW_OFFSET_FLAG_MS);
     expect(a.result.offsetFlagged).toBe(true);
     expect(a.judgement.advice).toMatch(/plays 12 ms late when slaved: delay its track by −12 ms/);
+  });
+});
+
+describe('input grid', () => {
+  const PULSE_120 = 60000 / (120 * 24);
+  test('pulses timestamped in whole ms with a drifting fraction (Windows) show a 1 ms grid', () => {
+    // True times with ±0.4 ms wobble, handed over as whole ms plus a fraction drifting from 0.0 to 0.3 (as in Chrome).
+    const pulses = Array.from({ length: 1440 }, (_, i) => {
+      const t = 1000 + i * PULSE_120 + Math.sin(i * 1.7) * 0.4;
+      return Math.floor(t) + Math.round((i / 1440) * 3) / 10;
+    });
+    expect(inputGridMs(pulses)).toBe(1);
+    const r = inputPrecision([1.03, 2.51, 3.77], pulses);
+    expect(r.floorMs).toBe(1);
+    expect(r.inputQuantumMs).toBe(1);
+  });
+
+  test('free timestamps, too few pulses, and a tempo whose pulse gap is whole ms: no grid', () => {
+    const free = Array.from({ length: 1440 }, (_, i) => 1000 + i * PULSE_120 + Math.sin(i * 1.7) * 0.4);
+    expect(inputGridMs(free)).toBeUndefined();
+    expect(inputGridMs(free.slice(0, 40).map(Math.floor))).toBeUndefined();
+    const at125 = Array.from({ length: 1440 }, (_, i) => Math.floor(1000 + i * 20 + Math.sin(i * 1.7) * 0.4));
+    expect(inputGridMs(at125)).toBeUndefined();
+    expect(inputPrecision([1.03, 2.51, 3.77], free).floorMs).toBeLessThan(1);
   });
 });
 
