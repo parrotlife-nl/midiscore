@@ -23,6 +23,35 @@ test('records the demo sequencer and engraves it', async ({ page }) => {
   await expectNotation(page);
 });
 
+test('a take without clock gets its tempo and bar 1 from the notes, once the user confirms', async ({ page }) => {
+  await page.goto('/score/');
+  await expect(page.locator('#inspector')).toBeVisible();
+  // No simulated input plays without clock, so the take goes in through the app the way stopRecording hands it on:
+  // Record pressed at 9 s with the BPM at 120, the player starting at 10 s at 96 BPM, bass on each downbeat.
+  await page.evaluate(() => {
+    const beat = 60000 / 96;
+    const events: { t: number; bytes: number[] }[] = [];
+    for (let bar = 0; bar < 16; bar++)
+      for (const [b, p, v] of [[0, 40, 110], [0, 64, 80], [1, 67, 80], [1.5, 65, 80], [2, 64, 80], [3, 62, 80], [3.5, 60, 80]]) {
+        const t = 10000 + (bar * 4 + b) * beat + ((bar * 7 + b * 3) % 5) * 2;
+        events.push({ t, bytes: [0x90, p, v] }, { t: t + beat * 0.4, bytes: [0x80, p, 0] });
+      }
+    events.sort((a, b) => a.t - b.t);
+    const raw = { source: 'live' as const, events, timing: { clock: false, bpm: 120, origin: 9000, stop: 10000 + 64 * beat }, label: 'free take' };
+    const app = (window as unknown as { miditools: { raw: unknown; estimateTempo(r: unknown): void; retranscribe(fresh: boolean): void } }).miditools;
+    app.raw = raw;
+    app.estimateTempo(raw);
+    app.retranscribe(true);
+  });
+  await expectNotation(page);
+  const inspector = page.locator('#inspector');
+  await expect(inspector).toContainText(/From the notes: ♩ = 9[56](\.\d)?, bar 1 on the first strong beat\./);
+  await inspector.getByRole('button', { name: 'Use this tempo' }).click();
+  await expect(inspector).not.toContainText('From the notes');
+  await expect(page.locator('#score g.tempo').first()).toContainText(/= 9[56]/);
+  await expectNotation(page);
+});
+
 test('opens a MIDI file and engraves it', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'bassline.mid', mimeType: 'audio/midi', buffer: Buffer.from(bassline()) });
