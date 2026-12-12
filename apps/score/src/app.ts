@@ -34,6 +34,7 @@ import {
   defaultChannel,
   defaultSettings,
   detectKeyChanges,
+  estimateTempo,
   exportMidiNotated,
   exportMidiPlayed,
   exportMusicXml,
@@ -47,13 +48,13 @@ import {
   type Event as ScoreEvent,
   type KeyChange,
   type ScoreModel,
+  type TempoEstimate,
   type TranscriptionInfo,
   type TranscriptionSettings,
 } from '@miditools/notation';
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
-import { estimateTempo, type TempoEstimate } from './tempoestimate';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
