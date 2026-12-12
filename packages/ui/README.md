@@ -120,6 +120,7 @@ roll.destroy();                                          // when the roll leaves
   | --- | --- |
   | Left / Right | move a grid step (a sixteenth with the grid off); Alt: one tick |
   | Up / Down | a semitone; Shift: an octave; drum notes move to the lane's next drum row |
+  | Alt+Up / Down | velocity ±1, differences kept, inside 1–127 |
   | Ctrl+Left / Right | resize the end by a grid step, never shorter than a step (a tick with the grid off) |
   | Delete, Backspace | delete (`deleteSelected()`) |
   | Ctrl+C / X | copy / cut ("Cut 3 notes", one edit) to the roll's own clipboard, not the system's |
