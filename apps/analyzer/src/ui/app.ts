@@ -722,7 +722,13 @@ export class App {
     this.stop();
     let events: EngineInput[];
     try {
-      events = fileToInputs(data, { clock: true, port: 'file', startMs: 0 });
+      events = fileToInputs(data, {
+        clock: true,
+        port: 'file',
+        startMs: 0,
+        // A damaged file is still analysed as far as it reads; core's notes say what was left out or repaired.
+        onSkipped: (skipped) => this.flash(`Opened ${name} with notes: ${skipped.join(' ')}`),
+      });
     } catch (err) {
       this.flash(`Could not read ${name}: ${err instanceof Error ? err.message : String(err)}`, true);
       return;
