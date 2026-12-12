@@ -2,15 +2,14 @@
  * Recipes in the page (proposal §6, §8): the Recipes list (left), the recipe editor and the Batch view (states of
  * the centre area, no modals), and "Save as recipe" under History.
  */
-import { download, noteExport } from '@miditools/core';
+import { canWriteFolders, download, noteExport, writeToFolder, zipFiles } from '@miditools/core';
 import { exportReminderBanner, h, select, type ExportReminderBanner } from '@miditools/ui';
 import { OPERATIONS, getOp } from '../ops';
 import { runBatchInWorker } from '../recipes/client';
-import { ASK, DEFAULT_NAMING, bindVariables, checkRecipe, parseRecipe, recipeFromHistory, serializeRecipe, slug, uniqueName, varKey, variables } from '../recipes/recipe';
+import { ASK, DEFAULT_NAMING, bindVariables, checkRecipe, parseRecipe, recipeFromHistory, serializeRecipe, slug, varKey, variables } from '../recipes/recipe';
 import type { BatchInput, FileReport } from '../recipes/run';
 import { STARTERS } from '../recipes/starters';
 import { loadRecipes, saveRecipes } from '../recipes/store';
-import { zipFiles } from '../recipes/zip';
 import { stepOptions, type Condition, type Options, type Recipe, type Step } from '../types';
 import { stepDevices } from '../devices';
 import { devices } from './device';
@@ -31,13 +30,6 @@ const selOf = (k: string): Sel => {
   const [kind, i] = k.split(':');
   return { kind: kind as Sel['kind'], index: Number(i) };
 };
-
-interface DirHandle {
-  keys(): AsyncIterable<string>;
-  getFileHandle(name: string, o: { create: boolean }): Promise<{ createWritable(): Promise<{ write(d: BlobPart): Promise<void>; close(): Promise<void> }> }>;
-}
-type DirPicker = (o: { mode: 'readwrite' }) => Promise<DirHandle>;
-const dirPicker = () => (globalThis as unknown as { showDirectoryPicker?: DirPicker }).showDirectoryPicker;
 
 const CONDITIONS: [string, string][] = [['', 'Always'], ['drums', 'Drum tracks only'], ['channel', 'Only channel'], ['bars', 'Only if longer than']];
 
@@ -97,8 +89,7 @@ export class RecipeUI {
       download(serializeRecipe(this.saved[0]), name, 'application/json');
       this.host.flash(`Exported ${name}`);
     } else {
-      const taken = new Set<string>();
-      const files = this.saved.map((r) => ({ name: `${uniqueName(slug(r.name), taken)}.mtrecipe`, bytes: new TextEncoder().encode(serializeRecipe(r)) }));
+      const files = this.saved.map((r) => ({ name: `${slug(r.name)}.mtrecipe`, data: serializeRecipe(r) }));
       download(await zipFiles(files), 'toolbox-recipes.zip', 'application/zip');
       this.host.flash(`Exported ${files.length} recipes as toolbox-recipes.zip`);
     }
@@ -264,8 +255,8 @@ export class RecipeUI {
     this.host.render();
   }
 
-  private outputsOf(): { name: string; bytes: Uint8Array }[] {
-    return (this.batch.reports ?? []).flatMap((r) => (r.ok ? r.outputs.flatMap((o) => (o.bytes ? [{ name: o.name, bytes: o.bytes }] : [])) : []));
+  private outputsOf(): { name: string; data: Uint8Array }[] {
+    return (this.batch.reports ?? []).flatMap((r) => (r.ok ? r.outputs.flatMap((o) => (o.bytes ? [{ name: o.name, data: o.bytes }] : [])) : []));
   }
 
   async downloadZip() {
@@ -277,30 +268,13 @@ export class RecipeUI {
     this.host.flash(`Downloaded ${name} with ${files.length} file(s)`);
   }
 
-  /** Writes next to what is already in the folder: an existing name gets -2, -3…, nothing is overwritten. */
+  /** Writes next to what is already in the folder; a taken name is numbered, nothing is overwritten (core). */
   async writeToFolder() {
-    const pick = dirPicker();
     const files = this.outputsOf();
-    if (!pick || !files.length) return;
-    let dir: DirHandle;
+    if (!files.length) return;
     try {
-      dir = await pick({ mode: 'readwrite' });
-    } catch {
-      return; // cancelled
-    }
-    try {
-      const taken = new Set<string>();
-      for await (const k of dir.keys()) if (/\.midi?$/i.test(k)) taken.add(k.replace(/\.midi?$/i, '').toLowerCase());
-      let renamed = 0;
-      for (const f of files) {
-        const base = f.name.replace(/\.mid$/i, '');
-        const name = `${uniqueName(base, taken)}.mid`;
-        if (name !== f.name) renamed++;
-        const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-        await w.write(f.bytes as BlobPart);
-        await w.close();
-      }
-      this.host.flash(`Wrote ${files.length} file(s) to the folder${renamed ? `; ${renamed} numbered because the name was taken` : ''}`);
+      const r = await writeToFolder(files);
+      if (r) this.host.flash(`Wrote ${files.length} file(s) to ${r.folder}${r.renamed ? `; ${r.renamed} numbered because the name was taken` : ''}`);
     } catch (e) {
       this.host.flash(`Could not write to the folder: ${(e as Error).message}`, true);
     }
@@ -501,7 +475,7 @@ export class RecipeUI {
             h('span', { class: 'lbl' }, `${outs} file(s) made.`),
             h('span', { class: 'spacer' }),
             h('button', { class: 'btn primary', disabled: !outs, onclick: () => void this.downloadZip() }, 'Download ZIP'),
-            dirPicker() ? h('button', { class: 'btn', disabled: !outs, onclick: () => void this.writeToFolder() }, 'Write to folder…') : null));
+            canWriteFolders() ? h('button', { class: 'btn', disabled: !outs, onclick: () => void this.writeToFolder() }, 'Write to folder…') : null));
   }
 }
 
