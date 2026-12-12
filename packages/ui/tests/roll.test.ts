@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  EditableRoll, barRange, bbt, gridTicks, noteAt, noteName, noteRect, notesInBox, rollBars, rollLanes, rowName, snapTo,
+  EditableRoll, barRange, bbt, gridTicks, noteAt, noteName, noteRect, notesInBox, rollBars, rollLanes, rowName, snapTo, xToTick,
   type RollData, type RollLayout, type RollNote,
 } from '@miditools/ui';
 
@@ -117,8 +117,15 @@ describe('roll model', () => {
 });
 
 describe('EditableRoll selection', () => {
+  const disconnect = vi.fn();
+  const schemeListeners = new Set<() => void>();
   beforeAll(() => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() { disconnect(); } });
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: (_: string, f: () => void) => schemeListeners.add(f),
+      removeEventListener: (_: string, f: () => void) => schemeListeners.delete(f),
+    }));
     HTMLCanvasElement.prototype.getContext = (() => null) as never;
     Element.prototype.setPointerCapture = () => {};
     Element.prototype.hasPointerCapture = () => false;
@@ -139,6 +146,7 @@ describe('EditableRoll selection', () => {
     data = sample();
     roll.setData(data);
   });
+  afterEach(() => roll.destroy());
 
   const fire = (type: string, p: { x: number; y: number }, mods: MouseEventInit = {}) =>
     scroller.dispatchEvent(new MouseEvent(type, { clientX: p.x, clientY: p.y, button: 0, bubbles: true, ...mods }));
@@ -238,5 +246,132 @@ describe('EditableRoll selection', () => {
     fire('pointerdown', { x: 10, y: kickRow });
     fire('pointerup', { x: 10, y: kickRow });
     expect(ids()).toEqual([data.notes[3].id, data.notes[5].id].sort());
+  });
+
+  const key = (k: string, mods: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods });
+    scroller.dispatchEvent(e);
+    return e;
+  };
+
+  it('Ctrl+A or Cmd+A selects all and Escape selects none, with the focus on the roll', () => {
+    roll.focus();
+    expect(roll.focused).toBe(true);
+    const e = key('a', { ctrlKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(ids()).toHaveLength(7);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed.mock.calls[0][0].size).toBe(7);
+    key('Escape');
+    expect(ids()).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(2);
+    key('A', { metaKey: true, shiftKey: true });
+    expect(ids()).toHaveLength(7);
+    expect(changed).toHaveBeenCalledTimes(3);
+    // other keys are left to the browser
+    expect(key('a').defaultPrevented).toBe(false);
+    expect(key('c', { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(3);
+  });
+
+  describe('with a drawing context', () => {
+    const fills = { n: 0 };
+    let realGetContext: typeof HTMLCanvasElement.prototype.getContext;
+    beforeAll(() => {
+      realGetContext = HTMLCanvasElement.prototype.getContext;
+      const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+        get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'fillRect' ? () => fills.n++ : () => {}),
+        set: (t, k, v) => ((t[k] = v), true),
+      });
+      HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
+    });
+    afterEach(() => {
+      document.documentElement.style.removeProperty('--accent');
+    });
+    afterAll(() => {
+      HTMLCanvasElement.prototype.getContext = realGetContext;
+    });
+
+    it('refreshColors re-reads the tokens and redraws', () => {
+      document.documentElement.style.setProperty('--accent', '#111111');
+      roll.refreshColors();
+      expect((roll as unknown as { colors: { accent: string } }).colors.accent).toBe('#111111');
+      document.documentElement.style.setProperty('--accent', '#222222');
+      roll.draw();
+      expect((roll as unknown as { colors: { accent: string } }).colors.accent).toBe('#111111'); // read once
+      const before = fills.n;
+      roll.refreshColors();
+      expect((roll as unknown as { colors: { accent: string } }).colors.accent).toBe('#222222');
+      expect(fills.n).toBeGreaterThan(before);
+      // a change of the system scheme does the same
+      document.documentElement.style.setProperty('--accent', '#333333');
+      for (const f of schemeListeners) f();
+      expect((roll as unknown as { colors: { accent: string } }).colors.accent).toBe('#333333');
+    });
+
+    it('draws only the lanes and notes inside the view of a large file', () => {
+      seq = 0;
+      const notes: RollNote[] = [];
+      for (let t = 0; t < 50; t++) for (let i = 0; i < 100; i++) notes.push(note(t, 0, 60 + (i % 12), i * 240, i * 240 + 200));
+      const big: RollData = { notes, ppq: PPQ, meters: [{ tick: 0, count: 4, unit: 4 }], length: 24000, trackNames: [] };
+      roll.setData(big);
+      const v0 = roll.geometry();
+      const at = (value: number) => ({ get: () => value, set: () => {}, configurable: true });
+      Object.defineProperty(scroller, 'scrollTop', at(Math.round(v0.lanes[20].y)));
+      Object.defineProperty(scroller, 'scrollLeft', at(400));
+      const t0 = performance.now();
+      roll.draw();
+      expect(performance.now() - t0).toBeLessThan(1000);
+      const v = roll.geometry();
+      const noteBottom = 600 - 64;
+      const tA = Math.max(0, xToTick(v, 132));
+      const tB = xToTick(v, 1000);
+      const shown = v.lanes.filter((l) => {
+        const top = 20 + l.y - v.scrollY;
+        return top <= noteBottom && top + l.height >= 20;
+      });
+      const expected = shown.flatMap((l) => l.notes).filter((n) => n.start <= tB && n.end >= tA).length;
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown.length).toBeLessThan(10);
+      expect(roll.lastDrawStats.lanes).toBe(shown.length);
+      expect(roll.lastDrawStats.notes).toBe(expected);
+      expect(expected).toBeGreaterThan(0);
+      expect(expected).toBeLessThan(shown.length * 100);
+    });
+
+    it('destroy disconnects, cancels the pending fit frame and makes later calls harmless', () => {
+      const { requestAnimationFrame: raf, cancelAnimationFrame: caf } = window;
+      const frames = new Map<number, FrameRequestCallback>();
+      let next = 1;
+      vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => (frames.set(next, f), next++));
+      const cancel = vi.fn((id: number) => frames.delete(id));
+      vi.stubGlobal('cancelAnimationFrame', cancel);
+      try {
+        const fresh = new EditableRoll({ selectionChanged: changed });
+        document.body.append(fresh.el);
+        const fit = vi.spyOn(fresh, 'fit');
+        fresh.setData(sample());
+        expect(frames.size).toBe(1);
+        const [id] = frames.keys();
+        const listeners = schemeListeners.size;
+        disconnect.mockClear();
+        fresh.destroy();
+        expect(disconnect).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenCalledWith(id);
+        expect(frames.size).toBe(0);
+        expect(fit).not.toHaveBeenCalled();
+        expect(schemeListeners.size).toBe(listeners - 1);
+        fresh.lastDrawStats = { lanes: -1, notes: -1 };
+        fresh.setData(sample());
+        fresh.draw();
+        fresh.refreshColors();
+        expect(frames.size).toBe(0);
+        expect(fresh.lastDrawStats.lanes).toBe(-1);
+        expect(changed).not.toHaveBeenCalled();
+      } finally {
+        vi.stubGlobal('requestAnimationFrame', raf);
+        vi.stubGlobal('cancelAnimationFrame', caf);
+      }
+    });
   });
 });

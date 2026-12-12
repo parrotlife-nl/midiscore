@@ -76,13 +76,21 @@ roll.setData({ notes, ppq, meters: [{ tick: 0, count: 4, unit: 4 }], length, tra
 roll.playhead = tick; roll.playing = true; roll.follow(); roll.draw();
 roll.selectedNotes(); roll.selectionRange();             // [startTick, endTick] or null
 roll.select(ids); roll.selectAll(); roll.selectNone();
+roll.refreshColors();                                    // after the host switches its theme class
+roll.destroy();                                          // when the roll leaves the page
 ```
 
 - Notes are `RollNote { id, track, ch, pitch, vel, start, end }` in ticks. Selection follows `id`, so the host
   decides identity: give an edited note the same id and it stays selected across `setData`; ids that vanish drop out.
 - Click selects a note, Shift or Ctrl+click toggles one, dragging on empty space draws a box (Shift adds), and a
-  click in the name column picks a lane or a row. Notes are drawn in `--data`; selected notes in `--accent` with an
-  outline.
+  click in the name column picks a lane or a row. With the roll focused, Ctrl+A (Cmd+A) selects all notes and Escape
+  selects none. Notes are drawn in `--data`; selected notes in `--accent` with an outline.
+- Colours are read from the CSS tokens once and again when `prefers-color-scheme` changes; a host that switches
+  its theme another way calls `refreshColors()`.
+- `destroy()` disconnects the resize observer, cancels the pending first fit and removes the colour-scheme
+  listener; later `setData` and `draw` calls do nothing.
+- Only lanes and notes inside the view are drawn; `lastDrawStats` (`{ lanes, notes }`) and `lastDrawMs` report the
+  last frame, for tests and the large-file check.
 - The layout and hit-testing are pure functions in `roll/model.ts` (`rollLanes`, `rollBars`, `noteAt`,
   `notesInBox`, `gridTicks`, `snapTo`, `bbt`, `barRange`); `roll.geometry()` gives the current `RollLayout` to feed
   them.
