@@ -6,12 +6,12 @@ import type { RollEdit } from './edit';
 import type { RollNote } from './model';
 
 /** What a nudge changes: start times, pitches (drum notes by row), or ends. */
-export type NudgeKind = 'time' | 'pitch' | 'length';
+export type NudgeKind = 'time' | 'pitch' | 'length' | 'velocity';
 
 /** What a key asks the roll to do. */
 export type RollKeyAction =
   | { do: 'selectAll' | 'selectNone' | 'copy' | 'cut' | 'paste' | 'duplicate' | 'delete' }
-  /** One step in `dir`: a grid step in time or length (`fine`: a tick), a semitone in pitch (`octave`: 12). */
+  /** One step in `dir`: a grid step in time or length (`fine`: a tick), a semitone in pitch (`octave`: 12), one in velocity. */
   | { do: 'nudge'; kind: NudgeKind; dir: 1 | -1; fine?: boolean; octave?: boolean };
 
 type Keys = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
@@ -35,11 +35,12 @@ export function rollKeyAction(e: Keys): RollKeyAction | null {
     if (mod) return e.altKey ? null : { do: 'nudge', kind: 'length', dir: h };
     return { do: 'nudge', kind: 'time', dir: h, fine: e.altKey };
   }
-  if (v && !mod && !e.altKey) return { do: 'nudge', kind: 'pitch', dir: v, octave: e.shiftKey };
+  if (v && !mod && e.altKey) return e.shiftKey ? null : { do: 'nudge', kind: 'velocity', dir: v };
+  if (v && !mod) return { do: 'nudge', kind: 'pitch', dir: v, octave: e.shiftKey };
   return null;
 }
 
-/** How far a run of nudges has gone: ticks for time and length, semitones and drum rows (up is positive) for pitch. */
+/** How far a run of nudges has gone: ticks for time and length, semitones and drum rows (up is positive) for pitch, steps for velocity. */
 export interface NudgeTotal {
   by: number;
   rows: number;
@@ -47,7 +48,7 @@ export interface NudgeTotal {
 
 /**
  * The edits that take `base` (the notes before the first nudge of a run) to `want`, clamped as the mouse clamps:
- * nothing before tick 0, pitches inside 0–127 with the selection's intervals kept, drum notes on their lane's rows,
+ * nothing before tick 0, velocities inside 1–127 with their differences kept, pitches inside 0–127 with the selection's intervals kept, drum notes on their lane's rows,
  * ends at least `min` after their starts. Returns the edits and the total actually reached, so a run pressed past a
  * limit turns back at once. `drumRows` gives a drum note's lane rows, top (highest) first.
  */
@@ -57,6 +58,10 @@ export function nudgeEdits(
   if (kind === 'time') {
     const by = Math.max(want.by, -Math.min(...base.map((n) => n.start)));
     return { edits: by ? base.map((n) => ({ kind: 'move', id: n.id, dt: by, dp: 0 })) : [], total: { by, rows: 0 } };
+  }
+  if (kind === 'velocity') {
+    const by = Math.max(1 - Math.min(...base.map((n) => n.vel)), Math.min(127 - Math.max(...base.map((n) => n.vel)), want.by)) || 0;
+    return { edits: by ? base.map((n) => ({ kind: 'velocity', id: n.id, vel: n.vel + by })) : [], total: { by, rows: 0 } };
   }
   if (kind === 'length') {
     const slack = Math.max(0, ...base.map((n) => n.end - n.start - min));

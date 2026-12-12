@@ -81,7 +81,8 @@ export interface Duration {
   tuplet?: { actual: number; normal: number; group: string };
 }
 
-export type Mark = 'accent' | 'staccato' | 'tenuto' | 'open';
+/** 'trill': a trill on the written pitch to its diatonic upper neighbour, over the note's whole length (ties included). */
+export type Mark = 'accent' | 'staccato' | 'tenuto' | 'open' | 'trill';
 
 interface EventBase {
   id: string;

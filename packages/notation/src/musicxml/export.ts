@@ -88,7 +88,7 @@ export function exportMusicXml(score: ScoreModel): string {
     o.push(`<part id="${p.id}">`);
     const multi = p.staves.length > 1;
     // Ties and slurs are followed per staff: a grand staff's hands are separate lines.
-    const track = p.staves.map(() => ({ tied: [new Set<number>()], slurNum: new Map<string, number>() }));
+    const track = p.staves.map(() => ({ tied: [new Set<number>()], trilled: [] as Set<number>[], slurNum: new Map<string, number>() }));
     let nextSlur = 1;
     score.measures.forEach((info, mi) => {
       const prev = score.measures[mi - 1];
@@ -146,21 +146,22 @@ export function exportMusicXml(score: ScoreModel): string {
             const start = fracToTicks(e.at);
             const len = e.kind === 'rest' && e.measureRest ? barTicks(info.meter) : durTicks(e);
             forward(start);
-            cursor = Math.max(cursor, start + len);
+            // A grace note takes no time in the bar, so it never moves the cursor.
+            if (!e.grace) cursor = Math.max(cursor, start + len);
             const nextStart = ei + 1 < events.length ? fracToTicks(events[ei + 1].at) : Infinity;
             while (vi === 0 && di < dirs.length && dirs[di].at < nextStart) {
               const off = Math.max(0, dirs[di].at - start);
               o.push(off ? dirs[di].xml.replace(/<\/direction>$/, `<offset>${off}</offset></direction>`).replace(/<\/harmony>$/, `<offset>${off}</offset></harmony>`) : dirs[di].xml);
               di++;
             }
-            const tupletStart = e.dur.tuplet && events[ei - 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
-            const tupletStop = e.dur.tuplet && events[ei + 1]?.dur.tuplet?.group !== e.dur.tuplet.group;
+            const tupletStart = e.dur.tuplet && prevTimed(events, ei)?.dur.tuplet?.group !== e.dur.tuplet.group;
+            const tupletStop = e.dur.tuplet && nextTimed(events, ei)?.dur.tuplet?.group !== e.dur.tuplet.group;
             if (e.kind === 'rest') {
               o.push(`<note><rest${e.measureRest ? ' measure="yes"' : ''}/><duration>${len}</duration><voice>${voice}</voice>${e.measureRest ? '' : typeXml(e)}${staffXml}${tupletXml(e, tupletStart, tupletStop)}${(e.extras ?? []).map((x) => x.xml).join('')}</note>`);
               return;
             }
             e.notes.forEach((n, ni) => {
-              o.push(noteXml(p, e, n, ni, len, voice, staffXml, tied, track[k].slurNum, () => nextSlur++, beamLevels[ei], tupletStart && ni === 0, tupletStop && ni === 0, stem));
+              o.push(noteXml(p, e, n, ni, len, voice, staffXml, tied, (track[k].trilled[vi] ??= new Set()), track[k].slurNum, () => nextSlur++, beamLevels[ei], tupletStart && ni === 0, tupletStop && ni === 0, stem));
             });
           });
           forward(barTicks(info.meter));
@@ -176,6 +177,9 @@ export function exportMusicXml(score: ScoreModel): string {
   o.push('</score-partwise>');
   return o.join('\n');
 }
+
+const prevTimed = (events: Event[], i: number) => events.slice(0, i).reverse().find((e) => !e.grace);
+const nextTimed = (events: Event[], i: number) => events.slice(i + 1).find((e) => !e.grace);
 
 function drumPitches(p: Part): number[] {
   const s = new Set<number>();
@@ -204,6 +208,7 @@ function noteXml(
   voice: number,
   staffXml: string,
   tied: Set<number>,
+  trilled: Set<number>,
   slurNum: Map<string, number>,
   newSlur: () => number,
   beams: string[] | undefined,
@@ -212,10 +217,12 @@ function noteXml(
   stem: 'up' | 'down' | undefined,
 ): string {
   const parts: string[] = [`<note dynamics="${((n.vel * 100) / 90).toFixed(2)}">`];
+  // A grace note has no <duration>: it takes no time in the bar.
+  if (e.grace) parts.push('<grace slash="yes"/>');
   if (ni > 0) parts.push('<chord/>');
   if (p.drum) parts.push(`<unpitched><display-step>${n.spelling.step}</display-step><display-octave>${n.spelling.octave}</display-octave></unpitched>`);
   else parts.push(`<pitch><step>${n.spelling.step}</step>${n.spelling.alter ? `<alter>${n.spelling.alter}</alter>` : ''}<octave>${n.spelling.octave}</octave></pitch>`);
-  parts.push(`<duration>${len}</duration>`);
+  if (!e.grace) parts.push(`<duration>${len}</duration>`);
   const tieStop = tied.has(n.pitch);
   if (tieStop) parts.push('<tie type="stop"/>');
   if (n.tieToNext) parts.push('<tie type="start"/>');
@@ -242,10 +249,19 @@ function noteXml(
     }
     if (tStart) nots.push('<tuplet type="start" number="1"/>');
     if (tStop) nots.push('<tuplet type="stop" number="1"/>');
-    const arts = e.marks.filter((m) => m !== 'open').map((m) => (m === 'accent' ? '<accent/>' : m === 'staccato' ? '<staccato/>' : '<tenuto/>'));
+    const arts = e.marks.filter((m) => m !== 'open' && m !== 'trill').map((m) => (m === 'accent' ? '<accent/>' : m === 'staccato' ? '<staccato/>' : '<tenuto/>'));
     if (arts.length) nots.push(`<articulations>${arts.join('')}</articulations>`);
     if (e.marks.includes('open')) nots.push('<technical><open/></technical>');
   }
+  // A tied trill gets a wavy line from its first to its last note; `trilled` holds pitches inside such a chain.
+  const trill = ni === 0 && e.marks.includes('trill');
+  const wavyStop = tieStop && !n.tieToNext && trilled.has(n.pitch);
+  if (trill || wavyStop) {
+    const orn = [trill ? '<trill-mark/>' : '', trill && n.tieToNext ? '<wavy-line type="start" number="1"/>' : '', wavyStop ? '<wavy-line type="stop" number="1"/>' : ''];
+    nots.push(`<ornaments>${orn.join('')}</ornaments>`);
+  }
+  if (trill && n.tieToNext) trilled.add(n.pitch);
+  else if (!n.tieToNext) trilled.delete(n.pitch);
   if (nots.length) parts.push(`<notations>${nots.join('')}</notations>`);
   for (const x of n === e.notes[0] ? e.extras ?? [] : []) parts.push(x.xml);
   parts.push('</note>');
@@ -254,8 +270,17 @@ function noteXml(
   return parts.join('');
 }
 
-/** MusicXML beam values per event (level 1 = 8ths, level 2 = 16ths, …). */
+/** MusicXML beam values per event; grace notes carry none and do not interrupt the beam around them. */
 function computeBeamLevels(events: Event[]): (string[] | undefined)[] {
+  const idx = events.flatMap((e, i) => (e.grace ? [] : [i]));
+  const levels = beamLevels(idx.map((i) => events[i]));
+  const out: (string[] | undefined)[] = events.map(() => undefined);
+  idx.forEach((i, k) => (out[i] = levels[k]));
+  return out;
+}
+
+/** MusicXML beam values per event (level 1 = 8ths, level 2 = 16ths, …). */
+function beamLevels(events: Event[]): (string[] | undefined)[] {
   const out: (string[] | undefined)[] = events.map(() => undefined);
   let i = 0;
   while (i < events.length) {

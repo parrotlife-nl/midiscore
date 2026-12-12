@@ -1,6 +1,6 @@
 /** ScoreModel → MEI 5 for Verovio (proposal §7). Only the engrave module knows about MEI. */
 import { chordText, fracToTicks, vocabularyMode } from '@miditools/core';
-import type { ClefName, Event, Note, ScoreModel } from '../model/score';
+import type { ClefName, Event, Mark, Note, ScoreModel } from '../model/score';
 import { layoutAccidentals } from '../transcribe/accidentals';
 import { durTicks } from '../transcribe/beams';
 
@@ -16,7 +16,7 @@ const CLEF_ATTR: Record<ClefName, string> = {
 };
 
 const keySig = (f: number) => (f === 0 ? '0' : f > 0 ? `${f}s` : `${-f}f`);
-const ARTIC: Record<string, string> = { accent: 'acc', staccato: 'stacc', tenuto: 'ten', open: 'open' };
+const ARTIC: Record<Exclude<Mark, 'trill'>, string> = { accent: 'acc', staccato: 'stacc', tenuto: 'ten', open: 'open' };
 
 export const meiNoteId = (e: Event, n: Note) => (e.kind === 'note' && e.notes.length === 1 ? e.id : n.id);
 
@@ -100,6 +100,13 @@ export function scoreToMei(score: ScoreModel, opts: MeiOptions = {}): string {
             }
           }
         }
+        if (e.marks.includes('trill')) {
+          // The wavy line runs to the last note of the tie chain; Verovio draws it only with an end.
+          let end = k;
+          while (end + 1 < list.length && list[end].e.kind === 'note' && (list[end].e as Event & { kind: 'note' }).notes[0].tieToNext) end++;
+          const span = end > k ? ` endid="#${list[end].e.id}" extender="true"` : '';
+          control.push(`<trill startid="#${e.id}"${span} place="above"/>`);
+        }
         for (const s of e.slurs ?? []) {
           if (!s.startsWith('s:')) continue;
           const sid = s.slice(2);
@@ -140,11 +147,13 @@ const formatBpm = (b: number) => (Number.isInteger(b) ? String(b) : b.toFixed(1)
 
 function durAttr(e: Event): string {
   const dots = e.dur.dots ? ` dots="${e.dur.dots}"` : '';
-  return `dur="${e.dur.base}"${dots}`;
+  // Transcribed grace notes sound just before their main note (an acciaccatura, drawn with a slash).
+  const grace = e.grace ? ' grace="unacc" stem.mod="1slash"' : '';
+  return `dur="${e.dur.base}"${dots}${grace}`;
 }
 
 function articXml(e: Event): string {
-  return e.marks.map((m) => `<artic artic="${ARTIC[m]}"${m === 'open' ? ' place="above"' : ''}/>`).join('');
+  return e.marks.filter((m) => m !== 'trill').map((m) => `<artic artic="${ARTIC[m]}"${m === 'open' ? ' place="above"' : ''}/>`).join('');
 }
 
 function noteXml(n: Note, id: string, clef: ClefName, drum: boolean, extra = ''): string {
@@ -178,6 +187,8 @@ function eventXml(e: Event, drum: boolean, clef: ClefName): string {
   return `<chord xml:id="${e.id}" ${durAttr(e)}${stem}>${e.notes.map((n) => noteXml(n, n.id, clef, drum)).join('')}${articXml(e)}</chord>`;
 }
 
+const nextTimed = (events: Event[], i: number) => events.slice(i + 1).find((e) => !e.grace);
+
 function writeEvents(out: string[], events: Event[], drum: boolean, clef: ClefName): void {
   let i = 0;
   while (i < events.length) {
@@ -185,7 +196,7 @@ function writeEvents(out: string[], events: Event[], drum: boolean, clef: ClefNa
     if (e.dur.tuplet) {
       const g = e.dur.tuplet.group;
       const grp: Event[] = [];
-      while (i < events.length && events[i].dur.tuplet?.group === g) grp.push(events[i++]);
+      while (i < events.length && (events[i].dur.tuplet?.group === g || (events[i].grace && nextTimed(events, i)?.dur.tuplet?.group === g))) grp.push(events[i++]);
       out.push(`<tuplet num="${e.dur.tuplet.actual}" numbase="${e.dur.tuplet.normal}" bracket.visible="${grp.some((x) => !x.beam) ? 'true' : 'false'}">`);
       writeBeamed(out, grp, drum, clef);
       out.push('</tuplet>');
@@ -204,7 +215,13 @@ function writeBeamed(out: string[], events: Event[], drum: boolean, clef: ClefNa
     if (e.beam) {
       const b = e.beam;
       const grp: Event[] = [];
-      while (i < events.length && events[i].beam === b) grp.push(events[i++]);
+      while (i < events.length && (events[i].beam === b || (events[i].grace && nextTimed(events, i)?.beam === b))) grp.push(events[i++]);
+      out.push('<beam>' + grp.map((x) => eventXml(x, drum, clef)).join('') + '</beam>');
+      continue;
+    }
+    if (e.grace && events[i + 1]?.grace) {
+      const grp: Event[] = [];
+      while (i < events.length && events[i].grace) grp.push(events[i++]);
       out.push('<beam>' + grp.map((x) => eventXml(x, drum, clef)).join('') + '</beam>');
       continue;
     }
