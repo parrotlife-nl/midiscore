@@ -25,8 +25,8 @@
       <note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch><duration>4</duration><tie type="stop"/><voice>1</voice><type>quarter</type><staff>1</staff><notations><tied type="stop"/></notations></note>
       <note><rest/><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
       <backup><duration>12</duration></backup>
-      <note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>2</duration><voice>5</voice><type>eighth</type><staff>2</staff></note>
-      <note><pitch><step>D</step><octave>3</octave></pitch><duration>10</duration><voice>5</voice><type>half</type><dot/><staff>2</staff></note>
+      <note><pitch><step>B</step><alter>-1</alter><octave>2</octave></pitch><duration>4</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+      <note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>5</voice><type>half</type><staff>2</staff></note>
     </measure>
   </part>
 </score-partwise>

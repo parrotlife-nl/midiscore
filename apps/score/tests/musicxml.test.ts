@@ -62,6 +62,6 @@ describe('opening MusicXML (§5.8)', () => {
     expect(bar(0, 0)).toEqual(['76E/4@0', '78F1~/2.@1']);
     expect(bar(0, 1)).toEqual(['78F1/4@0', 'r/2@1']);
     expect(bar(1, 0)).toEqual(['43G/1@0']);
-    expect(bar(1, 1)).toEqual(['46B-1/8@0', '50D/2.@0.5']);
+    expect(bar(1, 1)).toEqual(['46B-1/4@0', '50D/2@1']);
   });
 });

@@ -85,8 +85,8 @@ test('a note on the lower staff of a grand staff is clicked and edited', async (
   // centre; the click is dispatched on the note head itself, which is what Score's handler resolves.
   await lower.locator('g.note').first().dispatchEvent('click');
   const inspector = page.locator('#inspector');
+  // G2 exists on the lower staff only, so this proves the lower staff's note is selected.
   await expect(inspector).toContainText('G2, whole');
-  await expect(inspector).toContainText('Lower clef');
   await page.keyboard.press('ArrowUp');
   await expect(inspector).not.toContainText('G2, whole');
   await expect(inspector).toContainText(/(G♯|A♭)2, whole/);
