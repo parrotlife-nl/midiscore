@@ -1,0 +1,181 @@
+/**
+ * Tempo estimation without clock (Score proposal §6.2, option 4, phase 3): the beat from the note onsets, the
+ * downbeat from where the low drums and accents fall. A pure function of a live take; the caller shows the result
+ * for the user to confirm.
+ *
+ * Players drift and breathe, so nothing here assumes one tempo across the take: the pulse comes from the intervals
+ * between nearby onsets, and a tracker follows it through the take. The estimate is the take's average tempo.
+ */
+import { beatsOf, type Meter, type RawRecording } from '@miditools/core';
+
+export interface TempoEstimate {
+  /** Quarter notes per minute, rounded to 0.1, as RawTiming.bpm counts it: the take's average. */
+  bpm: number;
+  /** Time (ms) of bar 1 beat 1: the first downbeat at or before the first note. */
+  origin: number;
+  /** Half and double the tempo, for the octave a take can't settle by itself (eighths at 72 read as 144). */
+  alternatives: number[];
+}
+
+/** Fewer onsets than this give no estimate worth showing. */
+const MIN_ONSETS = 8;
+/** Onsets closer than this are one onset (a chord, a flam). */
+const CHORD_MS = 30;
+/** Intervals considered for the pulse: from fast 16ths to slow beats, between onsets this close in time. */
+const MIN_IOI = 70;
+const MAX_IOI = 1600;
+/**
+ * Interval histogram bins, in ms, smoothed over a player's timing spread. Fixed in ms, not in percent: jitter is a
+ * few ms whatever the interval, so percent bins would blur the pulse more than its multiples and favour those.
+ */
+const BIN_MS = 2;
+const SPREAD_BINS = 4;
+/** A pulse peak lower than this share of the highest is ornament or noise, not the pulse. */
+const PULSE_PEAK = 0.4;
+/** The metronome beat a take most likely has, per beat kind: quarters (simple meters), dotted quarters (compound). */
+const LIKELY_SIMPLE = 110;
+const LIKELY_COMPOUND = 70;
+/** Fewer onsets on the tracked grid than this share: no steady beat. */
+const MIN_ON_GRID = 0.7;
+
+interface Onset {
+  t: number;
+  /** Weight for the beat: louder onsets and chords count more. */
+  w: number;
+  /** Weight for the downbeat: low drums, bass notes and accents. */
+  down: number;
+}
+
+function onsetsOf(raw: RawRecording, drumChannels: number[]): Onset[] {
+  const out: Onset[] = [];
+  const notes = raw.events.filter((e) => (e.bytes[0] & 0xf0) === 0x90 && e.bytes[2] > 0).sort((a, b) => a.t - b.t);
+  for (const e of notes) {
+    const [st, p, v] = e.bytes;
+    const drum = drumChannels.includes(st & 15);
+    // A kick (GM 35/36) marks the downbeat most; a low bass note less; an accent anywhere a little.
+    const down = (drum ? (p === 35 || p === 36 ? 3 : 0) : p < 48 ? 1.5 : 0) + (v >= 100 ? 1 : 0);
+    const last = out[out.length - 1];
+    if (last && e.t - last.t < CHORD_MS) {
+      last.w += v / 127;
+      last.down = Math.max(last.down, down);
+    } else out.push({ t: e.t, w: 0.5 + v / 127, down });
+  }
+  return out;
+}
+
+const binOf = (ms: number) => Math.round((ms - MIN_IOI) / BIN_MS);
+const msOf = (bin: number) => MIN_IOI + bin * BIN_MS;
+
+/**
+ * The pulse (tatum): the shortest interval that recurs strongly between nearby onsets. Its multiples recur too, but
+ * an interval shorter than the pulse doesn't, apart from ornaments, which the peak threshold leaves out.
+ */
+function pulseOf(on: Onset[]): number | null {
+  const size = binOf(MAX_IOI) + 1;
+  const hist = new Array<number>(size).fill(0);
+  for (let i = 0; i < on.length; i++)
+    for (let j = i + 1; j < on.length && on[j].t - on[i].t <= MAX_IOI; j++) {
+      const d = on[j].t - on[i].t;
+      if (d >= MIN_IOI) hist[binOf(d)] += on[i].w * on[j].w;
+    }
+  const smooth = hist.map((_, b) => {
+    let s = 0;
+    for (let k = -3 * SPREAD_BINS; k <= 3 * SPREAD_BINS; k++) s += (hist[b + k] ?? 0) * Math.exp(-(k * k) / (2 * SPREAD_BINS * SPREAD_BINS));
+    return s;
+  });
+  const top = Math.max(...smooth);
+  if (!(top > 0)) return null;
+  for (let b = 1; b < size - 1; b++) {
+    if (smooth[b] >= PULSE_PEAK * top && smooth[b] >= smooth[b - 1] && smooth[b] >= smooth[b + 1]) return msOf(b);
+  }
+  return null;
+}
+
+/**
+ * Follow the pulse from the first onset: each step expects the next pulse one period on, takes the strongest onset
+ * near it and moves halfway towards it, and lets the period follow slowly. Returns the pulse times.
+ */
+function track(on: Onset[], period: number): number[] {
+  const times = [on[0].t];
+  let t = on[0].t;
+  let p = period;
+  let i = 1;
+  const end = on[on.length - 1].t + p / 2;
+  while (t + p <= end) {
+    const want = t + p;
+    while (i < on.length && on[i].t < want - p / 3) i++;
+    let best: Onset | null = null;
+    for (let j = i; j < on.length && on[j].t <= want + p / 3; j++) {
+      if (Math.abs(on[j].t - want) > p / 4) continue;
+      if (!best || on[j].w / (1 + Math.abs(on[j].t - want)) > best.w / (1 + Math.abs(best.t - want))) best = on[j];
+    }
+    const err = best ? best.t - want : 0;
+    t = want + err / 2;
+    p += err / 10;
+    times.push(t);
+  }
+  return times;
+}
+
+/** Index of the pulse nearest each onset, or -1 for an onset off the grid. */
+function slotsOf(on: Onset[], grid: number[]): number[] {
+  let k = 0;
+  return on.map((o) => {
+    while (k + 1 < grid.length && Math.abs(grid[k + 1] - o.t) <= Math.abs(grid[k] - o.t)) k++;
+    const p = grid[Math.min(k + 1, grid.length - 1)] - grid[Math.max(k - 1, 0)];
+    return Math.abs(grid[k] - o.t) <= p / 8 ? k : -1;
+  });
+}
+
+/**
+ * Pulses per beat. In compound meters the beat is a dotted quarter of 1, 3 or 6 pulses. In simple meters it is 1, 2
+ * or 4 pulses, or 3 when the take swings: then the middle third of each beat stays empty while the other two sound.
+ */
+function pulsesPerBeat(on: Onset[], slot: number[], pulseMs: number, compound: boolean): number {
+  let groups = compound ? [1, 3, 6] : [1, 2, 4];
+  if (!compound) {
+    const share = [0, 0, 0];
+    let total = 0;
+    on.forEach((o, i) => {
+      if (slot[i] < 0) return;
+      share[slot[i] % 3] += o.w;
+      total += o.w;
+    });
+    // Try the three ways the beat can start: swing leaves exactly one third nearly empty.
+    const sorted = share.map((x) => x / total).sort((a, b) => a - b);
+    if (sorted[0] < 0.08 && sorted[1] > 0.25) groups = [3];
+  }
+  const likely = compound ? LIKELY_COMPOUND : LIKELY_SIMPLE;
+  const rate = 60000 / pulseMs;
+  return groups.reduce((b, g) => (Math.abs(Math.log2(rate / g / likely)) < Math.abs(Math.log2(rate / b / likely)) ? g : b));
+}
+
+/** The estimate for a live take without clock, or null when there are too few notes or no steady beat. */
+export function estimateTempo(raw: RawRecording, meter: Meter, drumChannels: number[] = [9]): TempoEstimate | null {
+  const on = onsetsOf(raw, drumChannels);
+  if (on.length < MIN_ONSETS) return null;
+  const pulse = pulseOf(on);
+  if (!pulse) return null;
+  const grid = track(on, pulse);
+  const slot = slotsOf(on, grid);
+  const onGrid = on.reduce((s, o, i) => s + (slot[i] >= 0 ? o.w : 0), 0) / on.reduce((s, o) => s + o.w, 0);
+  if (onGrid < MIN_ON_GRID || grid.length < 2) return null;
+  const avgPulse = (grid[grid.length - 1] - grid[0]) / (grid.length - 1);
+  const { beats, len } = beatsOf(meter);
+  const compound = len === 720;
+  const per = pulsesPerBeat(on, slot, avgPulse, compound);
+  // The downbeat: the pulse of the bar where low drums, bass and accents fall most.
+  const slots = beats * per;
+  const weight = new Array<number>(slots).fill(0);
+  on.forEach((o, i) => {
+    if (slot[i] >= 0) weight[slot[i] % slots] += o.down + o.w * 0.1;
+  });
+  const down = weight.indexOf(Math.max(...weight));
+  // Bar 1: the first downbeat at or before the first onset, extrapolated before the grid when the take opens on a pickup.
+  const barMs = slots * avgPulse;
+  let origin = grid[down];
+  while (origin > on[0].t + avgPulse / 4) origin -= barMs;
+  const bpm = (60000 / (avgPulse * per)) * (len / 480);
+  const round = (x: number) => Math.round(x * 10) / 10;
+  return { bpm: round(bpm), origin, alternatives: [round(bpm / 2), round(bpm * 2)] };
+}
