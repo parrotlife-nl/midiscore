@@ -4,16 +4,25 @@
  * changes under earlier notes (the tempo estimate improves, another clock port is chosen, an option changes),
  * the derived state is rebuilt from the raw notes, so live input and a file give the same results.
  */
-import { FLAM_WINDOW_MS, PULSES_PER_QUARTER, RETRIGGER_FILTER_MS, recogniseChords, STEPS, type SoundingNote } from '@miditools/core';
+import {
+  detectMode,
+  FLAM_WINDOW_MS,
+  PULSES_PER_QUARTER,
+  recogniseChords,
+  RETRIGGER_FILTER_MS,
+  STEPS,
+  voiceTiming,
+  type ModeCandidate,
+  type SoundingNote,
+  type TimedOnset,
+} from '@miditools/core';
 import { clockFigures, NO_CLOCK, type ClockFigures } from './clock';
 import { DRUM_CHANNEL, drumName, relatedDrums } from './drums';
 import { ClockTrack, clockMap, lastAtOrBefore, linearMap, meterMap, type MeterMap, type TimeMap } from './grid';
 import { barQuarters, beatStarts, detectMeter, FOUR_FOUR, meterKey, quartersPerBeat, type MeterOnset } from './meter';
-import { detectMode, type ModeCandidate } from './mode';
 import { loopLength, similarity } from './repeats';
 import { estimateTempo, type Onset } from './tempo';
 import { chordSymbol, keyGuess, keySig, numeral, type Key } from './theory';
-import { voiceTiming, type TimedOnset } from './timing';
 import {
   DEFAULT_OPTIONS,
   type BarFigures,
@@ -1029,6 +1038,12 @@ export class AnalysisEngine {
       snap.repeats.loopBars = loop.bars;
       snap.repeats.identical = loop.identical;
     }
+    // The drums on their own: a 1-bar beat under a 4-bar chord cycle is a 4-bar loop overall but a 1-bar drum loop.
+    const drumPats = pats.map((p) => new Set([...p].filter((x) => this.voices[Math.floor(x / (128 * 64))]?.drums)));
+    if (drumPats.some((p) => p.size)) {
+      const drumLoop = loopLength(n, (i, j) => (i === j ? 1 : similarity(drumPats[i], drumPats[j])), 0.6);
+      if (drumLoop) snap.repeats.drumLoopBars = drumLoop.bars;
+    }
     const withChords = sigs.map((s) => s.replace(/\|/g, '') !== '');
     const start = withChords.indexOf(true);
     if (start >= 0) {
@@ -1126,7 +1141,7 @@ export function emptySnapshot(t = 0, window: WindowSize = DEFAULT_OPTIONS.window
     notes: { histogram: new Array(12).fill(0), perVoice: {}, outsideByCount: 0, outsideByDuration: 0, outside: [], total: 0 },
     timing: { voices: [] },
     groove: { steps: 16, beats: [0, 4, 8, 12], voices: [] },
-    repeats: { loopBars: null, identical: null, chordCycleBars: null, similarity: [], firstBar: 1 },
+    repeats: { loopBars: null, drumLoopBars: null, identical: null, chordCycleBars: null, similarity: [], firstBar: 1 },
     channels: [],
     activity: { perVoice: {}, clockPerSecond: 0, totals: { notes: 0, cc: 0, clock: 0, sysex: 0, other: 0 } },
     voices: [],
