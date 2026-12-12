@@ -19,6 +19,8 @@ export interface Loc {
   /** Staff within the part: 0, or 1 for the lower staff of a grand staff. */
   si: number;
   mi: number;
+  /** Voice within the staff's bar: 0, or 1 for the lower voice where the staff has two. */
+  vi: number;
   ei: number;
   event: Event;
   note?: Note;
@@ -33,13 +35,15 @@ export function locate(score: ScoreModel, id: string): Loc | null {
     for (let si = 0; si < staves.length; si++) {
       const st = staves[si];
       for (let mi = 0; mi < st.measures.length; mi++) {
-        const evs = st.measures[mi].voices[0].events;
-        for (let ei = 0; ei < evs.length; ei++) {
-          const e = evs[ei];
-          if (e.id === id) return { pi, si, mi, ei, event: e, note: e.kind === 'note' && e.notes.length === 1 ? e.notes[0] : undefined };
-          if (e.kind === 'note') {
-            const n = e.notes.find((x) => x.id === id);
-            if (n) return { pi, si, mi, ei, event: e, note: n };
+        for (let vi = 0; vi < st.measures[mi].voices.length; vi++) {
+          const evs = st.measures[mi].voices[vi].events;
+          for (let ei = 0; ei < evs.length; ei++) {
+            const e = evs[ei];
+            if (e.id === id) return { pi, si, mi, vi, ei, event: e, note: e.kind === 'note' && e.notes.length === 1 ? e.notes[0] : undefined };
+            if (e.kind === 'note') {
+              const n = e.notes.find((x) => x.id === id);
+              if (n) return { pi, si, mi, vi, ei, event: e, note: n };
+            }
           }
         }
       }
@@ -48,15 +52,15 @@ export function locate(score: ScoreModel, id: string): Loc | null {
   return null;
 }
 
-/** Linear list of events of one staff, for navigation. */
-export function eventsOf(score: ScoreModel, pi: number, si: number): { mi: number; e: Event }[] {
-  return score.parts[pi].staves[si].measures.flatMap((m, mi) => m.voices[0].events.map((e) => ({ mi, e })));
+/** Linear list of events of one voice of one staff, for navigation; bars without that voice add nothing. */
+export function eventsOf(score: ScoreModel, pi: number, si: number, vi: number): { mi: number; e: Event }[] {
+  return score.parts[pi].staves[si].measures.flatMap((m, mi) => (m.voices[vi]?.events ?? []).map((e) => ({ mi, e })));
 }
 
 export function neighbour(score: ScoreModel, id: string, dir: 1 | -1): string | null {
   const loc = locate(score, id);
   if (!loc) return null;
-  const list = eventsOf(score, loc.pi, loc.si);
+  const list = eventsOf(score, loc.pi, loc.si, loc.vi);
   const i = list.findIndex((x) => x.e.id === loc.event.id);
   const nx = list[i + dir];
   return nx ? nx.e.id : null;
@@ -65,11 +69,12 @@ export function neighbour(score: ScoreModel, id: string, dir: 1 | -1): string | 
 export function staffNeighbour(score: ScoreModel, id: string, dir: 1 | -1): string | null {
   const loc = locate(score, id);
   if (!loc) return null;
-  // Every staff top to bottom, so the lower staff of a grand staff is reached like any other.
-  const staves = score.parts.flatMap((p, pi) => p.staves.map((_, si) => ({ pi, si })));
-  const to = staves[staves.findIndex((x) => x.pi === loc.pi && x.si === loc.si) + dir];
+  // Every staff and voice of this bar top to bottom, so the lower staff of a grand staff and a staff's lower voice
+  // are reached like any other.
+  const lanes = score.parts.flatMap((p, pi) => p.staves.flatMap((st, si) => st.measures[loc.mi].voices.map((_, vi) => ({ pi, si, vi }))));
+  const to = lanes[lanes.findIndex((x) => x.pi === loc.pi && x.si === loc.si && x.vi === loc.vi) + dir];
   if (!to) return null;
-  const evs = score.parts[to.pi].staves[to.si].measures[loc.mi].voices[0].events;
+  const evs = score.parts[to.pi].staves[to.si].measures[loc.mi].voices[to.vi].events;
   const at = fracToTicks(loc.event.at);
   let best = evs[0];
   for (const e of evs) if (fracToTicks(e.at) <= at) best = e;
@@ -87,9 +92,10 @@ function markEdited(score: ScoreModel, mi: number) {
   if (score.measures[mi]) score.measures[mi].edited = true;
 }
 
-function rebeam(score: ScoreModel, pi: number, si: number, mi: number) {
+function rebeam(score: ScoreModel, pi: number, si: number, mi: number, vi = 0) {
   const st = score.parts[pi].staves[si];
-  beamVoice(st.measures[mi].voices[0].events, beatTicks(score.measures[mi].meter), `${st.id}b${mi}e`);
+  const v = st.measures[mi].voices[vi];
+  if (v) beamVoice(v.events, beatTicks(score.measures[mi].meter), vi ? `${st.id}b${mi}v${vi}e` : `${st.id}b${mi}e`);
 }
 
 /** Pitch up/down. Tied continuations follow; drums move to the next drum-map instrument. */
@@ -123,7 +129,7 @@ export function changePitch(score: ScoreModel, id: string, delta: number): Score
 /** Apply pitch/spelling of a note to the notes it is tied to. */
 function followTie(s: ScoreModel, loc: Loc, oldPitch: number, n: Note) {
   if (!n.tieToNext) return;
-  const list = eventsOf(s, loc.pi, loc.si);
+  const list = eventsOf(s, loc.pi, loc.si, loc.vi);
   let i = list.findIndex((x) => x.e === loc.event);
   let cur: Note | undefined = n;
   while (cur?.tieToNext && i + 1 < list.length) {
@@ -156,18 +162,20 @@ export function deleteNote(score: ScoreModel, id: string): ScoreModel {
   const s = clone(score);
   const loc = locate(s, id);
   if (!loc || loc.event.kind !== 'note') return score;
-  const evs = s.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[0].events;
+  const evs = s.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi].events;
   const e = loc.event;
   const removed = loc.note && e.notes.length > 1 ? [loc.note] : e.notes;
   // untie notes that pointed at the removed ones
-  const list = eventsOf(s, loc.pi, loc.si);
+  const list = eventsOf(s, loc.pi, loc.si, loc.vi);
   const i = list.findIndex((x) => x.e === e);
   const prev = list[i - 1]?.e;
   if (prev?.kind === 'note') for (const pn of prev.notes) if (removed.some((r) => r.pitch === pn.pitch)) delete pn.tieToNext;
   if (loc.note && e.notes.length > 1) e.notes = e.notes.filter((n) => n !== loc.note);
   else {
     evs[loc.ei] = { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] };
-    rebeam(s, loc.pi, loc.si, loc.mi);
+    // A lower voice left without notes goes, as transcription leaves it out.
+    if (loc.vi > 0 && !evs.some((x) => x.kind === 'note')) fillBar(s, loc.pi, loc.si, loc.mi, loc.vi);
+    else rebeam(s, loc.pi, loc.si, loc.mi, loc.vi);
   }
   markEdited(s, loc.mi);
   return s;
@@ -179,7 +187,7 @@ export function enterNote(score: ScoreModel, id: string): ScoreModel {
   const loc = locate(s, id);
   if (!loc || loc.event.kind !== 'rest') return score;
   const part = s.parts[loc.pi];
-  const list = eventsOf(s, loc.pi, loc.si);
+  const list = eventsOf(s, loc.pi, loc.si, loc.vi);
   const i = list.findIndex((x) => x.e === loc.event);
   let pitch = part.drum ? 38 : 60;
   for (let j = i - 1; j >= 0; j--) {
@@ -189,7 +197,7 @@ export function enterNote(score: ScoreModel, id: string): ScoreModel {
       break;
     }
   }
-  const evs = part.staves[loc.si].measures[loc.mi].voices[0].events;
+  const evs = part.staves[loc.si].measures[loc.mi].voices[loc.vi].events;
   const r = loc.event;
   let dur = { ...r.dur };
   if (r.measureRest) {
@@ -205,8 +213,8 @@ export function enterNote(score: ScoreModel, id: string): ScoreModel {
   } else note = { id: newId('m'), pitch, vel: 90, spelling: spell(pitch, keyAt(s, loc.mi)) };
   const ne: NoteEvent = { id: newId('n'), kind: 'note', at: r.at, dur, marks: [], notes: [note] };
   evs[loc.ei] = ne;
-  if (r.measureRest) fillBar(s, loc.pi, loc.si, loc.mi);
-  rebeam(s, loc.pi, loc.si, loc.mi);
+  if (r.measureRest) fillBar(s, loc.pi, loc.si, loc.mi, loc.vi);
+  rebeam(s, loc.pi, loc.si, loc.mi, loc.vi);
   markEdited(s, loc.mi);
   return s;
 }
@@ -220,9 +228,13 @@ function plainCtx(score: ScoreModel, mi: number): BarContext {
   return { meter, length, beats };
 }
 
-/** Rebuild the bar's events: keep notes and their positions, refill gaps with properly split rests. */
-function fillBar(s: ScoreModel, pi: number, si: number, mi: number) {
-  const evs = s.parts[pi].staves[si].measures[mi].voices[0].events;
+/**
+ * Rebuild one voice of the bar: keep notes and their positions, refill gaps with properly split rests. A lower voice
+ * with no notes left is removed.
+ */
+function fillBar(s: ScoreModel, pi: number, si: number, mi: number, vi = 0) {
+  const voices = s.parts[pi].staves[si].measures[mi].voices;
+  const evs = voices[vi].events;
   const ctx = plainCtx(s, mi);
   const notes = evs.filter((e) => e.kind === 'note').sort((a, b) => fracToTicks(a.at) - fracToTicks(b.at));
   const keepRests = evs.filter((e) => e.kind === 'rest' && e.dur.tuplet);
@@ -238,6 +250,10 @@ function fillBar(s: ScoreModel, pi: number, si: number, mi: number) {
   }
   if (p < ctx.length) for (const pc of splitSpan(ctx, p, ctx.length, 'rest')) out.push({ id: newId('r'), kind: 'rest', at: ticksToFrac(pc.at), dur: pc.dur, marks: [] });
   if (!out.some((e) => e.kind === 'note')) {
+    if (vi > 0) {
+      voices.splice(vi, 1);
+      return;
+    }
     evs.splice(0, evs.length, { id: newId('r'), kind: 'rest', at: { n: 0, d: 1 }, dur: { base: 1, dots: 0 }, marks: [], measureRest: true });
     return;
   }
@@ -254,7 +270,7 @@ export function setDuration(score: ScoreModel, id: string, base: number, dots?: 
   if (!loc) return score;
   const e = loc.event;
   if (e.dur.tuplet || (e.kind === 'rest' && e.measureRest)) return score;
-  const evs = s.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[0].events;
+  const evs = s.parts[loc.pi].staves[loc.si].measures[loc.mi].voices[loc.vi].events;
   const barLen = barTicks(s.measures[loc.mi].meter);
   const start = fracToTicks(e.at);
   const newDur = { base, dots: dots ?? 0 };
@@ -272,8 +288,63 @@ export function setDuration(score: ScoreModel, id: string, base: number, dots?: 
     if (xe > xs) evs.splice(i, 1);
   }
   if (e.kind === 'note') for (const n of e.notes) if (n.tieToNext && end < barLen) delete n.tieToNext;
-  fillBar(s, loc.pi, loc.si, loc.mi);
-  rebeam(s, loc.pi, loc.si, loc.mi);
+  fillBar(s, loc.pi, loc.si, loc.mi, loc.vi);
+  rebeam(s, loc.pi, loc.si, loc.mi, loc.vi);
+  markEdited(s, loc.mi);
+  return s;
+}
+
+/**
+ * Move a note to the other voice of its staff, at the same place and length (two voices per staff): a single note
+ * of a chord goes on its own, otherwise the whole event. It joins a chord there that starts and ends with it (note
+ * ids are kept, so a selection by note follows); any other note or a tuplet in the way is the user's to move first,
+ * since filling the bar would drop whatever overlaps. Ties into and out of the moved notes are dropped, since a tie
+ * can't cross between voices.
+ */
+export function moveToVoice(score: ScoreModel, id: string): ScoreModel | string {
+  const s = clone(score);
+  const loc = locate(s, id);
+  if (!loc || loc.event.kind !== 'note') return score;
+  if (s.parts[loc.pi].drum) return 'A drum staff has one voice.';
+  const e = loc.event;
+  if (e.dur.tuplet) return 'Notes in a tuplet stay in their voice.';
+  const sm = s.parts[loc.pi].staves[loc.si].measures[loc.mi];
+  const to = loc.vi === 0 ? 1 : 0;
+  const start = fracToTicks(e.at);
+  const end = start + durTicks(e);
+  const dst = sm.voices[to]?.events ?? [];
+  const join = dst.find((x) => x.kind === 'note' && fracToTicks(x.at) === start && durTicks(x) === durTicks(e)) as NoteEvent | undefined;
+  const over = (x: Event) => x !== join && fracToTicks(x.at) < end && fracToTicks(x.at) + durTicks(x) > start;
+  const other = to ? 'lower' : 'upper';
+  if (dst.some((x) => over(x) && x.kind === 'note')) return `The ${other} voice already has a note there.`;
+  if (dst.some((x) => over(x) && x.dur.tuplet)) return `The ${other} voice has a tuplet there.`;
+  const whole = !(loc.note && e.notes.length > 1);
+  const moving = whole ? e.notes : [loc.note!];
+  const list = eventsOf(s, loc.pi, loc.si, loc.vi);
+  const prev = list[list.findIndex((x) => x.e === e) - 1];
+  if (prev?.e.kind === 'note') {
+    for (const pn of prev.e.notes) if (pn.tieToNext && moving.some((m) => m.pitch === pn.pitch)) {
+      delete pn.tieToNext;
+      markEdited(s, prev.mi);
+    }
+  }
+  for (const n of moving) delete n.tieToNext;
+  const src = sm.voices[loc.vi].events;
+  if (whole) src[loc.ei] = { id: newId('r'), kind: 'rest', at: e.at, dur: { ...e.dur }, marks: [] };
+  else e.notes = e.notes.filter((n) => n !== loc.note);
+  if (!sm.voices[to]) sm.voices[to] = { events: [] };
+  const target = sm.voices[to].events;
+  if (join) {
+    // A pitch the chord already has sounds once; the moved event's marks come along.
+    join.notes.push(...moving.filter((m) => !join.notes.some((n) => n.pitch === m.pitch)));
+    join.notes.sort((a, b) => a.pitch - b.pitch);
+    if (whole) join.marks = [...new Set([...join.marks, ...e.marks])];
+  } else target.push(whole ? e : { id: newId('n'), kind: 'note', at: { ...e.at }, dur: { ...e.dur }, marks: [], notes: moving });
+  // Fill the target first: when the source is the lower voice and empties, filling it removes it and shifts indexes.
+  fillBar(s, loc.pi, loc.si, loc.mi, to);
+  rebeam(s, loc.pi, loc.si, loc.mi, to);
+  fillBar(s, loc.pi, loc.si, loc.mi, loc.vi);
+  rebeam(s, loc.pi, loc.si, loc.mi, loc.vi);
   markEdited(s, loc.mi);
   return s;
 }
@@ -361,7 +432,8 @@ function applyKey(s: ScoreModel, key: KeySig, from: number) {
   }
   for (const [pi, p] of s.parts.entries()) {
     if (p.drum) continue;
-    for (let si = 0; si < p.staves.length; si++) eventsOf(s, pi, si).forEach(({ mi, e }, i, list) => {
+    // Every voice (a staff has at most two): the lower one is respelled like the upper one, each along its own line.
+    for (let si = 0; si < p.staves.length; si++) for (let vi = 0; vi < 2; vi++) eventsOf(s, pi, si, vi).forEach(({ mi, e }, i, list) => {
       if (e.kind !== 'note' || mi < from || mi >= to) return;
       const prev = list[i - 1];
       for (const n of e.notes) {
