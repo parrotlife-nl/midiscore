@@ -51,6 +51,7 @@ import {
 import { ICON, drawRoll, exportReminderBanner, h, mountShelf, mountStorageView, putOnShelfButton, select, type ExportReminderBanner, type LiveNote, type StorageView } from '@miditools/ui';
 import { isMusicXml, readMusicXml } from './musicxml';
 import { deviceOf, drumMapFor, setDevice } from './devices';
+import { estimateTempo, type TempoEstimate } from './tempoestimate';
 import * as C from './editor/commands';
 import { AudioClock } from './audioclock';
 import { Player, soundingAt } from './player';
@@ -128,6 +129,8 @@ export class App {
   settings: TranscriptionSettings = defaultSettings();
   history: C.History | null = null;
   info: TranscriptionInfo | null = null;
+  /** Tempo and bar 1 estimated from a take without clock, with the take it belongs to; shown until used or replaced. */
+  tempoEstimate: { raw: RawRecording; est: TempoEstimate } | null = null;
   selection: string | null = null;
   view: 'page' | 'scroll' = 'page';
   zoom = 40;
@@ -456,9 +459,35 @@ export class App {
     if (usedClock) {
       const bpm = this.clockBpm();
       if (bpm) this.settings.bpm = bpm;
-    }
+    } else this.estimateTempo(this.raw);
     this.retranscribe(true);
     this.flash(`Recorded ${Math.round((stop - rec.startT) / 1000)} s. Transcribed ${this.score?.measures.length ?? 0} bars.`);
+  }
+
+  /**
+   * Without clock, the take's timing is the BPM setting and the moment Record was pressed (or the count-in's end).
+   * The estimate from the notes (§6.2) is offered only when it tells something else: another tempo, or bar 1 elsewhere.
+   */
+  private estimateTempo(raw: RawRecording) {
+    this.tempoEstimate = null;
+    const est = estimateTempo(raw, this.settings.meter, this.channels.filter((c) => c.drum).map((c) => c.channel));
+    if (!est) return;
+    const beat = beatMs(raw.timing.bpm ?? this.settings.bpm, this.settings.meter);
+    const barMs = beatsOf(this.settings.meter).beats * beat;
+    const shift = Math.abs((((est.origin - (raw.timing.origin ?? 0)) % barMs) + barMs) % barMs);
+    if (Math.abs(est.bpm - (raw.timing.bpm ?? 0)) <= 1 && Math.min(shift, barMs - shift) < beat / 8) return;
+    this.tempoEstimate = { raw, est };
+  }
+
+  /** Re-time the take from the estimate: the notes stay as captured, only where the beat is changes. */
+  private useTempoEstimate() {
+    const t = this.tempoEstimate;
+    if (!t || t.raw !== this.raw) return;
+    this.changeTranscription(() => {
+      this.raw = { ...t.raw, timing: { ...t.raw.timing, bpm: t.est.bpm, origin: t.est.origin } };
+      this.settings.bpm = t.est.bpm;
+      this.tempoEstimate = null;
+    });
   }
 
   play() {
@@ -1528,6 +1557,11 @@ export class App {
     if (cands && cands.length === 2 && cands[0].score > 0) {
       const alt = cands.find((c) => c.fifths !== key.fifths || c.mode !== key.mode);
       if (alt) root.append(h('p', { class: 'lbl' }, `Detected: ${keyName(cands[0])} — or `, h('button', { class: 'linkbtn', onclick: () => setKey({ fifths: alt.fifths, mode: alt.mode }) }, `${keyName(alt)}?`)));
+    }
+    const te = this.tempoEstimate;
+    if (te && te.raw === this.raw) {
+      root.append(h('p', { class: 'suggest' }, `From the notes: ♩ = ${te.est.bpm}, bar 1 on the first strong beat. `,
+        h('button', { class: 'btn', onclick: () => this.useTempoEstimate() }, 'Use this tempo')));
     }
     const mg = this.info?.meterGuess;
     if (mg && meterStr(mg) !== meterStr(this.settings.meter)) {
