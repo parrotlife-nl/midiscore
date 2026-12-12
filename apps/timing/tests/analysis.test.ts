@@ -112,8 +112,32 @@ describe('ping matching', () => {
     };
     const a = analyzePings(raw, { floorMs: 0.01, stoppedEarly: false });
     expect(a.result).toMatchObject({ sent: 300, lost: 3, median: 2, spread: 0 });
-    expect(a.judgement.verdict).toBe('tight');
-    expect(a.judgement.advice).toMatch(/3 of 300 pings were lost/);
+    // A lost ping is a counted fault: the run is loose, as a dropped pulse makes a clock loose.
+    expect(a.judgement.verdict).toBe('loose');
+    expect(a.judgement.reason).toBe('Loose: 3 of 300 pings were lost.');
+    expect(a.judgement.advice).toMatch(/3 of 300 pings were lost: check the cable/);
+  });
+
+  test('a growing delay is a queue: loose, named, even when most pings come back too late to match', () => {
+    // As on the real 18i8 at 1000 CC/s: the delay grows ~95 ms per second, and after ~10 s nothing matches any more.
+    const pings = Array.from({ length: 500 }, (_, i) => {
+      const sent = i * 60;
+      const delay = 2 + sent * 0.095;
+      return { sent, note: 36 + (i % 50), velocity: 1, returned: delay <= 1000 ? sent + delay : null };
+    });
+    const lost = pings.filter((p) => p.returned === null).length;
+    const a = analyzePings({ kind: 'pings', loadPerSecond: 1000, unmatched: lost - 20, pings }, { floorMs: 0.1, stoppedEarly: false });
+    expect(a.judgement.verdict).toBe('loose');
+    expect(a.judgement.advice).toMatch(/^Messages queue up: the delay grows by 95 ms per second and \d+ of 500 pings came back too late or not at all\. At 1000 CC messages per second DIN is congested/);
+  });
+
+  test('losses that are all unmatched returns on a quiet, steady line point at the browser, not the cable', () => {
+    // As in Firefox: scattered pings whose returns came back at times that cannot be theirs.
+    const pings = Array.from({ length: 500 }, (_, i) => ({ sent: i * 60, note: 36 + (i % 50), velocity: 1, returned: i % 17 === 4 ? null : i * 60 + 0.9 + (i % 7) * 0.1 }));
+    const lost = pings.filter((p) => p.returned === null).length;
+    const a = analyzePings({ kind: 'pings', loadPerSecond: 0, unmatched: lost, pings }, { floorMs: 0.02, stoppedEarly: false });
+    expect(a.judgement.verdict).not.toBe('loose');
+    expect(a.judgement.advice).toBe(`${lost} of 500 pings came back with times that cannot be theirs: this browser's MIDI timestamps are unreliable, so those are left out. The cable is fine; measure in Chrome or Edge for exact figures.`);
   });
 
   test('under load, congestion advice', () => {
