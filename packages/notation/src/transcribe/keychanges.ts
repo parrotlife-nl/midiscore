@@ -1,10 +1,10 @@
 /**
  * Key changes (Score proposal §6.8, phase 3): key detection on sliding 8-bar windows, proposing a change only where a
- * new key signature lasts at least 8 bars. A pure function of the transcribed score, shaped to move into notation's
- * transcription unchanged (TranscriptionInfo.keyChanges); until then Score runs it after transcribing.
+ * new key signature lasts at least 8 bars. A pure function of the transcribed score, run after transcription.
  */
 import { detectKey, type KeyCandidate, type KeySig } from '@miditools/core';
-import { durTicks, type ScoreModel } from '@miditools/notation';
+import type { ScoreModel } from '../model/score';
+import { durTicks } from './beams';
 
 export interface KeyChange {
   /** Bar index (0-based) where the new key starts. */

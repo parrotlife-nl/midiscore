@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as F from '../../../tests/fixtures/build';
 import { file, run } from '../../../tests/helpers';
-import { detectKeyChanges } from '../src/keychanges';
+import { detectKeyChanges } from '../src/transcribe/keychanges';
 
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 /** Bars of quarter notes walking up and down a key's major scale from its tonic (MIDI pitch class), tonic stressed. */
