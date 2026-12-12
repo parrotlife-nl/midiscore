@@ -85,6 +85,51 @@ test('a detected key change is proposed and applied with one click', async ({ pa
   await expectNotation(page);
 });
 
+test('grace notes are selected and deleted, and a trill is toggled, with undo', async ({ page }) => {
+  await page.goto('/score/');
+  // C D (grace E♭) E F in quarters, then a whole-note G tied into bar 3.
+  const notes = [
+    { ch: 0, p: 60, on: 0, len: 470 }, { ch: 0, p: 62, on: 480, len: 470 }, { ch: 0, p: 63, on: 925, len: 30 },
+    { ch: 0, p: 64, on: 960, len: 470 }, { ch: 0, p: 65, on: 1440, len: 470 }, { ch: 0, p: 67, on: 1920, len: 2870 },
+  ];
+  await page.locator('input[type=file]').setInputFiles({ name: 'grace.mid', mimeType: 'audio/midi', buffer: Buffer.from(smf(notes)) });
+  await expectNotation(page);
+  const inspector = page.locator('#inspector');
+  // Select D, then → reaches the grace note.
+  await page.locator('#score g.measure').first().locator('g.note').nth(1).dispatchEvent('click');
+  await expect(inspector).toContainText('D4, quarter');
+  await page.keyboard.press('ArrowRight');
+  await expect(inspector).toContainText(/[DE][♯♭]4, grace note/);
+  await expect(inspector.getByRole('button', { name: 'Quarter' })).toHaveCount(0);
+  const before = await page.locator('#score g.note').count();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#score g.note')).toHaveCount(before - 1);
+  await expect(inspector).toContainText('E4, quarter');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#score g.note')).toHaveCount(before);
+  // Deleting E takes its grace along, and the rest left there is selected, so a second Delete changes nothing.
+  await page.locator('#score g.measure').first().locator('g.note').nth(3).dispatchEvent('click');
+  await expect(inspector).toContainText('E4, quarter');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#score g.note')).toHaveCount(before - 2);
+  await expect(inspector).toContainText('Rest, quarter');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#score g.note')).toHaveCount(before - 2);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#score g.note')).toHaveCount(before);
+  // Trill on the tied G: the button turns on and a trill is drawn; undo takes it away.
+  await page.locator('#score g.measure').nth(1).locator('g.note').first().dispatchEvent('click');
+  await expect(inspector).toContainText('G4, whole');
+  await inspector.getByRole('button', { name: 'Trill' }).click();
+  await expect(page.locator('#score g.trill')).toHaveCount(1);
+  await expect(inspector.getByRole('button', { name: 'Trill' })).toHaveClass(/\bon\b/);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#score g.trill')).toHaveCount(0);
+  await page.keyboard.press('w');
+  await expect(page.locator('#score g.trill')).toHaveCount(1);
+  await expectNotation(page);
+});
+
 test('two voices on a staff: the lower voice is selected and edited, and notes move between voices', async ({ page }) => {
   await page.goto('/score/');
   // Bar 1: a held whole-note C4 under moving quarters; bar 2: one line of quarters.
