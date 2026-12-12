@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import JSZip from 'jszip';
 import { exportMusicXml } from '@miditools/notation';
@@ -38,5 +39,29 @@ describe('opening MusicXML (§5.8)', () => {
     await expect(readMusicXml(enc('<?xml version="1.0"?><score-timewise/>'))).rejects.toThrow(/timewise/);
     await expect(readMusicXml(enc('<?xml version="1.0"?><svg/>'))).rejects.toThrow(/not a MusicXML score/);
     await expect(readMusicXml(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]))).rejects.toThrow(/damaged/);
+  });
+
+  // Written by hand, not by our exporter, so the reader is checked against MusicXML as the standard defines it.
+  // divisions 4 (a quarter is 4). Bar 1: G major, 4/4, treble over bass; bar 2: B♭ major, 3/4.
+  const HAND = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf-8');
+
+  test('a hand-written grand staff: pitches, durations, tie, second staff, key and time change', async () => {
+    const s = await readMusicXml(enc(HAND));
+    expect(s.meta.title).toBe('Hand');
+    expect(s.measures.map((m) => [m.meter.count, m.meter.unit, m.key?.fifths])).toEqual([[4, 4, 1], [3, 4, -2]]);
+    expect(s.parts).toHaveLength(1);
+    const [p] = s.parts;
+    expect([p.name, p.abbr, p.staves.length]).toEqual(['Piano', 'Pno.', 2]);
+    expect(p.staves.map((st) => st.clefs[0].clef)).toEqual(['treble', 'bass']);
+    // Each event as pitch(es) or "r", base value and dots, start in quarters; a tied note ends in "~".
+    const bar = (si: number, mi: number) =>
+      p.staves[si].measures[mi].voices[0].events.map((e) => {
+        const what = e.kind === 'rest' ? 'r' : e.notes.map((n) => `${n.pitch}${n.spelling.step}${n.spelling.alter || ''}${n.tieToNext ? '~' : ''}`).join('+');
+        return `${what}/${e.dur.base}${'.'.repeat(e.dur.dots)}@${(e.at.n / e.at.d) * 4}`;
+      });
+    expect(bar(0, 0)).toEqual(['76E/4@0', '78F1~/2.@1']);
+    expect(bar(0, 1)).toEqual(['78F1/4@0', 'r/2@1']);
+    expect(bar(1, 0)).toEqual(['43G/1@0']);
+    expect(bar(1, 1)).toEqual(['46B-1/8@0', '50D/2.@0.5']);
   });
 });
