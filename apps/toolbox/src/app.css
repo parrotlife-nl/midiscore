@@ -195,3 +195,5 @@ kbd { font-family: var(--font-num); border: 1px solid var(--line); border-radius
 #files .storage { margin-top: var(--s4); }
 #files .storage > summary { cursor: pointer; color: var(--text-dim); font-size: var(--fs-label); }
 #files .storage .mt-storage-title { display: none; } /* the summary line already says it */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.summary table.tracks td .btn.small { padding: 0 var(--s2); min-height: 22px; }

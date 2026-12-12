@@ -133,6 +133,12 @@ export const toolboxCases: Record<string, ToolboxCase> = {
       }),
     ],
   },
+  'extract-track-drums': {
+    description: 'Track 3 (unnamed drums on channel 1) on its own, moved to channel 10; the tempo change that sits in track 2 comes along.',
+    step: { op: 'extractTrack', track: 3, drums: true },
+    input: () => smf({ tracks: [conductor(), [name('Piano'), tempo(960, 90), ...notes(melody(0), 0)], [program(0, 0, 0), ...notes(drums, 0)]], ends: [1920, 1920, 1920] }),
+    expected: () => [smf({ tracks: [[...conductor(), tempo(960, 90)], [program(0, 9, 0), ...notes(drums, 9)]], ends: [1920, 1920] })],
+  },
   'split-per-channel': {
     description: 'One file per channel, each with the tempo track; a track with two channels is divided between files.',
     step: { op: 'splitPerChannel' },
