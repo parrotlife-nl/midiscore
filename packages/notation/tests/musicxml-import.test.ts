@@ -29,8 +29,8 @@ describe('MusicXML import report and extras', () => {
   test('a file from another editor: kept elements, a report of the rest, and the notes', () => {
     const { score, report } = importMusicXmlReport(FOREIGN);
     expect(report).toEqual([
-      'Kept as written: <barline>, <lyric>.',
-      'Not imported: <fermata>, <print>, <transpose>, <words>.',
+      'Kept but not editable: 1 lyric line, 1 repeat sign.',
+      'Not imported: 1 fermata, 1 layout instruction, 1 text direction, 1 transposition.',
     ]);
     const evs = score.parts[0]!.staves[0]!.measures[0]!.voices[0]!.events;
     expect(evs.map((e) => (e.kind === 'note' ? e.notes[0]!.pitch : null))).toEqual([60, 64]);
@@ -48,12 +48,12 @@ describe('MusicXML import report and extras', () => {
 
   test('a plain final barline is the score\'s end barline, not an extra', () => {
     const plain = FOREIGN.replace('<repeat direction="backward"/>', '');
-    expect(importMusicXmlReport(plain).report[0]).toBe('Kept as written: <lyric>.');
+    expect(importMusicXmlReport(plain).report[0]).toBe('Kept but not editable: 1 lyric line.');
   });
 
   test('a metronome mark without a sound tempo is reported, since its tempo is not read', () => {
     const bare = FOREIGN.replace('<sound tempo="120"/>', '');
-    expect(importMusicXmlReport(bare).report[1]).toContain('<metronome>');
+    expect(importMusicXmlReport(bare).report[1]).toContain('1 metronome mark');
   });
 
   test.each([
@@ -110,6 +110,36 @@ describe('MusicXML import flags problems in the file', () => {
   });
 
   test('a duration that does not match the written type is flagged', () => {
-    expect(importMusicXmlReport(bar(note(9, 'quarter') + note(9, 'quarter'))).report).toEqual(['Bar 1 of Piano: 2 notes\' <duration> do not match their <type>.']);
+    expect(importMusicXmlReport(bar(note(9, 'quarter') + note(9, 'quarter'))).report).toEqual(['Bar 1 of Piano: 2 notes last longer or shorter than their written value.']);
   });
 });
+
+describe('MusicXML import report wording', () => {
+  const part = (body: string) => `<?xml version="1.0"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+<part id="P1">${body}</part></score-partwise>`;
+  const m = (n: number, inner: string) => `<measure number="${n}">${n === 1 ? '<attributes><divisions>1</divisions><time><beats>1</beats><beat-type>4</beat-type></time></attributes>' : ''}${inner}</measure>`;
+  const n = (extra = '', notations = '') => `<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>${notations ? `<notations>${notations}</notations>` : ''}${extra}</note>`;
+  const ly = (num: number, t: string) => `<lyric number="${num}"><text>${t}</text></lyric>`;
+
+  test('counts lyric lines, not syllables, and endings, repeats and other barlines apart', () => {
+    const xml = part(
+      m(1, '<barline location="left"><ending number="1" type="start"/></barline>' + n(ly(1, 'a') + ly(2, 'b'))) +
+        m(2, n(ly(1, 'c') + ly(2, 'd')) + '<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline>') +
+        m(3, '<barline location="left"><ending number="2" type="start"/></barline>' + n(ly(1, 'e')) + '<barline location="right"><bar-style>light-light</bar-style></barline>') +
+        m(4, n()),
+    );
+    expect(importMusicXmlReport(xml).report).toEqual(['Kept but not editable: 2 lyric lines, 2 repeat endings, 1 repeat sign, 1 special barline.']);
+  });
+
+  test('plural names sorted by count, and unnamed elements as other markings', () => {
+    const xml = part(m(1, n('', '<fermata/><fermata/><arpeggiate/><fermata/>') + '<bookmark id="b"/><link href="x"/>'));
+    expect(importMusicXmlReport(xml).report).toEqual(['Not imported: 3 fermatas, 1 arpeggio, 2 other markings (bookmark, link).']);
+  });
+
+  test('a single mismatch reads in the singular', () => {
+    const xml = part(m(1, '<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>half</type></note>'));
+    expect(importMusicXmlReport(xml).report).toEqual(['Bar 1 of Voice: a note lasts longer or shorter than its written value.']);
+  });
+});
+
