@@ -39,6 +39,8 @@ export interface RollHost {
   /** The token of the last step if it is still the last one and its input unchanged; otherwise anything else. */
   token(): number;
   seek(tick: number): void;
+  /** A loop range set or changed on the ruler. */
+  setLoop(range: [number, number]): void;
   selectionChanged(): void;
 }
 
@@ -48,7 +50,9 @@ type Drag =
   | { kind: 'draw'; lane: Lane; pitch: number; start: number; end: number }
   | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; add: Set<string> }
   | { kind: 'velbar'; note: Note; vel: number }
-  | { kind: 'velline'; x0: number; v0: number; x1: number; v1: number };
+  | { kind: 'velline'; x0: number; v0: number; x1: number; v1: number }
+  /** On the ruler: a click moves the playhead, a drag sets a loop of whole bars, dragging a loop edge moves it. */
+  | { kind: 'ruler'; x0: number; edge: 0 | 1 | null; moved: boolean; shift: boolean };
 
 /** Keyboard nudges of one kind in a row merge into one step, built from the notes as they were before the first. */
 interface Nudge {
@@ -141,7 +145,7 @@ export class EditableRoll {
     this.status = mk('p', { class: 'rollstatus lbl', role: 'status', 'aria-live': 'polite', 'aria-label': 'Selection' });
     this.el.append(tools, area, this.status);
     this.setTool('select');
-    this.status.textContent = 'Click a note to select it; drag to select several. Alt or Draw adds notes.';
+    this.status.textContent = 'Click a note to select it; drag to select several. Alt or Draw adds notes. Click the bar ruler to move the playhead; drag along it to loop.';
 
     this.scroller.addEventListener('scroll', () => this.draw());
     this.scroller.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
@@ -221,6 +225,25 @@ export class EditableRoll {
     const ns = this.selectedNotes();
     if (!ns.length) return null;
     return [Math.min(...ns.map((n) => n.start)), Math.max(...ns.map((n) => n.end))];
+  }
+
+  /** Which loop edge is under x on the ruler, if any. */
+  private loopEdgeAt(x: number): 0 | 1 | null {
+    if (!this.loop) return null;
+    if (Math.abs(x - this.x(this.loop[0])) <= 6) return 0;
+    if (Math.abs(x - this.x(this.loop[1])) <= 6) return 1;
+    return null;
+  }
+
+  /** The bar line nearest to x, so loop edges always sit on bar lines. */
+  private barEdgeAt(x: number): number {
+    const t = this.tickAt(x);
+    let best = 0;
+    for (const b of this.bars) {
+      for (const edge of [b.tick, b.tick + b.len]) if (Math.abs(edge - t) < Math.abs(best - t)) best = edge;
+      if (b.tick > t + b.len) break;
+    }
+    return best;
   }
 
   barRange(range: [number, number]): [number, number] {
@@ -368,7 +391,7 @@ export class EditableRoll {
       const n = ns[0];
       text = `1 note selected: ${n.ch === 9 ? drumName(n.pitch) : noteName(n.pitch)}, ${bbt(this.bars, n.start)}, velocity ${n.vel}`;
     } else if (ns.length) text = `${ns.length} notes selected`;
-    else text = 'Click a note to select it; drag to select several. Alt or Draw adds notes.';
+    else text = 'Click a note to select it; drag to select several. Alt or Draw adds notes. Click the bar ruler to move the playhead; drag along it to loop.';
     this.status.textContent = text;
     this.el.dataset.selected = String(ns.length);
     this.host.selectionChanged();
@@ -456,6 +479,10 @@ export class EditableRoll {
       g.fillStyle = c.text;
       g.globalAlpha = 0.05;
       g.fillRect(this.x(this.loop[0]), RULER_H, this.x(this.loop[1]) - this.x(this.loop[0]), noteBottom - RULER_H);
+      g.globalAlpha = 0.5;
+      g.fillStyle = c.focus;
+      g.fillRect(Math.round(this.x(this.loop[0])) - 1, RULER_H, 1, noteBottom - RULER_H);
+      g.fillRect(Math.round(this.x(this.loop[1])), RULER_H, 1, noteBottom - RULER_H);
       g.globalAlpha = 1;
     }
     // original underneath
@@ -560,10 +587,21 @@ export class EditableRoll {
     g.rect(LABEL_W, 0, w - LABEL_W, RULER_H);
     g.clip();
     if (this.loop) {
-      g.fillStyle = c.textdim;
-      g.globalAlpha = 0.35;
-      g.fillRect(this.x(this.loop[0]), 0, this.x(this.loop[1]) - this.x(this.loop[0]), RULER_H - 1);
+      // The loop as a band with a marker at each end, which can be dragged.
+      const [la, lb] = [this.x(this.loop[0]), this.x(this.loop[1])];
+      g.fillStyle = c.focus; // not the playhead's colour, so the two never look alike
+      g.globalAlpha = 0.3;
+      g.fillRect(la, 0, lb - la, RULER_H - 1);
       g.globalAlpha = 1;
+      for (const [ex, dir] of [[la, 1], [lb, -1]] as const) {
+        g.fillRect(Math.round(ex) - 1, 0, 2, RULER_H - 1);
+        g.beginPath();
+        g.moveTo(ex, 0);
+        g.lineTo(ex + dir * 7, 0);
+        g.lineTo(ex, 7);
+        g.closePath();
+        g.fill();
+      }
     }
     g.font = `11px ${c.fontnum}`;
     let lastLabel = -1e9;
@@ -645,12 +683,12 @@ export class EditableRoll {
     if (x > this.w || y > this.h) return; // on a scrollbar
     this.scroller.focus();
     const ppq = this.data.ppq;
-    if (y < RULER_H) {
-      this.host.seek(Math.max(0, e.shiftKey ? Math.round(this.tickAt(x)) : snapTo(this.tickAt(x), this.step)));
-      return;
-    }
     e.preventDefault();
     this.scroller.setPointerCapture(e.pointerId);
+    if (y < RULER_H) {
+      this.drag = { kind: 'ruler', x0: x, edge: this.loopEdgeAt(x), moved: false, shift: e.shiftKey };
+      return;
+    }
     if (y > this.h - VEL_H) {
       const t = this.tickAt(x);
       let best: Note | null = null;
@@ -722,9 +760,29 @@ export class EditableRoll {
 
   private onMove(e: PointerEvent) {
     const d = this.drag;
-    if (!d) return;
     const { x, y } = this.local(e);
+    if (!d) {
+      // Show what the ruler does before it is used.
+      this.scroller.style.cursor = y < RULER_H && x > LABEL_W ? (this.loopEdgeAt(x) !== null ? 'ew-resize' : 'pointer') : '';
+      return;
+    }
     const free = e.shiftKey || !this.step;
+    if (d.kind === 'ruler') {
+      if (!d.moved && Math.abs(x - d.x0) < 4) return;
+      d.moved = true;
+      if (d.edge !== null && this.loop) {
+        const t = this.barEdgeAt(x);
+        const other = this.loop[1 - d.edge];
+        // An edge dragged past the other one swaps roles, so the loop never turns inside out.
+        this.loop = t === other ? this.loop : [Math.min(t, other), Math.max(t, other)];
+        if (t !== other) d.edge = t < other ? 0 : 1;
+      } else {
+        const [a, b] = [this.tickAt(Math.min(d.x0, x)), this.tickAt(Math.max(d.x0, x))];
+        this.loop = this.barRange([Math.max(0, a), Math.max(0, b)]);
+      }
+      this.draw();
+      return;
+    }
     if (d.kind === 'move') {
       if (!d.moved && Math.abs(x - d.x0) < 3 && Math.abs(y - d.y0) < 3) return;
       d.moved = true;
@@ -760,6 +818,11 @@ export class EditableRoll {
     this.drag = null;
     if (!d) return;
     if (this.scroller.hasPointerCapture(e.pointerId)) this.scroller.releasePointerCapture(e.pointerId);
+    if (d.kind === 'ruler') {
+      if (d.moved && this.loop) this.host.setLoop(this.loop);
+      else this.host.seek(Math.max(0, d.shift ? Math.round(this.tickAt(d.x0)) : snapTo(this.tickAt(d.x0), this.step)));
+      return;
+    }
     const sel = this.selectedNotes();
     if (d.kind === 'move' && d.moved && (d.dt || d.dp)) {
       this.host.edit(sel.map((n) => ({ t: 'move', n: n.on, dt: d.dt, dp: d.dp })), sel.length === 1 ? 'Move note' : `Move ${sel.length} notes`, sel.map((n) => ({ ...tgt(n), start: n.start + d.dt, end: n.end + d.dt, pitch: n.pitch + d.dp })));

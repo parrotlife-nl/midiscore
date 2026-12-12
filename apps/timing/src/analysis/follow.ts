@@ -62,6 +62,10 @@ export interface FollowOptions {
 
 /** Notes per 16th parity needed before an even/odd difference counts as swing. */
 const SWING_MIN_NOTES = 16;
+/** Smallest even/odd difference that counts as swing, in ms: below it, it is too small to hear as swing. */
+const SWING_MIN_MS = 3;
+/** ...and in multiples of the precision floor, so timestamp coarseness alone never reads as swing. */
+const SWING_MIN_FLOORS = 3;
 
 /**
  * Swing: odd 16ths sit a steady amount after (or before) the even ones, further apart than either group spreads.
@@ -74,7 +78,7 @@ export function swing(offsets: readonly number[], slots: readonly number[], floo
   const e = followSpread(even);
   const o = followSpread(odd);
   const d = o.offset - e.offset;
-  return Math.abs(d) >= Math.max(3, 3 * floorMs) && Math.abs(d) > Math.max(e.spread, o.spread) ? d : null;
+  return Math.abs(d) >= Math.max(SWING_MIN_MS, SWING_MIN_FLOORS * floorMs) && Math.abs(d) > Math.max(e.spread, o.spread) ? d : null;
 }
 
 export function analyzeFollow(raw: FollowRaw, o: FollowOptions): { result: FollowResult; judgement: Judgement } {
