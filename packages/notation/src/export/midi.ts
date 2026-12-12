@@ -2,26 +2,26 @@
  * MIDI file export (proposal §5.7): SMF type 1, one track per channel with track names, tempo, time and key
  * signature. "as notated" from the score model, "as played" from the raw recording with its own timing.
  */
-import { buildTimeline, chordText, extractNotes, noteTracks, toTrack, writeSmf, type MidiEvent, type RawRecording, type SmfNote } from '@miditools/core';
+import { buildTimeline, chordText, extractNotes, noteTracks, toTrack, writeSmf, type EventData, type RawRecording, type SmfNote, type Track } from '@miditools/core';
 import type { ScoreModel } from '../model/score';
 import type { ChannelSettings } from '../model/settings';
 import { perform } from '../playback/perform';
 
-function conductor(score: ScoreModel, barStarts: number[], extraText: { at: number; text: string }[]): MidiEvent[] {
-  const evs: { t: number; e: MidiEvent }[] = [];
-  evs.push({ t: 0, e: { deltaTime: 0, meta: true, type: 'trackName', text: score.meta.title || 'Untitled' } });
+function conductor(score: ScoreModel, barStarts: number[], extraText: { at: number; text: string }[]): Track {
+  const evs: { t: number; e: EventData }[] = [];
+  evs.push({ t: 0, e: { meta: true, type: 'trackName', text: score.meta.title || 'Untitled' } });
   let prevMeter = '';
   score.measures.forEach((m, i) => {
     const t = barStarts[i];
     const mk = `${m.meter.count}/${m.meter.unit}`;
     if (mk !== prevMeter) {
-      evs.push({ t, e: { deltaTime: 0, meta: true, type: 'timeSignature', numerator: m.meter.count, denominator: m.meter.unit, metronome: 24, thirtyseconds: 8 } });
+      evs.push({ t, e: { meta: true, type: 'timeSignature', numerator: m.meter.count, denominator: m.meter.unit, metronome: 24, thirtyseconds: 8 } });
       prevMeter = mk;
     }
-    if (m.key) evs.push({ t, e: { deltaTime: 0, meta: true, type: 'keySignature', key: m.key.fifths, scale: m.key.mode === 'minor' ? 1 : 0 } });
-    if (m.tempo !== undefined) evs.push({ t, e: { deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: Math.round(60000000 / m.tempo) } });
+    if (m.key) evs.push({ t, e: { meta: true, type: 'keySignature', key: m.key.fifths, scale: m.key.mode === 'minor' ? 1 : 0 } });
+    if (m.tempo !== undefined) evs.push({ t, e: { meta: true, type: 'setTempo', microsecondsPerBeat: Math.round(60000000 / m.tempo) } });
   });
-  for (const x of extraText) evs.push({ t: x.at, e: { deltaTime: 0, meta: true, type: 'text', text: x.text } });
+  for (const x of extraText) evs.push({ t: x.at, e: { meta: true, type: 'text', text: x.text } });
   return toTrack(evs);
 }
 
