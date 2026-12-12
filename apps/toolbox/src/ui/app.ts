@@ -8,7 +8,7 @@ import { isEditStep, type Edit, type EditStep } from '../edit';
 import { History } from '../history';
 import { findProblems } from '../inspect/problems';
 import { deviceFindings } from '../ops/device';
-import { fileLength, isDrumTrack, meterMap, pairNotes, ppqOf, trackName, type Note } from '../notes';
+import { fileLength, isDrumTrack, meterMap, pairNotes, trackName, type Note } from '../notes';
 import { OPERATIONS, getOp, runStep } from '../ops';
 import type { NamedFile, OpGroup, OpResult, Operation, Options, Step } from '../types';
 import { devices, mappingTable, OutputPicker } from './device';
@@ -58,19 +58,6 @@ const GROUPS: [OpGroup, string][] = [
 /** Above these the page says the file is large and the roll may be cut short. */
 const LARGE_NOTES = 20_000;
 const LARGE_BYTES = 2_000_000;
-
-/**
- * A track that plays drums on another channel than 10 (an export from a DAW, say): only General MIDI drum notes, all
- * of them short. Used to tick "Play it as drums" when extracting it; the user sees the box and can untick it.
- */
-function looksLikeDrums(file: NamedFile['file'], ti: number): boolean {
-  const t = file.tracks[ti];
-  if (!t || isDrumTrack(t)) return false;
-  const ns = pairNotes(file).filter((n) => n.track === ti);
-  if (ns.length < 8) return false;
-  const short = ns.filter((n) => n.end - n.start <= ppqOf(file) / 2).length;
-  return ns.every((n) => n.pitch >= 27 && n.pitch <= 87) && short >= ns.length * 0.8 && new Set(ns.map((n) => n.pitch)).size >= 3;
-}
 
 export class App {
   files: Opened[] = [];
@@ -321,6 +308,15 @@ export class App {
     this.changed();
   }
 
+  /** Picks an operation from elsewhere on the page and brings its form into view, Apply button included. */
+  pickOpInView(op: Operation, values: Options) {
+    this.pane = 'side';
+    this.pickOp(op, values);
+    const form = this.el.side.querySelector<HTMLElement>(`[aria-label="${op.name} options"]`);
+    form?.scrollIntoView({ block: 'nearest' });
+    [...(form?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Apply')?.focus({ preventScroll: true });
+  }
+
   redo() {
     if (!this.cur?.history.canRedo) return;
     this.cur.history.redo();
@@ -547,10 +543,10 @@ export class App {
       h('table', { class: 'tracks' },
         h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Track'), h('th', {}, 'Channels'), h('th', {}, 'Notes'), h('th', {}, h('span', { class: 'sr-only' }, 'Actions')))),
         h('tbody', {}, ...s.tracks.map((t) => h('tr', {},
-          h('td', { class: 'num' }, String(t.index + 1)), h('td', {}, t.name),
+          h('td', { class: 'num' }, String(t.index + 1)), h('td', {}, t.name || (v.shown && isDrumTrack(v.shown.file.tracks[t.index]) ? h('span', { class: 'dim' }, 'Drums') : '')),
           h('td', { class: 'num' }, t.channels.join(', ') || '–'), h('td', { class: 'num' }, String(t.notes)),
           h('td', {}, t.notes && v.shown
-            ? h('button', { class: 'btn small', 'aria-label': `Extract track ${t.index + 1}`, title: 'Keep this track on its own, with the tempo and meter', onclick: () => this.pickOp(getOp('extractTrack')!, { track: t.index + 1, drums: looksLikeDrums(v.shown!.file, t.index) }) }, 'Extract')
+            ? h('button', { class: 'btn small', 'aria-label': `Extract track ${t.index + 1}`, title: 'Keep this track on its own, with the tempo and meter', onclick: () => this.pickOpInView(getOp('extractTrack')!, { track: t.index + 1 }) }, 'Extract')
             : null))))));
   }
 
