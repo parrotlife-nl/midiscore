@@ -132,3 +132,58 @@ describe('whole-ms MIDI stamps about 6 ms apart (reviewer case)', () => {
   });
 });
 
+
+describe('MIDI input grid with an offset (Windows real gear, #58)', () => {
+  const fineClock = () => quantizedClock(0.002, 0.005);
+  // A seeded spread of gaps around 3 ms, as Timing's self-test burst sends them.
+  const burst = (n: number, at: (k: number) => number) => {
+    let x = 0x5e1f;
+    const out: number[] = [];
+    let ms = 1000;
+    for (let i = 0; i < n; i++) {
+      x = (x * 1103515245 + 12345) % 2 ** 31;
+      ms += 3 + (x % 3);
+      out.push(at(ms));
+    }
+    return out;
+  };
+
+  it('finds whole milliseconds plus 0.2 as a 1 ms grid at offset 0.2, not 0.1 ms', () => {
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: burst(64, (ms) => ms + 0.2) });
+    expect(r.inputQuantumMs).toBe(1);
+    expect(r.inputGridOffsetMs).toBeCloseTo(0.2, 6);
+    expect(r.floorMs).toBe(1);
+  });
+
+  it('a short run of five stamps on an offset grid is found too', () => {
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: [1000.2, 1003.2, 1007.2, 1010.2, 1013.2] });
+    expect(r.inputQuantumMs).toBe(1);
+  });
+
+  it('a 1 ms grid with a little jitter and a few strays is still 1 ms, not 0.005', () => {
+    let x = 7;
+    const jitter = () => ((x = (x * 48271) % 2147483647) / 2147483647 - 0.5) * 0.06; // ±0.03 ms
+    const stamps = burst(64, (ms) => ms + 0.8 + jitter());
+    stamps[10] = stamps[10]! + 0.45;
+    stamps[30] = stamps[30]! + 0.37;
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: stamps });
+    expect(r.inputQuantumMs).toBe(1);
+    expect(r.inputGridOffsetMs).toBeCloseTo(0.8, 1);
+  });
+
+  it('a 0.5 ms grid at offset 0.25 is 0.5, not 1', () => {
+    const r = measureTimestampResolution({ clock: fineClock(), eventTimestamps: burst(32, (ms) => ms + 0.25 + (ms % 2) * 0.5) });
+    expect(r.inputQuantumMs).toBe(0.5);
+    expect(r.inputGridOffsetMs).toBeCloseTo(0.25, 6);
+  });
+
+  it('stamps spread evenly over the millisecond have no grid', () => {
+    let x = 3;
+    const r = measureTimestampResolution({
+      clock: fineClock(),
+      eventTimestamps: burst(64, (ms) => ms + (x = (x * 48271) % 2147483647) / 2147483647),
+    });
+    expect(r.inputQuantumMs).toBeUndefined();
+    expect(r.floorMs).toBeCloseTo(0.005, 9);
+  });
+});
