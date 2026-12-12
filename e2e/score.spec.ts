@@ -94,6 +94,16 @@ test('a note on the lower staff of a grand staff is clicked and edited', async (
   await expect(inspector).toContainText('G2, whole');
 });
 
+test('opening MusicXML says what the score keeps as written or leaves out', async ({ page }) => {
+  await page.goto('/score/');
+  const xml = readFileSync('apps/score/tests/fixtures/hand-grand-staff.musicxml', 'utf8')
+    .replace('<measure number="2">', '<measure number="2">\n      <print new-system="yes"/>')
+    .replace('<type>quarter</type><staff>1</staff></note>', '<type>quarter</type><staff>1</staff><lyric><text>la</text></lyric></note>');
+  await page.locator('input[type=file]').setInputFiles({ name: 'hand.musicxml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  await expect(page.locator('#status')).toContainText('Opened hand.musicxml: 1 part, 2 bars. Kept as written: <lyric>. Not imported: <print>.');
+  await expectNotation(page);
+});
+
 test('a voice’s device gives its drum sounds their names (§5.2)', async ({ page }) => {
   await page.goto('/score/');
   await page.locator('input[type=file]').setInputFiles({ name: 'drums.mid', mimeType: 'audio/midi', buffer: Buffer.from(drumLoop()) });
