@@ -85,7 +85,8 @@ describe('templates', () => {
   test('the write message packs data and adds the checksum', () => {
     expect(formatBytes(fillStorageWrite(korgLike, { slot: 1, channel: 1 }))).toBe('F0 42 30 00 01 51 11 01 00 F7');
     const msg = fillStorageWrite(rolandWrite, { slot: 2, deviceId: 0x10 }, [0x40, 0x00, 0x7f]);
-    expect(formatBytes(msg)).toBe(`F0 41 10 00 00 7B 12 10 02 00 00 40 00 7F ${formatBytes([storageChecksum('roland', [0x10, 0x02, 0x00, 0x00, 0x40, 0x00, 0x7f])])} F7`);
+    // 10+02+00+00+40+00+7F = 0xD1; 0xD1 mod 128 = 0x51; 128 - 0x51 = 0x2F
+    expect(formatBytes(msg)).toBe('F0 41 10 00 00 7B 12 10 02 00 00 40 00 7F 2F F7');
     expect(() => fillStorageWrite(rolandWrite, { slot: 2, deviceId: 0x10 }, [0x80])).toThrow(/7 bits/);
   });
 });

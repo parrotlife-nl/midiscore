@@ -319,6 +319,8 @@ export interface StorageReadOptions {
   /** Longest wait for the next message, ms. Default 2000. */
   timeoutMs?: number;
   clock?: TimerClock;
+  /** Cancels the read, e.g. when the user stops a backup. */
+  signal?: AbortSignal;
 }
 
 export interface StorageItemRead {
@@ -345,6 +347,7 @@ export async function readStorageItem(ports: SysexPorts, recipe: SysexStorageRec
     timeoutMs: options.timeoutMs,
     paceMs: recipe.pace_ms,
     clock: options.clock,
+    signal: options.signal,
   });
   const bytes = messages.map((m) => m.data);
   const problems = checkStorageLength(recipe, bytes);
