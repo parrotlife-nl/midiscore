@@ -9,7 +9,8 @@ export const DEVICE_BPM_MIN = 20;
 export const DEVICE_BPM_MAX = 300;
 export const ACCURACY_NEEDS_TEMPO = 'Enter the tempo set on the device to see how accurate its clock is.';
 
-export const ACCURACY_EXPLAINED = 'How far the clock runs fast (+) or slow (−) against that tempo, in parts per million.';
+// Core's tempoAccuracy counts + when the pulses come too far apart, so + is a slow clock.
+export const ACCURACY_EXPLAINED = 'How far the clock runs slow (+) or fast (−) against that tempo, in parts per million.';
 export const USE_A_POINT = 'Use a point, e.g. 120.5';
 
 /**

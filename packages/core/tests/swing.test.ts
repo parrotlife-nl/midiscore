@@ -27,6 +27,24 @@ describe('voiceTiming: swing on a ms timeline', () => {
     expect(r.swingPct).toBeCloseTo(off * 100, 6);
   });
 
+  it('straight 8ths are 50 % on the 8th grid', () => {
+    const r = voiceTiming(onsets([0, 0.5]), 1);
+    expect(r).toMatchObject({ swingPct: 50, swingGrid: '8th' });
+    expect(r.offsetMs).toBeCloseTo(0, 6);
+  });
+
+  it('only on-beat notes read as straight 16ths, nothing pulling a pair apart', () => {
+    expect(voiceTiming(onsets([0]), 1)).toMatchObject({ swingPct: 50, swingGrid: '16th' });
+  });
+
+  it('an exact 2:1 triplet swing is 8th pairs at 66.67 %, on time', () => {
+    const r = voiceTiming(onsets([0, 2 / 3]), 1);
+    expect(r.swingGrid).toBe('8th');
+    expect(r.swingPct).toBeCloseTo(200 / 3, 9);
+    expect(r.offsetMs).toBeCloseTo(0, 9);
+    expect(r.spreadMs).toBeCloseTo(0, 9);
+  });
+
   it('a hard 16th swing is still a 16th swing', () => {
     const r = voiceTiming(onsets([0, 0.35, 0.5, 0.85]), 1);
     expect(r.swingGrid).toBe('16th');
